@@ -156,7 +156,7 @@ function modelSupportsReasoning(id) { return REASONING_MODELS.has((id || '').tri
     'Its features: PAGE INSIGHTS — reads the current page\'s text and/or a screenshot, summarizes, analyzes, answers questions about the page, solves quizzes and multiple-choice questions found on the page (answer grid with highlights on the page), auto-fills form fields with mock values, extracts tables to CSV, watches the page for changes the user cares about, and follows natural-language page commands like "click the third link".',
     'ASK AI — general chat like this conversation, with voice input and spoken answers.',
     'MUSIC — plays songs via YouTube search, SoundCloud links, or a local audio library.',
-    'PROXY — browses the web through the Scramjet proxy, launched in the tab (while the console is fullscreen) or in an about:blank window.',
+    'PROXY — browses the web through the Scramjet proxy, launched in the tab (while the console is fullscreen) or in an about:blank window. In the downloaded offline file it runs on the user\'s own computer (built-in engine over the Wisp server); there, server-rendered sites work best and big web apps may not load.',
     'EAGLERCRAFT — Minecraft 1.8 (EaglercraftX) in the console: singleplayer, servers and Shared Worlds with friends, launched in the tab or in an about:blank window. The console has to be fullscreen to play.',
     'STUDY — generates flashcard decks from the current page with spaced practice.',
     'NOTES — the user pastes a passage; the AI reads it, researches it across the web, writes organized study notes, and then remembers the passage, notes and research so follow-up questions about the text are answered with full context.',
@@ -189,6 +189,12 @@ function modelSupportsReasoning(id) { return REASONING_MODELS.has((id || '').tri
   // staff-only sign-in rules. It talks to the live Worker like a website does.
   const FILE_MODE = window.__agentConsoleFile === true;
   const SHELL_MODE = APP_MODE || FILE_MODE;
+  // The downloaded file carries the frontend's local proxy engine
+  // (viztrrx/frontend local/, see web/offline.js): Saints Search running on
+  // this computer through the Wisp server, with no web origin in between.
+  // Only then is the Proxy tab in the sidebar, and it uses that engine
+  // instead of framing the Scramjet site.
+  const LOCAL_PX = FILE_MODE && window.SaintsLocalProxy && typeof window.SaintsLocalProxy.create === 'function' ? window.SaintsLocalProxy : null;
   // The offline file loads Eruda (web/devtools.generated.js) before this
   // script: browser dev tools (console, elements, network…) for anyone, behind
   // the ⋮ in the header. Only there: the injected console and the app have none.
@@ -922,6 +928,8 @@ function modelSupportsReasoning(id) { return REASONING_MODELS.has((id || '').tri
     { at: '2026-10-27T23:00:00-04:00', commit: '', title: 'Admins answer access requests and messages too', parts: {
       admin: ['feature', 'Admins see Access requests and Messages from people not on your list in Admin → Security (and on Welcome → Security), can reply, and can approve or deny; requests show who decided them. Admins get the phone alerts and pop-ups for those messages'],
       console: ['feature', 'The sign-in screen’s chat is “Message the owner or an admin”, and each reply says whether the owner or an admin wrote it'] } },
+    { at: '2026-12-18T18:00:00-05:00', commit: '', title: 'The downloaded file has the Proxy tab, running on your own computer', parts: {
+      browser: ['feature', 'The Proxy tab is back in the file you download from the Worker’s address: Saints Search is built into the file and runs on your computer, connecting through the Wisp server instead of loading a website. Server-rendered sites work best; YouTube opens through Invidious. The Wisp server can be changed under the launcher'] } },
   ];
   const PART_NAMES = {
     console: 'Console shell', selection: 'Selection assistant', welcome: 'Welcome', scan: 'Page Insights', ask: 'Ask AI', chat: 'Chat',
@@ -1609,12 +1617,19 @@ function modelSupportsReasoning(id) { return REASONING_MODELS.has((id || '').tri
       .gpx-pl-status:empty { display: none; }
       .gpx-pl-tip { margin: 0; display: flex; align-items: flex-start; justify-content: center; gap: 6px; text-align: center; font-size: 11.5px; line-height: 1.45; color: var(--gpa-text); }
       .gpx-pl-tip svg { flex: none; width: 13px; height: 13px; margin-top: 1px; color: var(--gpa-accent); }
+      /* The downloaded file's local proxy: where it connects (Wisp server). */
+      .gpx-pl-wisp { margin: 0; font-size: 12px; color: var(--gpa-sub); text-align: center; }
+      .gpx-pl-wisp summary { cursor: pointer; display: inline-block; padding: 2px 6px; border-radius: 6px; }
+      .gpx-pl-wisp summary:focus-visible { outline: 2px solid var(--gpa-accent); outline-offset: 2px; }
+      .gpx-pl-wisp-row { display: flex; gap: 6px; margin: 6px auto 4px; max-width: 420px; }
+      .gpx-pl-wisp-row .gpa-input { flex: 1; min-width: 0; font-size: 12.5px; }
+      @supports (-webkit-touch-callout: none) { #gpa-proxy-wisp { font-size: 16px; } }
       .gpx-pl-note { margin: 0; display: flex; align-items: flex-start; justify-content: center; gap: 6px; text-align: center; font-size: 11px; line-height: 1.45; color: var(--gpa-sub); }
       .gpx-pl-note svg { flex: none; width: 13px; height: 13px; margin-top: 1px; }
       .gpx-pl .gpx-inline-error { margin: 0; }
       @container pl (max-height: 520px) { .gpx-pl { gap: 12px; } .gpx-pl-icon { width: 36px; height: 36px; margin-bottom: 4px; border-radius: 11px; } .gpx-pl-title { font-size: 16px; } }
       @container pl (max-height: 400px) { .gpx-pl-icon, .gpx-pl-lede { display: none; } .gpx-pl-opt { padding: 10px 12px; } }
-      @container pl (max-height: 330px) { .gpx-pl-head, .gpx-pl-note, .gpx-pl-tip { display: none; } }
+      @container pl (max-height: 330px) { .gpx-pl-head, .gpx-pl-note, .gpx-pl-tip, .gpx-pl-wisp { display: none; } }
       /* Narrow: each option's button goes under its text, still its own size. */
       @container pl (max-width: 360px) {
         .gpx-proxy-room > .gpx-proxy-launcher { padding: 12px; }
@@ -3859,7 +3874,7 @@ function modelSupportsReasoning(id) { return REASONING_MODELS.has((id || '').tri
           <button class="gpa-dropdown-item" data-tab="dms" data-pane="chat"><span class="gpa-nav-ic">${GPS_ICONS.chat}</span><span class="gpa-nav-label">Messages</span><span id="gpa-dm-newpill" class="gpa-new-pill" title="New: direct messages and group chats">NEW</span><span id="gpa-dm-badge" class="gpa-chat-badge" style="display:none;">0</span></button>
           <div class="gpa-nav-group" role="presentation" data-group="Play">Play</div>
           <button class="gpa-dropdown-item" data-tab="music" data-nav-hidden><span class="gpa-nav-ic">${GPS_ICONS.music}</span><span class="gpa-nav-label">Music</span></button>
-          <button class="gpa-dropdown-item" data-tab="browser" data-nav-hidden><span class="gpa-nav-ic">${GPS_ICONS.globe}</span><span class="gpa-nav-label">Proxy</span></button>
+          <button class="gpa-dropdown-item" data-tab="browser"${LOCAL_PX ? '' : ' data-nav-hidden'}><span class="gpa-nav-ic">${GPS_ICONS.globe}</span><span class="gpa-nav-label">Proxy</span></button>
           <button class="gpa-dropdown-item" data-tab="eaglercraft" data-nav-hidden><span class="gpa-nav-ic">${GPS_ICONS.cube}</span><span class="gpa-nav-label">Eaglercraft</span></button>
           <button class="gpa-dropdown-item" data-tab="games"><span class="gpa-nav-ic">${GPS_ICONS.game}</span><span class="gpa-nav-label">Games</span></button>
           <div class="gpa-nav-group" role="presentation" data-group="Study & write">Study &amp; write</div>
@@ -4385,7 +4400,7 @@ function modelSupportsReasoning(id) { return REASONING_MODELS.has((id || '').tri
               <header class="gpx-pl-head">
                 <span class="gpx-pl-icon" aria-hidden="true"><img src="${SAINTS_LOGO}" alt="" draggable="false"></span>
                 <h2 class="gpx-pl-title">Proxy</h2>
-                <p class="gpx-pl-lede">Browse the web through the Scramjet proxy.</p>
+                <p class="gpx-pl-lede">${LOCAL_PX ? 'Browse the web from this file. It runs on this computer and connects through the Wisp server, not a website.' : 'Browse the web through the Scramjet proxy.'}</p>
               </header>
               <div class="gpx-pl-opts">
                 <div class="gpx-pl-opt">
@@ -4410,6 +4425,14 @@ function modelSupportsReasoning(id) { return REASONING_MODELS.has((id || '').tri
               </div>
               <div id="gpa-proxy-launch-error" class="gpx-inline-error" role="alert" style="display:none;"></div>
               <p class="gpx-pl-tip">${GPS_ICONS.bolt}<span>If the proxy won’t load in this tab, launch it in a new window (about:blank) instead.</span></p>
+              ${LOCAL_PX ? `<details class="gpx-pl-wisp">
+                <summary>Wisp server</summary>
+                <form id="gpa-proxy-wisp-form" class="gpx-pl-wisp-row">
+                  <input id="gpa-proxy-wisp" class="gpa-input" type="text" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Wisp server address" placeholder="${escapeHtml(LOCAL_PX.defaultWispUrl)}" />
+                  <button type="submit" class="gpa-btn">Save</button>
+                </form>
+                <p class="gpx-pl-sub" id="gpa-proxy-wisp-note">Where the proxy connects (wss://…). Leave it empty for the default.</p>
+              </details>` : ''}
             </div>
           </section>
           <section id="gpa-proxy-stage" class="gpx-browser" style="display:none;">
@@ -4422,10 +4445,10 @@ function modelSupportsReasoning(id) { return REASONING_MODELS.has((id || '').tri
               <button type="button" class="gpx-pxbtn" data-pxc="reload" aria-label="Reload" title="Reload">${GPS_ICONS.refresh}</button>
               <button type="button" class="gpx-pxbtn" data-pxc="home" aria-label="Home" title="Home">${GPS_ICONS.home}</button>
               <form class="gpx-pxaddr" id="gpa-proxy-addr-form" role="search">
-                <input id="gpa-proxy-addr" class="gpa-input" type="text" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Search Google or type a web address" aria-label="Address and search" />
+                <input id="gpa-proxy-addr" class="gpa-input" type="text" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="${LOCAL_PX ? 'Search DuckDuckGo or type a web address' : 'Search Google or type a web address'}" aria-label="Address and search" />
               </form>
-              <button type="button" class="gpx-pxbtn" data-pxc="games" aria-label="Games" title="Games">${GPS_ICONS.game}</button>
-              <button type="button" class="gpx-pxbtn" data-pxc="newtab" aria-label="Open in a new tab" title="Open in a new tab">${GPS_ICONS.external}</button>
+              ${LOCAL_PX ? '' : `<button type="button" class="gpx-pxbtn" data-pxc="games" aria-label="Games" title="Games">${GPS_ICONS.game}</button>
+              <button type="button" class="gpx-pxbtn" data-pxc="newtab" aria-label="Open in a new tab" title="Open in a new tab">${GPS_ICONS.external}</button>`}
               <button type="button" class="gpx-pxbtn" data-pxc="fullscreen" aria-label="Fullscreen" title="Fullscreen" hidden>${GPS_ICONS.maximize}</button>
               <button type="button" class="gpx-pxbtn" data-pxc="close" aria-label="Close the proxy" title="Close the proxy">${GPS_ICONS.x}</button>
             </div>
@@ -14031,8 +14054,78 @@ function modelSupportsReasoning(id) { return REASONING_MODELS.has((id || '').tri
     proxyCspTimer = setTimeout(stopProxyCsp, 4000);
   }
 
+  // ---- The local engine (the downloaded file) ----
+  // Saints Search from the frontend's local/ engine, running in this window:
+  // it fetches over the Wisp server with libcurl.js and shows each page in a
+  // sandboxed frame inside proxyFrame. It reports the same state and sites
+  // the Scramjet page reports (proxyOnState, the nav handling below), so the
+  // bar, the activity log and the live status work the same way.
+  let localPx = null;
+  function proxyLocalNav(url, query) {
+    let site = '';
+    if (url) {
+      let u;
+      try { u = new URL(url); } catch (err) { return; }
+      if (u.protocol !== 'https:' && u.protocol !== 'http:') return;
+      site = u.href;
+    }
+    query = typeof query === 'string' ? query.trim().slice(0, 200) : '';
+    proxyCurrentSite = site;
+    proxyCurrentQuery = site ? query : '';
+    hideProxyError();
+    setProxyStatus(site ? (query ? 'Searching' : 'Browsing') : 'Connected');
+    if (site) proxyLogVisit(site, query); else proxyBeat();
+  }
+  function proxyStartLocal() {
+    finishProxyLoad();
+    hideProxyError();
+    if (localPx) { try { localPx.destroy(); } catch (e) { /* already gone */ } }
+    setProxyStatus('Connecting\u2026');
+    localPx = LOCAL_PX.create({
+      frame: proxyFrame,
+      onState: (st) => proxyOnState(st),
+      onNav: (n) => proxyLocalNav(n.url, n.query),
+      onOpenAI: () => {
+        closeProxy('AI sites can\u2019t be used in the proxy. Use Ask AI here instead.');
+        const ask = panel.querySelector('.gpa-dropdown-item[data-tab="ask"]');
+        if (ask) ask.click();
+      },
+      onDownload: (name) => setProxyStatus('Downloaded ' + name),
+    });
+    const started = localPx;
+    localPx.start().then(() => {
+      if (localPx === started && !proxyCurrentSite) setProxyStatus('Connected');
+    }, (e) => {
+      if (localPx !== started) return;
+      setProxyStatus('Load failed', true);
+      showProxyError('The proxy couldn\u2019t start on this computer: ' + ((e && e.message) || e) + '.', [['Retry', retryProxy]]);
+    });
+  }
+
+  // The Wisp server the local engine connects through (Proxy launcher →
+  // Wisp server). Empty means the frontend's default (its public/config.js).
+  if (LOCAL_PX) {
+    const wispForm = panel.querySelector('#gpa-proxy-wisp-form');
+    const wispInput = panel.querySelector('#gpa-proxy-wisp');
+    const wispNote = panel.querySelector('#gpa-proxy-wisp-note');
+    const wispDefault = 'Where the proxy connects (wss://\u2026). Leave it empty for the default.';
+    if (wispInput) wispInput.value = LOCAL_PX.wispUrl === LOCAL_PX.defaultWispUrl ? '' : LOCAL_PX.wispUrl;
+    if (wispForm) wispForm.addEventListener('submit', (e) => {
+      e.preventDefault();
+      try {
+        const now = LOCAL_PX.setWispUrl(wispInput.value.trim());
+        wispInput.value = now === LOCAL_PX.defaultWispUrl ? '' : now;
+        wispNote.textContent = 'Saved. The proxy connects through ' + now + (px ? ' from the next page you open.' : '.');
+      } catch (err) {
+        wispNote.textContent = (err && err.message) || 'That isn\u2019t a wss:// address.';
+      }
+      setTimeout(() => { if (wispNote) wispNote.textContent = wispDefault; }, 6000);
+    });
+  }
+
   // Loads the Scramjet frontend page in the frame (the same frame every time).
   function proxyLoadHome(opts) {
+    if (LOCAL_PX) { proxyStartLocal(); return; }
     const force = !!(opts && opts.force);
     const url = proxyHomeUrl();
     finishProxyLoad();
@@ -14113,6 +14206,9 @@ function modelSupportsReasoning(id) { return REASONING_MODELS.has((id || '').tri
   // start page). Only from this tab's frame, and only web addresses.
   function proxyOnMessage(e) {
     const d = e.data;
+    // With the local engine the frame holds the websites themselves, which
+    // must not be able to drive the console.
+    if (LOCAL_PX) return;
     if (!px || !d || d.saintsProxy !== 1) return;
     if (e.source !== proxyFrame.contentWindow) return;
     // The toolbar's Close and Fullscreen buttons (it replaced the console's bar).
@@ -14160,6 +14256,7 @@ function modelSupportsReasoning(id) { return REASONING_MODELS.has((id || '').tri
   // (in this tab the proxy is already fullscreen).
   function proxySendChrome() {
     if (!px) return;
+    if (LOCAL_PX) { pxBarSync(); return; }
     const fs = px.fsState ? px.fsState() : null;
     try {
       if (proxyFrame.contentWindow) proxyFrame.contentWindow.postMessage({ saintsProxy: 1, type: 'chrome', close: true, fullscreen: !!fs, fullscreenOn: !!(fs && fs.on) }, proxyOrigin());
@@ -14173,7 +14270,8 @@ function modelSupportsReasoning(id) { return REASONING_MODELS.has((id || '').tri
   // /sessions API; the Worker checks the token with this Worker's /auth/me.
   // Addressed to the frontend's origin only, so no other page can read it.
   function proxySendAccount() {
-    if (!px) return;
+    // Never to the local engine's frame: it holds the websites themselves.
+    if (!px || LOCAL_PX) return;
     let token = '';
     try { token = sessionToken(); } catch (err) { /* accounts not ready yet */ }
     try {
@@ -14191,6 +14289,12 @@ function modelSupportsReasoning(id) { return REASONING_MODELS.has((id || '').tri
   const pxAddrForm = panel.querySelector('#gpa-proxy-addr-form');
   let pxState = null;
   function proxyPost(msg) {
+    if (LOCAL_PX) {
+      if (!localPx) return;
+      if (msg.type === 'command') localPx.command(msg.command);
+      else if (msg.type === 'navigate') localPx.navigate(msg.query);
+      return;
+    }
     try { if (proxyFrame.contentWindow) proxyFrame.contentWindow.postMessage({ saintsProxy: 1, ...msg }, proxyOrigin()); } catch (e) { /* frame gone */ }
   }
   const proxyCommand = (command) => proxyPost({ type: 'command', command });
@@ -14263,6 +14367,7 @@ function modelSupportsReasoning(id) { return REASONING_MODELS.has((id || '').tri
   function proxyStart() { proxyServer = proxyServerUrl(); proxyLoadHome(); }
   // Closing: the frame lets go of the page and the tab is back to nothing.
   function proxyUnload() {
+    if (localPx) { try { localPx.destroy(); } catch (e) { /* already gone */ } localPx = null; }
     finishProxyLoad();
     stopProxyCsp();
     hideProxyError();

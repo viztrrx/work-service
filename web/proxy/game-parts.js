@@ -1,4 +1,4 @@
-// Copied from https://github.com/viztrrx/frontend src/game-parts.js at f7656e2aacc7b83c3cfb26deeb6631ec8082dae5
+// Copied from https://github.com/viztrrx/frontend src/game-parts.js at 22af43a724d73c27a5644c660d7c84bfb5a24dbb
 // by scripts/proxy-frontend.mjs sync. Don't edit here: change the frontend,
 // then sync again.
 // Generated when the games were added: files over Cloudflare's 25 MiB asset

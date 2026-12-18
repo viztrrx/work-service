@@ -35,6 +35,22 @@ async function consoleScript(env) {
   return { code };
 }
 
+// The frontend's local proxy engine (viztrrx/frontend local/), built with the
+// rest of the proxy into this Worker's static assets (npm run build:proxy →
+// proxy-dist/px/local/saints-local.js). It goes into the downloaded file so
+// its Proxy tab runs on the user's own computer. '' when this deploy didn't
+// build the proxy: the file then has no Proxy tab.
+export const LOCAL_PROXY_ASSET = '/px/local/saints-local.js';
+async function localProxyCode(env) {
+  if (!env || !env.PROXY_ASSETS) return '';
+  try {
+    const res = await env.PROXY_ASSETS.fetch('https://assets.local' + LOCAL_PROXY_ASSET);
+    if (!res.ok) return '';
+    const code = await res.text();
+    return code.includes('SaintsLocalProxy') ? code : '';
+  } catch (e) { return ''; }
+}
+
 // Opening the Worker's own address downloads the offline console
 // (web/offline.js): "/" is a tiny page that starts the download at once, and
 // /download/saints-service.html is the file itself, built from the current
@@ -54,7 +70,8 @@ export async function offlineRoute(req, env) {
   let code;
   try { code = pointAtWorker(got.code, url.origin); } catch (e) { return plain('The console script looks wrong.', 502); }
   const icon = assets['/console/icon-192.png'];
-  const html = offlineHtml(code, { iconBase64: icon && icon.base64 ? icon.body : '', built: new Date().toISOString().slice(0, 16).replace('T', ' ') + ' UTC', devtools });
+  const localProxy = await localProxyCode(env);
+  const html = offlineHtml(code, { iconBase64: icon && icon.base64 ? icon.body : '', built: new Date().toISOString().slice(0, 16).replace('T', ' ') + ' UTC', devtools, localProxy });
   return new Response(req.method === 'HEAD' ? null : html, { headers: {
     ...baseHeaders, 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache',
     'Content-Disposition': 'attachment; filename="' + OFFLINE_FILENAME + '"'

@@ -34,14 +34,28 @@ export function textToBase64(text) {
   return btoa(bin);
 }
 
+// The local proxy engine (viztrrx/frontend local/, built to
+// local/saints-local.js) is ~2 MB; the same text comes in on every download,
+// so its base64 is kept between requests.
+let localMemo = { code: '', b64: '' };
+function localProxyBase64(code) {
+  if (localMemo.code !== code) localMemo = { code, b64: textToBase64(code + '\n//# sourceURL=saints-local.js\n') };
+  return localMemo.b64;
+}
+
 // code: script.js's text (already pointed at its Worker). iconBase64: the
 // app icon PNG as base64. built: a label for when it was made. devtools:
 // Eruda's code (web/devtools.generated.js), the dev tools behind the ⋮ in the
 // console's header; it runs first, so its console sees everything the
 // console logs. Left out, the file has no dev tools (and no ⋮).
-export function offlineHtml(code, { iconBase64 = '', built = '', devtools = '' } = {}) {
+// localProxy: the frontend's local engine (local/saints-local.js), which
+// gives the file its Proxy tab: Saints Search running on the computer that
+// opened the file, through the Wisp server, with no web origin in between.
+// Left out, the file has no Proxy tab.
+export function offlineHtml(code, { iconBase64 = '', built = '', devtools = '', localProxy = '' } = {}) {
   const b64 = textToBase64(code + '\n//# sourceURL=saints-service.js\n');
   const devB64 = devtools ? textToBase64(devtools + '\n//# sourceURL=eruda.js\n') : '';
+  const localB64 = localProxy ? localProxyBase64(localProxy) : '';
   const icon = iconBase64 ? 'data:image/png;base64,' + iconBase64 : '';
   return `<!doctype html>
 <html lang="en">
@@ -71,7 +85,7 @@ export function offlineHtml(code, { iconBase64 = '', built = '', devtools = '' }
   <p id="boot-msg">Loading…</p>
 </main>
 <noscript><p class="boot">Saints Service needs JavaScript.</p></noscript>
-${devB64 ? `<script id="saints-devtools-code" type="application/octet-stream">${devB64}</script>\n` : ''}<script id="saints-service-code" type="application/octet-stream">${b64}</script>
+${devB64 ? `<script id="saints-devtools-code" type="application/octet-stream">${devB64}</script>\n` : ''}${localB64 ? `<script id="saints-local-code" type="application/octet-stream">${localB64}</script>\n` : ''}<script id="saints-service-code" type="application/octet-stream">${b64}</script>
 <script>
 (function () {
   'use strict';
@@ -94,6 +108,11 @@ ${devB64 ? `<script id="saints-devtools-code" type="application/octet-stream">${
   // They're extra: if they fail, the console still starts.
   if (document.getElementById('saints-devtools-code')) {
     try { (0, eval)(decode('saints-devtools-code')); } catch (e) { try { console.warn('Dev tools failed to load', e); } catch (_) {} }
+  }
+  // The local proxy engine (window.SaintsLocalProxy) before the console, which
+  // shows its Proxy tab only when the engine is there. Also extra.
+  if (document.getElementById('saints-local-code')) {
+    try { (0, eval)(decode('saints-local-code')); } catch (e) { try { console.warn('The local proxy failed to load', e); } catch (_) {} }
   }
   try {
     (0, eval)(decode('saints-service-code'));
