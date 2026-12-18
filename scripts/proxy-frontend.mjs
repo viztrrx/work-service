@@ -15,6 +15,7 @@
 // After `sync`, commit web/proxy/; the next deploy builds the same commit.
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -68,8 +69,17 @@ if (command === 'sync') {
     fs.writeFileSync(path.join(ROOT, 'web/proxy', file),
       `// Copied from ${repo.replace(/\.git$/, '')} src/${file} at ${commit}\n// by scripts/proxy-frontend.mjs sync. Don't edit here: change the frontend,\n// then sync again.\n` + text);
   }
+  // The local engine for the downloaded file's Proxy tab, committed so the
+  // Worker has it even when a deploy doesn't build the proxy (see
+  // web/console/handler.js). Built from this checkout (needs its pnpm install).
+  if (!fs.existsSync(path.join(dir, 'node_modules'))) throw new Error(`${dir} has no node_modules; run pnpm install there first (sync builds the local engine).`);
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'saints-local-'));
+  try {
+    run(process.execPath, ['scripts/build-local.mjs', '--out', tmp], dir);
+    fs.copyFileSync(path.join(tmp, 'local/saints-local.js'), path.join(ROOT, 'web/proxy/saints-local.js'));
+  } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
   fs.writeFileSync(PIN, JSON.stringify({ repo, commit }, null, 2) + '\n');
-  console.log(`Pinned the proxy to ${commit.slice(0, 7)} and copied ${CODE.join(', ')} into web/proxy/. Commit web/proxy/.`);
+  console.log(`Pinned the proxy to ${commit.slice(0, 7)} and copied ${CODE.join(', ')} and the local engine (saints-local.js) into web/proxy/. Commit web/proxy/.`);
 } else if (command === 'build') {
   const dir = checkout();
   if (!fs.existsSync(path.join(dir, 'node_modules'))) {

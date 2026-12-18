@@ -20,15 +20,16 @@ const worker = arg('worker');
 const code = pointAtWorker(await readFile(path.join(ROOT, 'script.js'), 'utf8'), worker);
 const iconBase64 = (await readFile(path.join(ROOT, 'web/console/public/icon-192.png'))).toString('base64');
 const built = new Date().toISOString().slice(0, 16).replace('T', ' ') + ' UTC';
-// The proxy's local engine, from the built proxy (npm run build:proxy) or
-// --local <file>; --no-local leaves the Proxy tab out.
-const localPath = arg('local') || path.join(ROOT, 'proxy-dist/px/local/saints-local.js');
+// The proxy's local engine: --local <file>, else the built proxy (npm run
+// build:proxy), else the copy committed at web/proxy/saints-local.js (npm run
+// sync:proxy); --no-local leaves the Proxy tab out.
+const localPaths = arg('local') ? [arg('local')] : [path.join(ROOT, 'proxy-dist/px/local/saints-local.js'), path.join(ROOT, 'web/proxy/saints-local.js')];
 let localProxy = '';
 if (!process.argv.includes('--no-local')) {
-  try { localProxy = await readFile(localPath, 'utf8'); } catch (e) {
-    if (arg('local')) throw e;
-    console.warn('No local proxy engine at ' + path.relative(process.cwd(), localPath) + ' (run npm run build:proxy): the file will have no Proxy tab.');
+  for (const p of localPaths) {
+    try { localProxy = await readFile(p, 'utf8'); break; } catch (e) { if (arg('local')) throw e; }
   }
+  if (!localProxy) console.warn('No local proxy engine (run npm run build:proxy or sync:proxy): the file will have no Proxy tab.');
 }
 const html = offlineHtml(code, { iconBase64, built, devtools, localProxy });
 

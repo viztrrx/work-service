@@ -35,19 +35,29 @@ async function consoleScript(env) {
   return { code };
 }
 
-// The frontend's local proxy engine (viztrrx/frontend local/), built with the
-// rest of the proxy into this Worker's static assets (npm run build:proxy →
-// proxy-dist/px/local/saints-local.js). It goes into the downloaded file so
-// its Proxy tab runs on the user's own computer. '' when this deploy didn't
-// build the proxy: the file then has no Proxy tab.
+// The frontend's local proxy engine (viztrrx/frontend local/). It goes into
+// the downloaded file so its Proxy tab runs on the user's own computer. From
+// this Worker's static assets when the deploy built the proxy (npm run
+// build:proxy -> proxy-dist/px/local/saints-local.js); otherwise the copy
+// committed at web/proxy/saints-local.js (npm run sync:proxy), fetched from
+// the main branch like script.js, or LOCAL_PROXY_URL. '' when neither is
+// there: the file then has no Proxy tab.
 export const LOCAL_PROXY_ASSET = '/px/local/saints-local.js';
+export const LOCAL_PROXY_SRC = 'https://raw.githubusercontent.com/viztrrx/work-service/main/web/proxy/saints-local.js';
+const MAX_LOCAL_PROXY_BYTES = 8 * 1024 * 1024;
+const isLocalProxy = (code) => code.length < MAX_LOCAL_PROXY_BYTES && code.includes('SaintsLocalProxy');
 async function localProxyCode(env) {
-  if (!env || !env.PROXY_ASSETS) return '';
+  if (env && env.PROXY_ASSETS) {
+    try {
+      const res = await env.PROXY_ASSETS.fetch('https://assets.local' + LOCAL_PROXY_ASSET);
+      if (res.ok) { const code = await res.text(); if (isLocalProxy(code)) return code; }
+    } catch (e) { /* not built: use the committed copy */ }
+  }
   try {
-    const res = await env.PROXY_ASSETS.fetch('https://assets.local' + LOCAL_PROXY_ASSET);
+    const res = await fetch((env && env.LOCAL_PROXY_URL) || LOCAL_PROXY_SRC, { cf: { cacheTtl: 300, cacheEverything: true }, redirect: 'follow' });
     if (!res.ok) return '';
     const code = await res.text();
-    return code.includes('SaintsLocalProxy') ? code : '';
+    return isLocalProxy(code) ? code : '';
   } catch (e) { return ''; }
 }
 
