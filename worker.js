@@ -7455,7 +7455,22 @@ async function handleRequest(req, env, ctx, operationReserved = false) {
         if (!permitted.has(model)) { model = base; why = 'not_given'; }
       }
       const limits = premiumLimitsOf(vCfg);
-      if (kv && isPremiumModel(model) && (!ownerCaller || limits.includeOwner)) {
+      // A question that uses the console's tools comes back several times, each
+      // time ending with the tools' results. It counts once against the
+      // big-model limits: the first request leaves a note with how many more may
+      // follow for the same question and model.
+      const turns = Array.isArray(parsedBody.input) ? parsedBody.input : null;
+      const goesOn = !!turns && turns.length > 2 && !!turns[turns.length - 1] && turns[turns.length - 1].type === 'function_call_output';
+      const usesTools = !!turns && Array.isArray(parsedBody.tools) && parsedBody.tools.some((t) => t && t.type === 'function');
+      let turnKey = '', sameQuestion = false;
+      if (kv && usesTools && isPremiumModel(model) && (!ownerCaller || limits.includeOwner)) {
+        turnKey = 'prem:q:' + (await sha256hex(String(modUser || 'unknown').toLowerCase() + '|' + model + '|' + JSON.stringify(turns[0])));
+        if (goesOn) {
+          const left = parseInt(await kv.get(turnKey), 10) || 0;
+          if (left > 0) { sameQuestion = true; try { await kv.put(turnKey, String(left - 1), { expirationTtl: 1800 }); } catch (e) { /* written a moment ago */ } }
+        }
+      }
+      if (!sameQuestion && kv && isPremiumModel(model) && (!ownerCaller || limits.includeOwner)) {
         const who = String(modUser || 'unknown').toLowerCase();
         const keys = { h: 'prem:h:' + hourKey() + ':' + who, d: 'prem:d:' + dayKey() + ':' + who, t: 'prem:t:' + dayKey() };
         const [h, d, t] = await Promise.all([keys.h, keys.d, keys.t].map(async (k) => parseInt(await kv.get(k), 10) || 0));
@@ -7470,6 +7485,7 @@ async function handleRequest(req, env, ctx, operationReserved = false) {
           model = fallback;
         } else {
           await Promise.all([[keys.h, h, 7200], [keys.d, d, 3 * 86400], [keys.t, t, 3 * 86400]].map(([k, n, ttl]) => kv.put(k, String(n + 1), { expirationTtl: ttl })));
+          if (turnKey) await kv.put(turnKey, '16', { expirationTtl: 1800 });
         }
       }
       if (model !== asked) {
@@ -7479,9 +7495,14 @@ async function handleRequest(req, env, ctx, operationReserved = false) {
         if (isReasoningModel(model)) {
           delete parsedBody.temperature; delete parsedBody.top_p;
           if (typeof parsedBody.max_tokens === 'number') { parsedBody.max_completion_tokens = parsedBody.max_tokens; delete parsedBody.max_tokens; }
+          // Going on after tool calls needs this model's reasoning, sealed.
+          if (usesTools && !Array.isArray(parsedBody.include)) parsedBody.include = ['reasoning.encrypted_content'];
         } else {
           delete parsedBody.reasoning_effort;
           if (parsedBody.reasoning) delete parsedBody.reasoning;
+          // …and another model's sealed reasoning (a question that uses tools).
+          if (Array.isArray(parsedBody.include)) { parsedBody.include = parsedBody.include.filter((x) => x !== 'reasoning.encrypted_content'); if (!parsedBody.include.length) delete parsedBody.include; }
+          if (Array.isArray(parsedBody.input)) parsedBody.input = parsedBody.input.filter((x) => !(x && x.type === 'reasoning'));
         }
         bodyText = JSON.stringify(parsedBody);
         requestedModel = model;

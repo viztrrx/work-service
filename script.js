@@ -932,6 +932,8 @@ function modelSupportsReasoning(id) { return REASONING_MODELS.has((id || '').tri
       console: ['feature', 'The sign-in screen’s chat is “Message the owner or an admin”, and each reply says whether the owner or an admin wrote it'] } },
     { at: '2026-12-18T18:00:00-05:00', commit: '', title: 'The downloaded file has the Proxy tab, running on your own computer', parts: {
       browser: ['feature', 'The Proxy tab is back in the file you download from the Worker’s address: Saints Search is built into the file and runs on your computer, connecting through the Wisp server instead of loading a website. Server-rendered sites work best; YouTube opens through Invidious. The Wisp server can be changed under the launcher'] } },
+    { at: '2026-12-24T18:30:00-05:00', commit: '', title: 'Ask AI works with files and code, and plays your music', parts: {
+      ask: ['feature', 'Ask AI can write, read, edit and search files, run JavaScript to test it, keep a checklist, ask you a question and hand over the finished files. Owner and admins, in the web app and the downloaded file: ask it to play a song, album, playlist or artist and it starts the closest match by itself on your Spotify, or on Apple Music if that’s the one you connected. On a phone with the Spotify app open, the app plays, so the music goes on when Saints Service is closed'] } },
   ];
   const PART_NAMES = {
     console: 'Console shell', selection: 'Selection assistant', welcome: 'Welcome', scan: 'Page Insights', ask: 'Ask AI', chat: 'Chat',
@@ -2024,6 +2026,26 @@ function modelSupportsReasoning(id) { return REASONING_MODELS.has((id || '').tri
         -webkit-mask: var(--gpx-tool-ic) center / contain no-repeat; mask: var(--gpx-tool-ic) center / contain no-repeat; }
       .gpx-think-tool.is-search { --gpx-tool-ic: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2'%3E%3Ccircle cx='12' cy='12' r='9'/%3E%3Cpath d='M3 12h18M12 3c3 3.5 3 14.5 0 18M12 3c-3 3.5-3 14.5 0 18'/%3E%3C/svg%3E"); }
       .gpx-think-tool.is-image { --gpx-tool-ic: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2'%3E%3Crect x='3' y='4' width='18' height='16' rx='2'/%3E%3Ccircle cx='9' cy='10' r='2'/%3E%3Cpath d='M21 17l-5-5-9 8'/%3E%3C/svg%3E"); }
+      .gpx-think-tool.is-files { --gpx-tool-ic: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2'%3E%3Cpath d='M14 3H6v18h12V7zM14 3v4h4'/%3E%3C/svg%3E"); }
+      .gpx-think-tool.is-run { --gpx-tool-ic: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2'%3E%3Cpath d='M4 17l6-5-6-5M12 19h8'/%3E%3C/svg%3E"); }
+      .gpx-think-tool.is-todo { --gpx-tool-ic: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2'%3E%3Cpath d='M4 6l2 2 3-3M4 16l2 2 3-3M13 7h7M13 17h7'/%3E%3C/svg%3E"); }
+      .gpx-think-tool.is-ask { --gpx-tool-ic: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2'%3E%3Ccircle cx='12' cy='12' r='9'/%3E%3Cpath d='M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .8-1 1.7M12 17h.01'/%3E%3C/svg%3E"); }
+      .gpx-think-tool.is-music { --gpx-tool-ic: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2'%3E%3Cpath d='M9 18V5l11-2v13'/%3E%3Ccircle cx='6' cy='18' r='3'/%3E%3Ccircle cx='17' cy='16' r='3'/%3E%3C/svg%3E"); }
+      .gpx-think-tool.is-note { font-weight: 400; color: var(--gpa-sub); }
+      .gpx-think-tool.is-note::before { display: none; }
+      .gpx-todos { list-style: none; margin: 4px 0 6px; padding: 0; color: var(--gpa-text); }
+      .gpx-todos li { display: flex; gap: 8px; margin: 3px 0; }
+      .gpx-todos li::before { content: '○'; flex: none; width: 13px; text-align: center; color: var(--gpa-sub); }
+      .gpx-todos .is-in_progress { font-weight: 600; } .gpx-todos .is-in_progress::before { content: '◐'; color: var(--gpa-accent); }
+      .gpx-todos .is-completed { color: var(--gpa-sub); } .gpx-todos .is-completed::before { content: '✓'; color: var(--gpa-success); }
+      .gpx-ask p { margin: 0 0 8px; font-weight: 600; }
+      .gpx-ask-opts { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+      .gpx-ask small { color: var(--gpa-sub); font-size: 12px; }
+      .gpx-song { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 8px; border: 1px solid var(--gpa-border); border-radius: 12px; background: var(--gpa-field); }
+      .gpx-song .gsp-art { flex: none; width: 48px; height: 48px; border-radius: 8px; }
+      .gpx-song-t { flex: 1 1 150px; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+      .gpx-song-t b, .gpx-song-t small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .gpx-song-t small { color: var(--gpa-sub); font-size: 12px; }
+      .gpx-song-acts { display: flex; flex-wrap: wrap; gap: 6px; } .gpx-song-acts .gpa-btn { min-height: 32px; font-size: 12px; text-decoration: none; display: inline-flex; align-items: center; }
       .gpx-think-tool.is-busy { background: linear-gradient(90deg, var(--gpa-sub) 0%, var(--gpa-text) 50%, var(--gpa-sub) 100%); background-size: 250% 100%; -webkit-background-clip: text; background-clip: text; color: transparent; animation: gpx-think-shimmer 1.8s linear infinite; }
       .gpx-think-tool.is-busy::before { background: var(--gpa-sub); }
       .gpx-think-text:empty { display: none; }
@@ -10495,6 +10517,169 @@ function modelSupportsReasoning(id) { return REASONING_MODELS.has((id || '').tri
   }
   // ---- end ai-files ----
 
+  // ---- ask-tools (copy of web/ask-tools.js; tests/ask-tools.test.mjs keeps them identical) ----
+  // ---- Ask AI's tools ----
+  const toolObj = (properties, required) => ({ type: 'object', properties, required, additionalProperties: false });
+  const toolStr = (description) => ({ type: 'string', description });
+  const ASK_FUNCTIONS = [
+    ['write', 'Create or fully replace a text file in the workspace. For Word use .docx (plain text, # headings, - bullets), for Excel .xlsx (comma-separated rows).', toolObj({ file_path: toolStr('For example "index.html" or "src/app.js".'), content: toolStr('The whole file.') }, ['file_path', 'content'])],
+    ['read', 'Read a workspace file, with line numbers.', toolObj({ file_path: toolStr('The file.'), offset: { type: 'integer', description: 'First line, from 1.' }, limit: { type: 'integer', description: 'How many lines (up to 2000).' } }, ['file_path'])],
+    ['edit', 'Change part of a workspace file by replacing exact text. Read the file first unless you just wrote it. Prefer this over writing a long file again.', toolObj({ file_path: toolStr('The file.'), old_string: toolStr('The exact text to replace. It has to appear once, unless replace_all is true.'), new_string: toolStr('What takes its place (empty: remove it).'), replace_all: { type: 'boolean', description: 'Replace every match.' } }, ['file_path', 'old_string', 'new_string'])],
+    ['glob', 'List workspace files whose path matches a pattern, such as "*.js" or "src/**".', toolObj({ pattern: toolStr('"*" lists every file.') }, ['pattern'])],
+    ['grep', 'Search inside workspace files with a regular expression.', toolObj({ pattern: toolStr('A JavaScript regular expression.'), include: toolStr('Only files matching this pattern, such as "*.js".') }, ['pattern'])],
+    ['run_code', 'Run JavaScript to test code or work something out exactly. It runs alone: no internet, no page, 10 seconds. Print with console.log or return a value. await works. readFile(path) and writeFile(path, text) reach the workspace.', toolObj({ code: toolStr('The JavaScript.') }, ['code'])],
+    ['todo_write', 'Keep a checklist the user can see, for work with several steps. Skip it for simple requests. Send the complete list each time.', toolObj({ todos: { type: 'array', items: toolObj({ content: toolStr('A short task.'), status: { type: 'string', enum: ['pending', 'in_progress', 'completed'] } }, ['content', 'status']) } }, ['todos'])],
+    ['ask_user_question', 'Ask the user one short question and wait for the answer. Only when you can’t go on without it.', toolObj({ question: toolStr('The question.'), options: { type: 'array', items: { type: 'string' }, description: 'Up to 4 short answers to pick from.' } }, ['question'])],
+    ['present', 'Hand finished workspace files to the user, with Download and Preview. Call it once the files are done.', toolObj({ files: { type: 'array', items: { type: 'string' }, description: 'Paths, the most important first (up to 6).' } }, ['files'])],
+    ['play_music', 'Play music on the Spotify or Apple Music account the user has connected. It finds the closest match and starts it. Use it whenever the user asks to play or put on a song, album, playlist or artist.', toolObj({ title: toolStr('The name of the song, album or playlist, or of the artist when kind is artist. Fix obvious typos.'), artist: toolStr('Who it’s by, if the user said so or you’re sure.'), kind: { type: 'string', enum: ['song', 'album', 'playlist', 'artist'], description: 'song unless the user means something else.' }, service: { type: 'string', enum: ['spotify', 'apple_music'], description: 'Only if the user named one.' }, device: toolStr('Only if the user named one, such as "phone" or "computer" (Spotify only).') }, ['title', 'kind'])],
+    ['music_control', 'Pause, resume or skip the music that is playing.', toolObj({ action: { type: 'string', enum: ['pause', 'resume', 'next', 'previous'] } }, ['action'])]
+  ].map(([name, description, parameters]) => ({ type: 'function', name, description, parameters, strict: false }));
+
+  // ---- The workspace ----
+  const WS_FILES = 60, WS_FILE = 400000, WS_TOTAL = 2000000;
+  const wsPath = (p) => {
+    const path = String(p || '').replace(/\\/g, '/').split('/').filter((x) => x && x !== '.').join('/');
+    if (!path || path.length > 200 || /(^|\/)\.\.(\/|$)|[\u0000-\u001f"<>|]/.test(path)) throw new Error('"' + String(p).slice(0, 80) + '" isn’t a usable file path.');
+    return path;
+  };
+  function globToRe(pattern) {
+    let re = '';
+    const p = String(pattern || '*').replace(/^\.?\//, '');
+    for (let k = 0; k < p.length; k++) {
+      const c = p[k];
+      if (c === '*' && p[k + 1] === '*') { k++; if (p[k + 1] === '/') { k++; re += '(?:.*/)?'; } else re += '.*'; }
+      else if (c === '*') re += '[^/]*';
+      else if (c === '?') re += '[^/]';
+      else if (c === '{' && p.indexOf('}', k) > 0) { const end = p.indexOf('}', k); re += '(?:' + p.slice(k + 1, end).split(',').map((x) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|') + ')'; k = end; }
+      else re += c.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    }
+    // No "/" in the pattern: match the file's name in any folder.
+    return new RegExp('^' + (p.includes('/') ? '' : '(?:.*/)?') + re + '$');
+  }
+  function makeWorkspace() {
+    const files = new Map();
+    const lines = (t) => (t ? t.replace(/\n$/, '').split('\n').length : 0);
+    const need = (p) => { const path = wsPath(p); if (!files.has(path)) throw new Error('There is no file "' + path + '".' + (files.size ? ' Files: ' + [...files.keys()].join(', ') : ' The workspace is empty.')); return path; };
+    const put = (p, text) => {
+      const path = wsPath(p), t = String(text === undefined || text === null ? '' : text);
+      if (t.length > WS_FILE) throw new Error('"' + path + '" is too long (' + t.length + ' characters; the most is ' + WS_FILE + ').');
+      if (!files.has(path) && files.size >= WS_FILES) throw new Error('The workspace is full (' + WS_FILES + ' files).');
+      let total = t.length;
+      files.forEach((v, k) => { if (k !== path) total += v.length; });
+      if (total > WS_TOTAL) throw new Error('The workspace is out of space.');
+      files.set(path, t);
+      return path;
+    };
+    return {
+      put,
+      has: (p) => { try { return files.has(wsPath(p)); } catch (e) { return false; } },
+      text: (p) => files.get(need(p)),
+      paths: () => [...files.keys()],
+      all: () => Object.fromEntries(files),
+      clear: () => files.clear(),
+      summary: () => [...files].map(([k, v]) => k + ' (' + lines(v) + (lines(v) === 1 ? ' line)' : ' lines)')).join(', '),
+      write(a) {
+        const had = this.has(a.file_path), path = put(a.file_path, a.content);
+        return (had ? 'Replaced ' : 'Created ') + path + ' (' + lines(files.get(path)) + ' lines).';
+      },
+      read(a) {
+        const path = need(a.file_path), all = files.get(path).replace(/\n$/, '').split('\n');
+        if (!files.get(path)) return path + ' is empty.';
+        const from = Math.max(1, Math.floor(a.offset) || 1), n = Math.min(2000, Math.max(1, Math.floor(a.limit) || 2000));
+        if (from > all.length) throw new Error(path + ' has ' + all.length + ' lines.');
+        let out = '', k = from - 1;
+        for (; k < all.length && k < from - 1 + n && out.length < 60000; k++) out += (k + 1) + '\t' + all[k].slice(0, 4000) + '\n';
+        return out + (k < all.length ? '(' + (all.length - k) + ' more lines; read on with offset ' + (k + 1) + ')' : '');
+      },
+      edit(a) {
+        const path = need(a.file_path), old = String(a.old_string || ''), next = String(a.new_string === undefined ? '' : a.new_string), t = files.get(path);
+        if (!old) throw new Error('old_string is empty.');
+        if (old === next) throw new Error('old_string and new_string are the same.');
+        const n = t.split(old).length - 1;
+        if (!n) throw new Error('old_string isn’t in ' + path + '. Read the file and copy the text exactly, spaces included.');
+        if (n > 1 && !a.replace_all) throw new Error('old_string appears ' + n + ' times in ' + path + '. Include more of the text around it, or set replace_all.');
+        put(path, t.split(old).join(next));
+        return 'Changed ' + path + (n > 1 ? ' in ' + n + ' places.' : '.');
+      },
+      glob(a) {
+        const re = globToRe(a.pattern), hit = [...files.keys()].filter((p) => re.test(p));
+        return hit.length ? hit.map((p) => p + ' (' + lines(files.get(p)) + ' lines)').join('\n') : 'No files match.';
+      },
+      grep(a) {
+        let re; try { re = new RegExp(a.pattern); } catch (e) { throw new Error('That isn’t a valid regular expression: ' + e.message); }
+        const only = a.include ? globToRe(a.include) : null, out = [];
+        for (const [p, t] of files) {
+          if (only && !only.test(p)) continue;
+          t.split('\n').forEach((line, i) => { if (out.length < 250 && re.test(line.slice(0, 2000))) out.push(p + ':' + (i + 1) + ': ' + line.trim().slice(0, 300)); });
+        }
+        return out.length ? out.join('\n') + (out.length === 250 ? '\n(the first 250)' : '') : 'No matches.';
+      }
+    };
+  }
+  // The same call over and over isn't getting anywhere: say so in its result.
+  function repeatGuard() {
+    let last = '', n = 0;
+    return (name, args) => {
+      const key = name + ' ' + args;
+      n = key === last ? n + 1 : 1; last = key;
+      return n < 3 ? '' : '\n\nYou have now made this exact call ' + n + ' times in a row. Look at the result again, and try something different or finish.';
+    };
+  }
+
+  // ---- The song they meant ----
+  const plainName = (s) => String(s || '').toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '')
+    .replace(/\s*[([](?:feat|ft|with|prod)\b[^)\]]*[)\]]/g, ' ').replace(/\s+(?:feat|ft)\.?\s.*$/, ' ').replace(/\s*[([][^)\]]*\bremaster[^)\]]*[)\]]/g, ' ').replace(/\s+-\s+[^-]*\bremaster.*$/, ' ')
+    .replace(/&/g, ' and ').replace(/['’`.]/g, '').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+  function nearWord(a, b) {   // the same word, give or take a typo
+    if (a === b) return true;
+    const most = a.length > 7 ? 2 : a.length > 3 ? 1 : 0;
+    if (!most || Math.abs(a.length - b.length) > most) return false;
+    let row = [...Array(b.length + 1).keys()];
+    for (let i = 1; i <= a.length; i++) {
+      const next = [i];
+      for (let j = 1; j <= b.length; j++) next[j] = Math.min(row[j] + 1, next[j - 1] + 1, row[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+      row = next;
+    }
+    return row[b.length] <= most;
+  }
+  function closeness(want, have) {   // 0 to 1
+    const a = plainName(want), b = plainName(have);
+    if (!a || !b) return 0;
+    if (a === b || a.replace(/ /g, '') === b.replace(/ /g, '')) return 1;
+    const wa = a.split(' '), wb = b.split(' '), left = wb.slice();
+    let hit = 0;
+    wa.forEach((w) => { const k = left.findIndex((x) => nearWord(w, x)); if (k >= 0) { left.splice(k, 1); hit++; } });
+    return Math.min(0.98, (2 * hit) / (wa.length + wb.length));
+  }
+  // Versions nobody means unless they say so.
+  const NOT_IT = /\b(karaoke|tribute|cover|covers|instrumental|lullaby|sped up|slowed|8d|nightcore|made famous|in the style of|ringtone)\b/;
+  // list: [{ name, by }], in the service's own order. → { item, score } or null.
+  function closestMatch(list, title, artist) {
+    const asked = plainName(title + ' ' + (artist || ''));
+    let best = null;
+    (list || []).forEach((item, rank) => {
+      const names = plainName(item.name + ' ' + (item.by || '')), t = closeness(title, item.name);
+      // "Blinding Lights by The Weeknd" may arrive whole in the title.
+      let score = artist ? t * 0.65 + Math.max(closeness(artist, item.by), ...String(item.by || '').split(/,|&/).map((x) => closeness(artist, x))) * 0.35 : Math.max(t, closeness(title, item.name + ' ' + (item.by || '')));
+      const odd = NOT_IT.exec(String(item.name + ' ' + (item.by || '')).toLowerCase());
+      if (odd && !asked.includes(plainName(odd[1]))) score -= 0.3;
+      if (/\blive\b/.test(names) && !/\blive\b/.test(asked)) score -= 0.08;
+      score -= Math.min(rank, 20) * 0.008;
+      if (!best || score > best.score) best = { item, score };
+    });
+    return best;
+  }
+  // A model that can't call tools says it in its answer: PLAY_MUSIC: {"title":…}
+  function takePlayLine(text) {
+    let play = null;
+    const rest = String(text || '').replace(/^[ \t>*`-]*PLAY_MUSIC:[ \t]*(.*)$/gim, (all, json) => {
+      try { const v = JSON.parse(json.replace(/[`*\s]+$/, '')); if (!play && v && typeof v.title === 'string' && v.title.trim()) play = v; } catch (e) { /* not something to play */ }
+      return '';
+    });
+    return { play, text: play ? rest.replace(/\n{3,}/g, '\n\n').trim() : String(text || '') };
+  }
+  // ---- end ask-tools ----
+
   // ---- Streaming answers with live thinking ----------------------------------
   // The Ask AI tab streams its answer from the Responses API, with the model's
   // reasoning summary ("thinking") arriving as it goes. streamFetch is
@@ -10585,12 +10770,18 @@ function modelSupportsReasoning(id) { return REASONING_MODELS.has((id || '').tri
   const SUMMARY_OFF_KEY = 'gpa_reason_summary_off';
   const summariesOff = () => { try { return Date.now() - (Number(localStorage.getItem(SUMMARY_OFF_KEY)) || 0) < 7 * 864e5; } catch (e) { return false; } };
   const markSummariesOff = () => { try { localStorage.setItem(SUMMARY_OFF_KEY, String(Date.now())); } catch (e) { /* ignore */ } };
-  // Models that refused built-in tools this session (asked again without them).
-  const noToolModels = new Set();
+  // Models that refused tools this session, and are asked again with fewer:
+  // 1 = the console's own tools but not OpenAI's built-in ones, 2 = none.
+  const toolRefusals = new Map();
+  const AGENT_STEPS = 16;   // how often one question may come back with tool calls
   // h: { onStart, onThink(fullThought), onText(fullAnswerSoFar), onTool({ kind, id, status, query }),
   //      onImage({ id, b64, final, failed }) }.
   // opts.files: attached files ({ kind: 'pdf', name, dataUrl } | { kind: 'text', name, text });
-  // opts.tools: built-in tools to offer (the Worker drops what the owner doesn't allow).
+  // opts.tools: tools to offer (the Worker drops what the owner doesn't allow).
+  // opts.run(name, args): does a call of one of the console's own tools (type
+  // 'function') and gives back its result as text; the model then goes on.
+  // opts.plain: instructions for a model that can't call tools at all.
+  // opts.live(): false once nobody is waiting for the answer any more.
   // Resolves { text, thought, reasoning, citations: [{ url, title }], images: [b64] }.
   async function callOpenAIStream(userText, systemText, imageDataUrls, hard, opts, h) {
     const key = getOpenAiKey();
@@ -10603,7 +10794,28 @@ function modelSupportsReasoning(id) { return REASONING_MODELS.has((id || '').tri
     }
     (imageDataUrls || []).forEach((u) => content.push({ type: 'input_image', image_url: u }));
     if (!content.length) throw new Error('Nothing to send.');
-    const payload = { model: OPENAI_MODEL, input: [{ role: 'user', content }], stream: true, store: false };
+    const input = [{ role: 'user', content }];
+    const citations = [], images = [];
+    let thoughts = '', reasoned = false, last = null;
+    for (let turn = 0; ; turn++) {
+      const r = await openAITurn(key, input, systemText, hard, turn, opts, h, { citations, images, thoughts });
+      last = r; reasoned = reasoned || r.reasoning;
+      if (r.thought) thoughts = (thoughts ? thoughts + '\n\n' : '') + r.thought;
+      if (!r.calls.length || !(opts && opts.run)) break;
+      // Everything it said and asked for goes back with the results.
+      // (Reasoning that came unsealed can't be sent back; the rest then goes
+      // without the ids that tie it to it.)
+      const unsealed = r.items.some((x) => x.type === 'reasoning' && !x.encrypted_content);
+      input.push(...(unsealed ? r.items.filter((x) => x.type !== 'reasoning').map(({ id: _id, ...x }) => x) : r.items));
+      if (h && h.onCalls) h.onCalls();
+      for (const c of r.calls) input.push({ type: 'function_call_output', call_id: c.call_id, output: opts.live && !opts.live() ? 'Stopped by the user.' : String(await opts.run(c.name, c.arguments, c.id || c.call_id)).slice(0, 80000) });
+      if (opts.live && !opts.live()) break;
+    }
+    return { text: last.answer || (images.length ? '' : '(no response)'), thought: thoughts, reasoning: reasoned, citations, images, tools: last.tools, plain: last.plain };
+  }
+  // One request of a question (more than one when the model uses the console's tools).
+  async function openAITurn(key, input, systemText, hard, turn, opts, h, all) {
+    const payload = { model: OPENAI_MODEL, input, stream: true, store: false };
     if (systemText) payload.instructions = systemText;
     const headers = openAIHeaders(key, payload, opts);
     payload.model = effectiveModel(OPENAI_MODEL, hard);
@@ -10611,25 +10823,35 @@ function modelSupportsReasoning(id) { return REASONING_MODELS.has((id || '').tri
     const wantSummary = reasoning && !summariesOff();
     if (reasoning) payload.reasoning = wantSummary ? { effort: reasoningEffort, summary: 'auto' } : { effort: reasoningEffort };
     else { const temp = effectiveTemp(); if (temp !== null) payload.temperature = temp; }
-    const tools = opts && opts.tools && opts.tools.length && !noToolModels.has(payload.model) ? opts.tools : null;
-    if (tools) payload.tools = tools;
-    noteModelUsed(payload.model, 'OpenAI', hard);
-    if (h && h.onStart) h.onStart({ reasoning, model: payload.model });
+    const refused = toolRefusals.get(payload.model) || 0;
+    const tools = refused > 1 ? [] : ((opts && opts.tools) || []).filter((x) => !refused || x.type === 'function');
+    if (tools.length) {
+      payload.tools = tools;
+      if (turn >= AGENT_STEPS) payload.tool_choice = 'none';   // enough: answer now
+      // Nothing is stored at OpenAI, so its reasoning travels along (sealed).
+      if (reasoning && tools.some((x) => x.type === 'function')) payload.include = ['reasoning.encrypted_content'];
+    }
+    const plain = !!(opts && opts.plain && opts.tools && refused > 1);
+    if (plain) payload.instructions = (payload.instructions || '') + '\n\n' + opts.plain;
+    if (!turn) { noteModelUsed(payload.model, 'OpenAI', hard); if (h && h.onStart) h.onStart({ reasoning, model: payload.model }); }
     let answer = '', thought = '', meta = null, failed = '';
-    const citations = [], images = [];
+    const items = [], { citations, images } = all;
     const cite = (a) => { if (a && a.type === 'url_citation' && /^https?:\/\//.test(a.url || '') && !citations.some((c) => c.url === a.url)) citations.push({ url: a.url, title: String(a.title || '').slice(0, 160) }); };
     const toolOf = (item) => (item && item.type === 'web_search_call' ? 'search' : item && item.type === 'image_generation_call' ? 'image' : '');
     const parse = sseParser((type, j) => {
       if (type === 'gpa.meta') meta = j;
       else if (type === 'response.output_item.added' && toolOf(j.item)) { if (h && h.onTool) h.onTool({ kind: toolOf(j.item), id: j.item.id, status: 'start' }); }
+      else if (type === 'response.output_item.added' && j.item && j.item.type === 'function_call') { if (h && h.onCall) h.onCall(j.item.name, j.item.id || j.item.call_id); }
       else if (type === 'response.output_item.done' && toolOf(j.item)) {
         const it = j.item, kind = toolOf(it);
+        items.push(it);
         if (h && h.onTool) h.onTool({ kind, id: it.id, status: it.status === 'failed' ? 'failed' : 'done', query: kind === 'search' && it.action ? String(it.action.query || (it.action.queries || [])[0] || '') : '' });
         if (kind === 'image') { if (it.result) images.push(it.result); if (h && h.onImage) h.onImage({ id: it.id, b64: it.result || '', final: true, failed: it.status === 'failed' || !it.result }); }
-      } else if (type === 'response.image_generation_call.partial_image') { if (h && h.onImage && j.partial_image_b64) h.onImage({ id: j.item_id, b64: j.partial_image_b64, final: false }); }
+      } else if (type === 'response.output_item.done' && j.item) items.push(j.item);
+      else if (type === 'response.image_generation_call.partial_image') { if (h && h.onImage && j.partial_image_b64) h.onImage({ id: j.item_id, b64: j.partial_image_b64, final: false }); }
       else if (type === 'response.output_text.annotation.added') cite(j.annotation);
       else if (type === 'response.reasoning_summary_part.added') { if (thought && !/\n\n$/.test(thought)) thought += '\n\n'; }
-      else if (type === 'response.reasoning_summary_text.delta') { thought += j.delta || ''; if (h && h.onThink) h.onThink(thought); }
+      else if (type === 'response.reasoning_summary_text.delta') { thought += j.delta || ''; if (h && h.onThink) h.onThink((all.thoughts ? all.thoughts + '\n\n' : '') + thought); }
       else if (type === 'response.output_text.delta') { answer += j.delta || ''; if (h && h.onText) h.onText(answer); }
       else if (type === 'response.completed') {
         const out = (j.response && j.response.output) || [];
@@ -10643,17 +10865,24 @@ function modelSupportsReasoning(id) { return REASONING_MODELS.has((id || '').tri
     const endpoint = (OPENAI_PROXY || 'https://api.openai.com') + '/v1/responses';
     const r = await streamFetch(endpoint, { method: 'POST', headers, body: JSON.stringify(payload) }, parse);
     if (OPENAI_PROXY) refreshUsageSoon();
+    const again = () => openAITurn(key, input, systemText, hard, turn, opts, h, all);
     if (r.status < 200 || r.status >= 300) {
-      if (wantSummary && r.status === 400 && /summar|verif/i.test(r.text)) { markSummariesOff(); return callOpenAIStream(userText, systemText, imageDataUrls, hard, opts, h); }
-      // A model that can't use the built-in tools: once more without them.
-      if (tools && r.status === 400 && /tool|web_search|image_generation|not supported/i.test(r.text)) { noToolModels.add(payload.model); return callOpenAIStream(userText, systemText, imageDataUrls, hard, opts, h); }
+      if (wantSummary && r.status === 400 && /summar|verif/i.test(r.text)) { markSummariesOff(); return again(); }
+      // A model that can't use these tools: once more with only the console's
+      // own, then with none.
+      if (tools.length && !turn && r.status === 400 && /tool|function|web_search|image_generation|not supported/i.test(r.text)) {
+        const own = !refused && tools.some((x) => x.type === 'function') && tools.some((x) => x.type !== 'function') && /web_search|image_generation|hosted/i.test(r.text);
+        toolRefusals.set(payload.model, own ? 1 : 2);
+        return again();
+      }
       const err = new Error(`OpenAI API error (${r.status}): ${redactSecrets(r.text).slice(0, 300)}`);
       err.status = r.status;
       throw err;
     }
+    const calls = items.filter((x) => x.type === 'function_call' && x.name && x.call_id);
     if (failed && !answer) throw new Error('OpenAI API error: ' + failed);
     noteGpaMeta(meta || {});
-    return { text: answer || (images.length ? '' : '(no response)'), thought: thought.trim(), reasoning, citations, images, tools: (meta && meta._gpa_tools) || null };
+    return { answer, thought: thought.trim(), reasoning, calls: failed ? [] : calls, items, tools: (meta && meta._gpa_tools) || null, plain };
   }
   async function callAIStream(userText, systemText, imageDataUrls, hard, opts, h) {
     if (aiBlocked) throw new Error('Access to this tool has been blocked by the owner.');
@@ -10683,14 +10912,15 @@ function modelSupportsReasoning(id) { return REASONING_MODELS.has((id || '').tri
     let finished = false, hadText = false, reasoned = false;
     const steps = new Map();   // id → { kind, line, status }
     const secs = () => Math.max(1, Math.round((Date.now() - started) / 1000));
-    const tick = setInterval(() => { time.textContent = secs() + 's'; }, 1000);
+    const ticking = () => setInterval(() => { time.textContent = secs() + 's'; }, 1000);
+    let tick = ticking();
     const hasBody = () => hadText || steps.size > 0;
     head.addEventListener('click', () => { if (el.classList.contains('is-live') || !hasBody()) return; const open = el.classList.toggle('is-collapsed') === false; head.setAttribute('aria-expanded', String(open)); });
     const scroll = () => { body.scrollTop = body.scrollHeight; if (el.parentNode) el.parentNode.scrollTop = el.parentNode.scrollHeight; };
     // Folded: "Thought for 9s" — or, when it only used tools, what it did.
     const label = () => {
       const kinds = new Set([...steps.values()].map((x) => x.kind));
-      const did = [kinds.has('search') && 'Searched the web', kinds.has('image') && 'made an image'].filter(Boolean).join(', ');
+      const did = [kinds.has('search') && 'Searched the web', kinds.has('image') && 'made an image', kinds.has('files') && 'worked on files', kinds.has('run') && 'ran code', kinds.has('music') && 'used your music'].filter(Boolean).join(', ') || (steps.size ? 'worked on it' : '');
       el.querySelector('.gpx-think-label').textContent = (hadText || reasoned) ? 'Thought for ' + secs() + 's' + (did ? ' · ' + did.charAt(0).toLowerCase() + did.slice(1) : '') : did.charAt(0).toUpperCase() + did.slice(1) + ' · ' + secs() + 's';
     };
     // "**Heading**" lines become small headings; other ** marks are dropped.
@@ -10711,7 +10941,7 @@ function modelSupportsReasoning(id) { return REASONING_MODELS.has((id || '').tri
       el,
       think: render,
       // A built-in tool at work: searching the web, making an image.
-      step({ kind, id, status, query }) {
+      step({ kind, id, status, query, text }) {
         let st = steps.get(id);
         if (!st) {
           const line = document.createElement('div');
@@ -10721,8 +10951,10 @@ function modelSupportsReasoning(id) { return REASONING_MODELS.has((id || '').tri
           steps.set(id, st);
         }
         st.status = status;
+        st.kind = kind;
+        st.line.className = 'gpx-think-tool is-' + kind;
         st.line.classList.toggle('is-busy', status === 'start');
-        st.line.textContent = kind === 'search'
+        st.line.textContent = text ? text : kind === 'search'
           ? (status === 'start' ? 'Searching the web…' : status === 'failed' ? 'The web search didn’t work' : 'Searched the web' + (query ? ' for “' + query + '”' : ''))
           : (status === 'start' ? 'Creating an image…' : status === 'failed' ? 'Couldn’t create the image' : 'Created an image');
         if (!el.isConnected && beforeEl.parentNode) beforeEl.parentNode.insertBefore(el, beforeEl);
@@ -10730,6 +10962,22 @@ function modelSupportsReasoning(id) { return REASONING_MODELS.has((id || '').tri
         el.classList.remove('is-empty');
         if (finished) label();
         scroll();
+      },
+      // The AI's checklist (todo_write), always the last thing in the panel.
+      todos(list) {
+        let ul = toolsEl.querySelector('.gpx-todos');
+        if (!ul) { ul = document.createElement('ul'); ul.className = 'gpx-todos'; }
+        toolsEl.appendChild(ul); ul.textContent = '';
+        list.forEach((x) => { const li = document.createElement('li'); li.className = 'is-' + x.status; li.textContent = x.content; ul.appendChild(li); });
+        scroll();
+      },
+      // It started to answer, but goes on using tools: open again.
+      resume() {
+        if (!finished) return;
+        finished = false; clearInterval(tick); tick = ticking();
+        if (!el.isConnected && beforeEl.parentNode) beforeEl.parentNode.insertBefore(el, beforeEl);
+        el.classList.add('is-live'); el.classList.remove('is-collapsed', 'is-empty');
+        el.querySelector('.gpx-think-label').textContent = 'Thinking'; head.setAttribute('aria-expanded', 'true');
       },
       // Done: fold it. Nothing to show (no thinking, no tools, a model that doesn't reason): remove it.
       done(hadThought, reasoning) {
@@ -13920,6 +14168,28 @@ function modelSupportsReasoning(id) { return REASONING_MODELS.has((id || '').tri
         else start(s);
       } catch (e) { gate('error', e.message); }
     }
+    // Ready to play without anyone opening the tab (Ask AI's play_music).
+    // '' when it is; otherwise what's missing: signin, where, setup, connect.
+    let ensuring = null;
+    async function ensure() {
+      if (!sessionToken() && !admGet(ADMIN_KEYS.TELE_TOKEN) && !admGet(ADMIN_KEYS.OWNER_CODE)) return 'signin';
+      if (!spMayUse()) return 'where';
+      if (st.on && st.user === currentUser) return '';
+      if (!ensuring) ensuring = (async () => {
+        const who = st.user = currentUser, s = await call('/status');
+        if (!s.ready) return 'setup';
+        if (!s.connected) return 'connect';
+        if (st.user !== who || who !== currentUser) return 'signin';
+        if (!st.on) { clearInterval(st.linkTimer); st.linkTimer = 0; start(s); }
+        return '';
+      })().finally(() => { ensuring = null; });
+      return ensuring;
+    }
+    // Phones only let sound start from a tap. In the web app the player frame is
+    // on the same address, so a tap here can be passed straight on to it.
+    const frameDo = (fn) => { try { const w = APP_MODE && st.frame && st.frame.contentWindow; if (w && w[fn]) { w[fn](); return true; } } catch (e) { /* not loaded yet */ } return false; };
+    const wake = () => { if (!(st.now && st.now.local)) frameDo('saintsWake'); };
+    st.root.addEventListener('click', wake, true);
     function start(s) {
       st.on = true; st.me = s; st.stack = []; st.now = null; st.localFail = ''; st.likedFor = '';
       if (o.starting) o.starting();
@@ -14138,7 +14408,7 @@ function modelSupportsReasoning(id) { return REASONING_MODELS.has((id || '').tri
     // Signing out (or in as someone else) lets go of the last person's music.
     setTimeout(() => onSessionChange(() => { refreshTabVisibility(); if (st.user && st.user !== currentUser) { stop(); gate('signin'); if (st.root.offsetParent && currentUser) open(); } }), 0);
 
-    const kit = { st, find, active, say, call, api, gate, showPlaylists, post, ensureFrame, localReady, isReady, cantPlay, heard, setNow, pos, renderNow, isLiked, popClose, popOpen, popIs, popItem, out, rows, list, title, cards, note, head, more, searchBox, go, stop };
+    const kit = { st, find, active, say, call, api, gate, showPlaylists, post, ensureFrame, localReady, isReady, cantPlay, heard, setNow, pos, renderNow, isLiked, popClose, popOpen, popIs, popItem, out, rows, list, title, cards, note, head, more, searchBox, go, stop, art, ensure, wake, frameDo, linkTo: (kind, id) => o.link(kind, id), name: o.name, id: o.id, tab: o.tab };
     streams.push(kit);
     return kit;
   }
@@ -14161,7 +14431,7 @@ function modelSupportsReasoning(id) { return REASONING_MODELS.has((id || '').tri
       li('In Cloudflare, open the Worker’s <b>Settings → Variables and Secrets</b> and add the app’s keys as secrets: <b>SPOTIFY_CLIENT_ID</b> and <b>SPOTIFY_CLIENT_SECRET</b>.', ol);
       li('Letting other people in? Add their Spotify email under the app’s <b>User Management</b> (Spotify allows five).', ol);
     },
-    starting: () => { sp.device = null; },   // a picked device other than this tab: { id, name }
+    starting: () => { sp.device = null; sp.here = false; },   // a picked device other than this tab: { id, name }; here: they picked this tab
     start: () => {
       spApi('/me/playlists', { limit: 50 }).then((d) => spShowPlaylists(((d && d.items) || []).filter(Boolean)), () => { /* the Library view shows the reason */ });
       spEnsureFrame();
@@ -14224,13 +14494,24 @@ function modelSupportsReasoning(id) { return REASONING_MODELS.has((id || '').tri
   setInterval(() => { if (sp.on && spActive()) spPoll(); }, 6000);
 
   // ---- Playing ----
+  // On a phone, the Spotify app on it is the better player: it keeps going when
+  // this web app is closed, which no web page can. Spotify lists it while it's
+  // open or was a moment ago.
+  const ON_PHONE = APP_MODE && (ENV.os === 'ios' || ENV.os === 'android');
+  const spDevices = async () => (((await spApi('/me/player/devices')) || {}).devices || []).filter((d) => d && d.id && d.id !== sp.localId && !d.is_restricted);
+  async function spPhoneApp() {
+    try { const all = (await spDevices()).filter((d) => /^(smartphone|tablet)$/i.test(d.type || '')); return all.find((d) => d.is_active) || all[0] || null; } catch (e) { return null; }
+  }
+  // Resolves to '' once Spotify has taken it, or to what went wrong.
   async function spPlay(body) {
+    const no = (text) => { spSay(text); return text; };
     spSay('');
+    if (!sp.device && !sp.here && ON_PHONE) { const d = await spPhoneApp(); if (d) { sp.device = { id: d.id, name: d.name }; spRenderNow(); } }
     let id = sp.device ? sp.device.id : '';
     if (!id) {
       if ((!sp.localId || Date.now() > sp.frameUntil) && !sp.localFail) spSay('Getting the player ready…');
       id = await spLocalReady();
-      if (!id) { spSay(sp.localFail || 'The player didn’t start. Try again, or pick another device in Devices.'); return; }
+      if (!id) return no(sp.localFail || 'The player didn’t start. Try again, or pick another device in Devices.');
       spSay('');
     }
     // A brand-new device can take a moment to be known everywhere at Spotify.
@@ -14238,11 +14519,12 @@ function modelSupportsReasoning(id) { return REASONING_MODELS.has((id || '').tri
       try { await spApi('/me/player/play', { device_id: id }, 'PUT', body); break; }
       catch (e) {
         if (e.status === 404 && i < 3) { await new Promise((r) => setTimeout(r, 700 * (i + 1))); continue; }
-        if (e.status === 404 && sp.device) { sp.device = null; spRenderNow(); spSay('That device went away. Press play again to listen here.'); return; }
-        spSay(e.message); return;
+        if (e.status === 404 && sp.device) { sp.device = null; spRenderNow(); return no('That device went away. Press play again to listen here.'); }
+        return no(e.message);
       }
     }
     if (sp.device) setTimeout(spPoll, 700);
+    return '';
   }
   const spDevice = () => (sp.now && sp.now.local ? sp.localId : (sp.now && sp.now.deviceId) || (sp.device && sp.device.id) || sp.localId);
   async function spDo(verb, method, query, after) {
@@ -14275,18 +14557,18 @@ function modelSupportsReasoning(id) { return REASONING_MODELS.has((id || '').tri
   spq('dev').addEventListener('click', () => spPopOpen(spq('dev'), async () => {
     sp.pop.appendChild(spEl('p', '', 'Looking for devices…'));
     let list = [], problem = '';
-    try { list = ((await spApi('/me/player/devices')) || {}).devices || []; } catch (e) { problem = e.message; }
+    try { list = await spDevices(); } catch (e) { problem = e.message; }
     if (!spPopIs(spq('dev'))) return;
     sp.pop.innerHTML = '';
     spPopItem('This tab' + (sp.localFail ? ' (not available)' : ''), () => { spPopClose(true); if (sp.localFail) { spSay(sp.localFail); return; } spMove(null); }, !sp.device);
-    list.filter((d) => d.id && d.id !== sp.localId && !d.is_restricted).forEach((d) => spPopItem(d.name, () => { spPopClose(true); spMove({ id: d.id, name: d.name }); }, !!sp.device && sp.device.id === d.id));
-    sp.pop.appendChild(spEl('p', '', problem || 'Open Spotify on a phone or computer to see it here.'));
+    list.forEach((d) => spPopItem(d.name, () => { spPopClose(true); spMove({ id: d.id, name: d.name }); }, !!sp.device && sp.device.id === d.id));
+    sp.pop.appendChild(spEl('p', '', problem || (ON_PHONE ? 'The Spotify app on this phone keeps playing when Saints Service is closed. Open it once to see it here.' : 'Open Spotify on a phone or computer to see it here.')));
     sp.pop.replaced();
   }));
   async function spMove(device) {
     const id = device ? device.id : await spLocalReady();
     if (!id) { spSay(sp.localFail || 'The player isn’t ready yet.'); return; }
-    sp.device = device;
+    sp.device = device; sp.here = !device;
     if (sp.now) {
       try { await spApi('/me/player', {}, 'PUT', { device_ids: [id], play: !sp.now.paused }); if (sp.now) { sp.now.local = false; sp.now.deviceId = id; } setTimeout(spPoll, 900); }
       catch (e) { spSay(e.message); }
@@ -14461,11 +14743,13 @@ function modelSupportsReasoning(id) { return REASONING_MODELS.has((id || '').tri
       if (!data.paused) { am.frame.classList.remove('ask'); amSay(''); }
     }
   });
+  // Resolves to '' once the player has been asked, or to what went wrong.
   async function amPlay(what) {
     if ((!am.localId || Date.now() > am.frameUntil) && !am.localFail) amSay('Getting the player ready…');
-    if (!(await amLocalReady())) { amSay(am.localFail || 'The player didn’t start. Try again.'); return; }
+    if (!(await amLocalReady())) { const why = am.localFail || 'The player didn’t start. Try again.'; amSay(why); return why; }
     amSay('');
     amPost('play', what);
+    return '';
   }
   // Loaded songs, from the i-th on, with the ones before it still behind it.
   function amPlayFrom(tracks, i) {
@@ -14597,6 +14881,164 @@ function modelSupportsReasoning(id) { return REASONING_MODELS.has((id || '').tri
     amHead({ kind, id, name: c.name, images: c.images, sub: [c.by, c.year, c.count ? c.count + (c.count === 1 ? ' song' : ' songs') : ''].filter(Boolean).join(' · '), play: () => amPlay({ [kind]: id }) });
     const n = await amPages(live, at + '/tracks', { include: album ? 'artists' : 'artists,albums' }, album ? { art: false, album: { id, images: c.images } } : null, (t) => amPlay({ [kind]: id, start: t.id }));   // the whole of it, from this song
     if (live() && !n) amNote(album ? 'No songs here.' : 'This playlist is empty.');
+  }
+
+  // ---- Ask AI's play_music and music_control ----------------------------------
+  // On the account the person has connected: Spotify, or Apple Music when that's
+  // the only one (or the one they named). It starts by itself, without asking.
+  const [spKit, amKit] = streams;
+  const KIND_WORD = { song: 'song', album: 'album', playlist: 'playlist', artist: 'artist' };
+  // Each: { name, by, kind, images, play(), link: [kind, id] }, best match first
+  // among its kind, in the service's own order.
+  async function spLookup(title, artist, kind) {
+    const mine = kind === 'playlist' ? (sp.playlists.length ? sp.playlists : (((await spApi('/me/playlists', { limit: 50 })) || {}).items || [])).filter(Boolean) : [];
+    const as = {
+      song: (t) => ({ name: t.name, by: spNames(t.artists), kind: 'song', images: t.album && t.album.images, link: ['track', t.id],
+        // The song, then the rest of its album.
+        play: () => spPlay(t.album && t.album.uri ? { context_uri: t.album.uri, offset: { uri: t.uri } } : { uris: [t.uri] }) }),
+      album: (a) => ({ name: a.name, by: spNames(a.artists), kind: 'album', images: a.images, link: ['album', a.id], play: () => spPlay({ context_uri: a.uri }) }),
+      playlist: (p) => ({ name: p.name, by: (p.owner && p.owner.display_name) || '', kind: 'playlist', images: p.images, link: ['playlist', p.id], play: () => spPlay({ context_uri: p.uri }) }),
+      artist: (a) => ({ name: a.name, by: '', kind: 'artist', images: a.images, link: ['artist', a.id], play: () => spPlay({ context_uri: a.uri }) })
+    };
+    const look = async (q) => {
+      const d = (await spApi('/search', { q, type: kind === 'artist' ? 'artist,track' : 'track,album,playlist', limit: 10 })) || {};
+      const of = (k, box) => ((d[box] && d[box].items) || []).filter((x) => x && x.uri && x.is_playable !== false).map(as[k]);
+      return { song: of('song', 'tracks'), album: of('album', 'albums'), playlist: of('playlist', 'playlists'), artist: of('artist', 'artists') };
+    };
+    return { mine: mine.map(as.playlist), look };
+  }
+  async function amLookup(title, artist, kind) {
+    const mine = kind === 'playlist' ? (am.playlists.length ? am.playlists : amData(await amApi('/me/library/playlists', { limit: 100 })).map(amCol)) : [];
+    const col = (k) => (c) => ({ name: c.name, by: c.by, kind: k, images: c.images, link: [k, c.id], play: () => amPlay({ [k]: c.id }) });
+    const as = {
+      song: (r) => { const t = amSong(r); return { name: t.name, by: spNames(t.artists), kind: 'song', images: t.album.images, link: ['song', t.id], ok: !!t.uri, play: () => amPlay(t.album.id ? { album: t.album.id, start: t.id } : { songs: [t.id], start: 0 }) }; },
+      album: (r) => col('album')(amCol(r)), playlist: (r) => col('playlist')(amCol(r)),
+      artist: (r) => { const c = amCol(r); return { name: c.name, by: '', kind: 'artist', images: c.images, link: ['artist', c.id], play: async () => { const songs = amData(await amApi('/catalog/artists/' + c.id + '/view/top-songs', { limit: 20 })).map(amSong).filter((t) => t.uri); return songs.length ? amPlay({ songs: songs.map((t) => t.id), start: 0 }) : 'Apple Music has no songs to play by ' + c.name + '.'; } }; }
+    };
+    const look = async (term) => {
+      let d; try { d = ((await amApi('/catalog/search', { term, types: 'songs,artists,albums,playlists', limit: 20, 'include[songs]': 'artists,albums' })) || {}).results || {}; } catch (e) { if (e.status !== 404) throw e; d = {}; }
+      const of = (k, box) => amData(d[box]).map(as[k]).filter((x) => x.ok !== false);
+      return { song: of('song', 'songs'), album: of('album', 'albums'), playlist: of('playlist', 'playlists'), artist: of('artist', 'artists') };
+    };
+    return { mine: mine.map(col('playlist')), look };
+  }
+  // The closest thing to what was asked for, or null.
+  async function streamFind(kit, title, artist, kind) {
+    const { mine, look } = await (kit === spKit ? spLookup : amLookup)(title, artist, kind);
+    const own = closestMatch(mine, title, artist);   // "my gym playlist" is theirs, not a stranger's
+    if (own && own.score >= 0.6) return own;
+    let best = null;
+    for (const q of [...new Set([(title + ' ' + artist).trim(), title])]) {
+      const found = await look(q);
+      const here = closestMatch(found[kind], title, artist);
+      if (here && (!best || here.score > best.score)) best = here;
+      if (best && best.score >= 0.5) break;
+      // Asked for a song, but it's an album (or the other way around).
+      for (const k of ['song', 'album', 'playlist', 'artist']) { const x = k !== kind && closestMatch(found[k], title, artist); if (x && x.score > (best ? best.score : 0) + 0.25) best = x; }
+      if (best && best.score >= 0.5) break;
+    }
+    return best;
+  }
+  // Waits until the sound has really started: 'playing', 'tap' (the browser
+  // held it back), or what went wrong.
+  function streamStarted(kit, before, since, ms = 12000) {
+    const { st } = kit;
+    return new Promise((res) => {
+      const end = Date.now() + ms;
+      const t = setInterval(() => {
+        const n = st.now, fail = st.status.textContent;
+        const done = n && !n.paused && n.at > since && (n.uri !== before || Date.now() - since > 1500) ? 'playing'
+          : st.frame && st.frame.classList.contains('ask') ? 'tap'
+            : fail && !/^Getting the player/.test(fail) ? fail : Date.now() > end ? 'It was asked to play, but the sound hasn’t started yet.' : '';
+        if (done) { clearInterval(t); res(done); }
+      }, 120);
+    });
+  }
+  // The browser held the sound back (phones do, without a fresh touch): try once
+  // more, and if that's refused too, start at the next touch or key anywhere.
+  const pressStart = (kit) => { if (kit.st.frame) kit.st.frame.classList.remove('ask'); kit.say(''); if (!kit.frameDo('saintsStart')) kit.post('start'); };
+  async function streamInsist(kit) {
+    const since = Date.now() - 1;   // it may start at once
+    pressStart(kit);
+    if (await streamStarted(kit, '', since, 2500) === 'playing') return 'playing';
+    const uri = kit.st.now && kit.st.now.uri, KINDS = ['pointerup', 'touchend', 'keydown'];
+    const off = () => KINDS.forEach((k) => window.removeEventListener(k, go, { capture: true }));
+    const go = () => {
+      const n = kit.st.now;
+      if (!kit.st.on || (n && (!n.paused || (uri && n.uri !== uri)))) { off(); return; }   // it plays, or something else was put on
+      pressStart(kit);
+    };
+    KINDS.forEach((k) => onWin(k, go, { capture: true }));
+    return 'touch';
+  }
+  const streamOf = (service) => (/apple/i.test(service || '') ? amKit : /spotify/i.test(service || '') ? spKit : null);
+  // Has the player loaded before "play …" is sent, so that tap can start it.
+  let warmed = 0;
+  function musicWarm() {
+    if (!spMayUse() || Date.now() - warmed < 60000) return;
+    warmed = Date.now();
+    streams.forEach((k) => { k.ensure().then((why) => { if (!why) k.ensureFrame(); }, () => { /* play_music says why */ }); });
+  }
+  const musicWake = () => streams.forEach((k) => k.wake());
+  // → { say: for the AI, card: what to show under the answer }
+  async function playMusic(a) {
+    const title = String(a.title || '').trim().slice(0, 200), artist = String(a.artist || '').trim().slice(0, 120), kind = KIND_WORD[a.kind] || 'song';
+    if (!title) throw new Error('Say what to play.');
+    const wanted = streamOf(a.service);
+    const rank = (k) => (k === wanted ? 0 : k === spKit ? 1 : 2);
+    const why = new Map();
+    await Promise.all(streams.map(async (k) => { try { why.set(k, await k.ensure()); } catch (e) { why.set(k, e.message); } }));
+    const kit = streams.filter((k) => !why.get(k)).sort((x, y) => rank(x) - rank(y))[0];
+    if (!kit) {
+      const all = [...why.values()];
+      if (all.includes('signin')) return { say: 'Nothing is playing: the user isn’t signed in to Saints Service. Ask them to sign in first.' };
+      if (all.includes('where')) return { say: 'Nothing is playing. Playing from Ask AI uses the user’s own Spotify or Apple Music, which is for the owner and admins, in the Saints Service web app and the downloaded file. The Music tab has free songs for everyone.' };
+      const can = (wanted && why.get(wanted) === 'connect' ? [wanted] : streams.filter((k) => why.get(k) === 'connect'));
+      if (can.length) return { say: 'Nothing is playing: no music account is connected yet. ' + (APP_MODE ? 'The user can open the ' + can.map((k) => k.name).join(' or ') + ' tab and press Connect.' : 'The user connects ' + can.map((k) => k.name).join(' or ') + ' once in the Saints Service web app on their phone; this page then has it too.'), card: { connect: can } };
+      if (all.every((x) => x === 'setup')) return { say: 'Nothing is playing: neither Spotify nor Apple Music is set up on the Worker yet. The Spotify and Apple Music tabs show the owner the steps.', card: { connect: streams.slice() } };
+      return { say: 'Nothing is playing. ' + (all.find((x) => x && x !== 'setup') || 'The music service can’t be reached.') };
+    }
+    const found = await streamFind(kit, title, artist, kind);
+    if (!found || found.score < 0.2) return { say: 'Nothing is playing: ' + kit.name + ' has nothing like “' + title + (artist ? '” by ' + artist : '”') + '. Check the name with the user.' };
+    const x = found.item;
+    // A device they named ("on my phone").
+    let note = '';
+    if (a.device && kit === spKit) {
+      const d = String(a.device).toLowerCase();
+      if (/\b(here|this|tab|browser)\b/.test(d)) { sp.device = null; sp.here = true; }
+      else {
+        const type = /phone|mobile/.test(d) ? /smartphone/i : /computer|laptop|pc|mac/.test(d) ? /computer/i : /tv/.test(d) ? /tv|cast/i : /speaker/.test(d) ? /speaker/i : /tablet|ipad/.test(d) ? /tablet/i : null;
+        const list = await spDevices().catch(() => []);
+        const pick = list.map((v) => ({ v, s: Math.max(closeness(d, v.name), type && type.test(v.type || '') ? 0.7 : 0) })).sort((p, q) => q.s - p.s)[0];
+        if (!pick || pick.s < 0.5) return { say: 'Nothing is playing: Spotify doesn’t see “' + a.device + '”. ' + (list.length ? 'It sees: ' + list.map((v) => v.name).join(', ') + '.' : 'Ask the user to open the Spotify app there, then try again.') };
+        sp.device = { id: pick.v.id, name: pick.v.name }; sp.here = false;
+      }
+    } else if (a.device) note = ' Apple Music can only play on this device.';
+    const before = kit.st.now && kit.st.now.uri, since = Date.now();
+    const bad = await x.play();
+    const away = kit === spKit && sp.device;
+    let state = bad || (away ? 'playing' : await streamStarted(kit, before, since));
+    if (state === 'tap') state = await streamInsist(kit);
+    const what = '“' + x.name + '”' + (x.by && x.kind !== 'playlist' ? ' by ' + x.by : '') + (x.kind === 'song' ? '' : ' (' + x.kind + ')'), where = kit.name + (away ? ' on ' + sp.device.name : '');
+    const card = { kit, item: x, state, where };
+    if (state !== 'playing' && state !== 'touch') return { say: 'Found ' + what + ' on ' + kit.name + ', but it isn’t playing: ' + state, card };
+    if (wanted && wanted !== kit) note += ' ' + wanted.name + ' isn’t connected, so it’s on ' + kit.name + '.';
+    if (found.score < 0.6) note += ' This is the closest match to what they asked for, not an exact one: say so.';
+    if (ON_PHONE && !away && kit === spKit) note += ' It plays in this web app. To keep music going after closing Saints Service, they can open the Spotify app once and ask again.';
+    return { say: (state === 'touch' ? 'Ready: ' + what + ' on ' + where + '. This browser holds sound back until the screen is touched, so it starts by itself at the user’s next touch, anywhere. Say that in a few words.' : 'Now playing ' + what + ' on ' + where + '.') + note, card };
+  }
+  function musicControl(a) {
+    const k = streams.find((x) => x.st.now && !x.st.now.paused) || streams.find((x) => x.st.now), act = a.action;
+    if (!['pause', 'resume', 'next', 'previous'].includes(act)) throw new Error('action is pause, resume, next or previous.');
+    if (!k) {
+      if (!np.audio.getAttribute('src')) return 'No music is playing.';
+      if (act === 'pause') np.audio.pause(); else if (act === 'resume') np.audio.play().catch(() => {}); else step(act === 'next' ? 1 : -1);
+      return 'Done.';
+    }
+    if (act === 'next') k.find('next').click(); else if (act === 'previous') k.find('prev').click();
+    else if (k.st.now.paused !== (act === 'pause')) k.find('pp').click();
+    else return act === 'pause' ? 'It’s already paused.' : 'It’s already playing.';
+    return 'Done, on ' + k.name + '.';
   }
 
   // ---- Local file player (fully offline — no network, no website involved) --
@@ -16558,6 +17000,7 @@ function modelSupportsReasoning(id) { return REASONING_MODELS.has((id || '').tri
   askMore.addEventListener('click', () => setAskTools(!askTools.classList.contains('is-open')));
   setAskTools((() => { try { return localStorage.getItem(ASK_TOOLS_KEY) === '1'; } catch (e) { return false; } })());
   askInput.addEventListener('input', growAsk);
+  askInput.addEventListener('input', () => { if (/\b(play|put on|listen|music|song|album|spotify|apple music)\b/i.test(askInput.value)) musicWarm(); });
 
   // ---- Ask AI: study settings (per user, saved on this device) ----
   const ASK_KEYS = { subject: 'gpa_ask_subject', level: 'gpa_ask_level', context: 'gpa_ask_context' };
@@ -16619,6 +17062,8 @@ function modelSupportsReasoning(id) { return REASONING_MODELS.has((id || '').tri
 
   panel.querySelector('#gpa-ask-new').addEventListener('click', () => {
     askHistory = [];
+    askFs = makeWorkspace();
+    if (askWaiting) askWaiting(null);
     askConversationId = 'c' + Date.now().toString(36);
     chatEl.innerHTML = '';
     pendingImages = [];
@@ -16773,6 +17218,12 @@ function modelSupportsReasoning(id) { return REASONING_MODELS.has((id || '').tri
         if (dots) dots.remove();   // the picture is what's happening now
         chatEl.scrollTop = chatEl.scrollHeight;
       },
+      add(node) {
+        ex.appendChild(node);
+        if (!bubble.contains(ex)) bubble.appendChild(ex);
+        count++;
+        chatEl.scrollTop = chatEl.scrollHeight;
+      },
       sources(list) {
         if (!list || !list.length || ex.querySelector('.gpx-sources')) return;
         const box = document.createElement('div'); box.className = 'gpx-sources';
@@ -16789,10 +17240,183 @@ function modelSupportsReasoning(id) { return REASONING_MODELS.has((id || '').tri
     };
   }
 
-  // What the AI can do on its own in Ask AI, without switching tools.
-  const ASK_TOOLS = [{ type: 'web_search' }, { type: 'image_generation', partial_images: 2, size: 'auto', quality: 'auto' }];
+  // ---- What the AI can do on its own in Ask AI ----
+  const ASK_TOOLS = [{ type: 'web_search' }, { type: 'image_generation', partial_images: 2, size: 'auto', quality: 'auto' }, ...ASK_FUNCTIONS];
+  // For a model that can't call tools.
+  const ASK_PLAIN = 'You can’t call tools in this conversation, with one exception, music: when the user asks you to play a song, album, playlist or artist, write one line exactly like this and the app plays the closest match on their Spotify or Apple Music: PLAY_MUSIC: {"title":"…","artist":"…","kind":"song"} (kind: song, album, playlist or artist). Don’t say it’s playing; the app shows that.';
+  let askFs = makeWorkspace();   // this conversation's files
+
+  // Code the AI wrote runs in a Web Worker inside a sandboxed frame: its own
+  // empty origin, no network (the frame's policy), no page, no storage, and it
+  // is ended after 10 seconds.
+  const RUN_MS = 10000;
+  const RUN_WORKER = String.raw`
+    var left = 20000;
+    function show(v) { if (typeof v === 'string') return v; if (v instanceof Error) return String(v.stack || v); if (typeof v === 'function' || typeof v === 'symbol' || typeof v === 'bigint' || v === undefined) return String(v);
+      try { return JSON.stringify(v, function (k, x) { return x instanceof Map ? { Map: Array.from(x) } : x instanceof Set ? { Set: Array.from(x) } : typeof x === 'bigint' ? String(x) : x; }, 1); } catch (e) { return String(v); } }
+    function print(tag, args) { if (left <= 0) return; var s = (tag + Array.prototype.map.call(args, show).join(' ')).slice(0, left); left -= s.length + 1; postMessage({ log: left > 0 ? s : s + ' … (output cut here)' }); }
+    onmessage = async function (e) {
+      var files = Object.assign(Object.create(null), e.data.files), wrote = {};
+      var clean = function (p) { return String(p).replace(/^(\.?\/)+/, ''); };
+      var con = {}; ['log', 'info', 'debug', 'table', 'dir', 'trace'].forEach(function (k) { con[k] = function () { print('', arguments); }; });
+      con.warn = function () { print('warning: ', arguments); }; con.error = function () { print('error: ', arguments); };
+      con.assert = function (ok) { if (!ok) print('assertion failed: ', Array.prototype.slice.call(arguments, 1)); }; con.time = con.timeEnd = con.group = con.groupEnd = con.count = con.clear = function () {};
+      self.console = con;
+      var read = function (p) { p = clean(p); if (files[p] === undefined) throw new Error('There is no file "' + p + '".'); return files[p]; };
+      var write = function (p, t) { p = clean(p); files[p] = wrote[p] = String(t); };
+      try { var F = Object.getPrototypeOf(async function () {}).constructor, v = await new F('readFile', 'writeFile', e.data.code)(read, write); if (v !== undefined) print('returned: ', [v]); postMessage({ done: 1, wrote: wrote }); }
+      catch (x) { postMessage({ done: 1, wrote: wrote, error: String((x && x.stack) || x).split('\n').filter(function (l) { return !/blob:/.test(l) || /<anonymous>/.test(l); }).slice(0, 6).join('\n').replace(/\(?blob:[^\s)]*\)?/g, '') }); }
+    };`;
+  const RUN_PAGE = '<!doctype html><meta http-equiv="Content-Security-Policy" content="default-src \'none\'; script-src \'unsafe-inline\' \'unsafe-eval\' blob:; worker-src blob:"><script>'
+    + 'onmessage=function(e){if(e.source!==parent)return;onmessage=null;var d=e.data,w,t,say=function(m){parent.postMessage(m,"*")};'
+    + 'try{w=new Worker(URL.createObjectURL(new Blob([d.worker],{type:"text/javascript"})))}catch(x){say({done:1,cannot:1});return}'
+    + 't=setTimeout(function(){w.terminate();say({done:1,late:1})},d.ms);w.onmessage=function(m){if(m.data&&m.data.done){clearTimeout(t);w.terminate()}say(m.data)};w.onerror=function(){clearTimeout(t);w.terminate();say({done:1,cannot:1})};w.postMessage({code:d.code,files:d.files})};parent.postMessage({ready:1},"*")</' + 'script>';
+  function runSealed(code, files) {
+    return new Promise((resolve) => {
+      const f = document.createElement('iframe'), logs = [];
+      f.setAttribute('sandbox', 'allow-scripts'); f.setAttribute('aria-hidden', 'true'); f.tabIndex = -1; f.title = 'Code';
+      f.style.cssText = 'position:absolute;width:1px;height:1px;border:0;opacity:0;pointer-events:none;';
+      const end = (r) => { clearTimeout(slow); window.removeEventListener('message', hear); f.remove(); resolve({ out: logs.join('\n'), ...r }); };
+      let slow = setTimeout(() => end({ cannot: 1 }), 5000);   // a page that doesn't allow the frame's script
+      const hear = (e) => {
+        if (e.source !== f.contentWindow || !e.data) return;
+        const d = e.data;
+        if (d.ready) { clearTimeout(slow); slow = setTimeout(() => end({ late: 1 }), RUN_MS + 3000); f.contentWindow.postMessage({ code, files, worker: RUN_WORKER, ms: RUN_MS }, '*'); }
+        else if (typeof d.log === 'string') { if (logs.length < 2000) logs.push(d.log.slice(0, 20100)); }
+        else if (d.done) end(d);
+      };
+      window.addEventListener('message', hear);
+      f.srcdoc = RUN_PAGE;
+      panel.appendChild(f);
+    });
+  }
+
+  // A question the AI asks in the middle of its work (ask_user_question).
+  let askWaiting = null;   // (answer) => …, while one is open
+  function askInChat(question, options, before) {
+    return new Promise((resolve) => {
+      const box = document.createElement('div'); box.className = 'gpa-msg ai gpx-ask'; box.setAttribute('role', 'group'); box.setAttribute('aria-label', 'A question from the AI');
+      box.appendChild(Object.assign(document.createElement('p'), { textContent: question }));
+      const row = document.createElement('div'); row.className = 'gpx-ask-opts'; box.appendChild(row);
+      const done = (answer) => { if (askWaiting !== done) return; askWaiting = null; row.remove(); box.appendChild(Object.assign(document.createElement('small'), { textContent: answer === null ? 'Skipped' : 'You: ' + answer })); resolve(answer); };
+      const btn = (label, value, cls) => { const b = Object.assign(document.createElement('button'), { type: 'button', textContent: label, className: 'gpa-btn ' + cls }); b.addEventListener('click', () => done(value)); row.appendChild(b); };
+      options.forEach((x) => btn(x, x, ''));
+      btn('Skip', null, 'gpx-btn-ghost');
+      row.appendChild(Object.assign(document.createElement('small'), { textContent: 'Or type your answer below.' }));
+      if (askWaiting) askWaiting(null);
+      askWaiting = done;
+      before.parentNode.insertBefore(box, before);
+      chatEl.scrollTop = chatEl.scrollHeight;
+    });
+  }
+
+  // What's playing, under the answer that started it.
+  function musicCard(c) {
+    const card = document.createElement('div'); card.className = 'gpx-song';
+    const btn = (label, fn, cls) => { const b = Object.assign(document.createElement('button'), { type: 'button', textContent: label, className: 'gpa-btn ' + (cls || '') }); b.addEventListener('click', fn); acts.appendChild(b); return b; };
+    const acts = document.createElement('span'); acts.className = 'gpx-song-acts';
+    const text = document.createElement('span'); text.className = 'gpx-song-t';
+    if (c.connect) {
+      card.append(spEl('div', 'gsp-art'), text, acts); card.firstChild.innerHTML = GPS_ICONS.music;
+      text.append(spEl('b', '', 'Connect your music'), spEl('small', '', 'Ask AI plays on your own account.'));
+      c.connect.forEach((k) => btn(k.name, () => termOpenPane(k.tab), 'primary'));
+      return card;
+    }
+    const { kit, item } = c, sub = spEl('small');
+    text.append(spEl('b', '', item.name), sub);
+    const word = (state) => { sub.textContent = [item.by, (state === 'playing' ? 'Playing on ' + c.where : state === 'touch' ? 'Starts at your next touch' : 'Not playing · ' + kit.name)].filter(Boolean).join(' · '); card.dataset.state = state === 'playing' || state === 'touch' ? state : 'failed'; };
+    word(c.state);
+    card.append(kit.art(item.images, 100, item.kind === 'artist' ? 'users' : 'music'), text, acts);
+    if (c.state === 'touch') {
+      const t = setInterval(() => { const n = kit.st.now; if (!card.isConnected && Date.now() - at > 60000) clearInterval(t); else if (n && !n.paused) { clearInterval(t); word('playing'); } }, 300), at = Date.now();
+    }
+    btn('Open player', () => termOpenPane(kit.tab), 'gpx-btn-ghost').setAttribute('aria-label', 'Open the ' + kit.name + ' player');
+    // The service's own app keeps playing when this one is closed.
+    if (ON_PHONE && item.link && !(kit === spKit && sp.device)) { const url = kit.linkTo(...item.link); if (url) { const a = Object.assign(document.createElement('a'), { className: 'gpa-btn gpx-btn-ghost', textContent: 'Open in ' + kit.name, href: url, target: '_blank', rel: 'noopener' }); acts.appendChild(a); } }
+    return card;
+  }
+
+  // How each of the console's tools shows in the thinking panel: [kind, while it runs, when done].
+  const base = (p) => String(p || 'a file').split('/').pop().slice(0, 60);
+  const TOOL_SHOWS = {
+    write: (a) => ['files', 'Writing ' + base(a.file_path) + '…', 'Wrote ' + base(a.file_path)],
+    edit: (a) => ['files', 'Changing ' + base(a.file_path) + '…', 'Changed ' + base(a.file_path)],
+    read: (a) => ['files', 'Reading ' + base(a.file_path) + '…', 'Read ' + base(a.file_path)],
+    glob: () => ['files', 'Looking through the files…', 'Looked through the files'],
+    grep: (a) => ['files', 'Searching the files…', a.pattern ? 'Searched the files for “' + String(a.pattern).slice(0, 50) + '”' : 'Searched the files'],
+    run_code: () => ['run', 'Running code…', 'Ran code'],
+    todo_write: () => ['todo', 'Planning…', 'Updated the plan'],
+    ask_user_question: () => ['ask', 'Asking you…', 'Asked you a question'],
+    present: () => ['files', 'Getting the files ready…', 'Handed over the files'],
+    play_music: (a) => ['music', a.title ? 'Finding “' + String(a.title).slice(0, 60) + '”…' : 'Finding the music…', 'Found the music'],
+    music_control: (a) => ['music', 'Using the player…', { pause: 'Paused the music', resume: 'Resumed the music', next: 'Skipped ahead', previous: 'Went back' }[a.action] || 'Used the player']
+  };
+  // The tools themselves, for one question. Results are text for the AI.
+  function askRunner({ think, extras, fs, bubble, live }) {
+    const repeated = repeatGuard(); let used = false;
+    const tools = {
+      write: (a) => fs.write(a), read: (a) => fs.read(a), edit: (a) => fs.edit(a), glob: (a) => fs.glob(a), grep: (a) => fs.grep(a),
+      async run_code(a) {
+        const r = await runSealed(String(a.code || ''), fs.all());
+        const kept = [], lost = [];
+        Object.entries(r.wrote && typeof r.wrote === 'object' ? r.wrote : {}).slice(0, 60).forEach(([p, v]) => { try { kept.push(fs.put(p, v)); } catch (e) { lost.push(e.message); } });
+        const out = [r.out || '', r.error ? 'Error: ' + r.error : '', r.late ? 'Stopped: it ran longer than ' + RUN_MS / 1000 + ' seconds.' : '', r.cannot ? 'Code can’t run on this page (the website doesn’t allow it). It works in the web app and the downloaded file. Check the code by reading it instead.' : '', kept.length ? 'Files written: ' + kept.join(', ') : '', ...lost].filter(Boolean).join('\n');
+        if (r.error || r.late || r.cannot) return { say: out, failed: r.cannot ? 'Couldn’t run code here' : r.late ? 'The code took too long' : 'Ran code: it had an error' };
+        return out || 'It ran, and printed nothing.';
+      },
+      todo_write(a) {
+        const list = (Array.isArray(a.todos) ? a.todos : []).slice(0, 30).map((x) => ({ content: String((x && x.content) || '').slice(0, 200), status: ['in_progress', 'completed'].includes(x && x.status) ? x.status : 'pending' })).filter((x) => x.content);
+        if (!list.length) throw new Error('todos is empty.');
+        think.todos(list);
+        return 'The list is saved: ' + list.filter((x) => x.status === 'completed').length + ' of ' + list.length + ' done.';
+      },
+      async ask_user_question(a) {
+        const q = String(a.question || '').trim(); if (!q) throw new Error('question is empty.');
+        const answer = await askInChat(q.slice(0, 600), (Array.isArray(a.options) ? a.options : []).slice(0, 4).map((x) => String((x && x.label) || x).slice(0, 80)), bubble);
+        return answer === null ? 'The user skipped the question. Go on without it, don’t ask it again, and don’t take it as a yes.' : 'The user answered: ' + answer;
+      },
+      present(a) {
+        const paths = (Array.isArray(a.files) ? a.files : []).slice(0, 6).map((f) => (f && f.path) || f);
+        if (!paths.length) throw new Error('files is empty.');
+        const list = paths.map((p) => ({ name: safeFileName(base(p)), v: fs.text(p), done: true }));
+        list.forEach((x) => extras.add(fileCard(x)));
+        return 'The user now has ' + list.map((x) => x.name).join(', ') + ' under your answer, with Download and Preview. Don’t repeat the contents.';
+      },
+      async play_music(a) {
+        const r = await playMusic(a);
+        if (r.card && live()) extras.add(musicCard(r.card));
+        const ok = r.card && r.card.item && (r.card.state === 'playing' || r.card.state === 'touch');
+        return ok ? { say: r.say, shows: (r.card.state === 'touch' ? 'Ready to play “' : 'Playing “') + r.card.item.name + '” on ' + r.card.where } : { say: r.say, failed: 'Couldn’t play it' };
+      },
+      music_control: (a) => musicControl(a)
+    };
+    const shows = (name, a) => (TOOL_SHOWS[name] || (() => ['files', 'Working…', 'Done']))(a);
+    return {
+      seen: (name, id) => { const s = shows(name, {}); think.step({ kind: s[0], id, status: 'start', text: s[1] }); },
+      used: () => used,
+      async run(name, json, id) {
+        used = true;
+        let a = null;
+        try { a = JSON.parse(json || '{}'); } catch (e) { /* below */ }
+        const s = shows(name, a || {});
+        think.step({ kind: s[0], id, status: 'start', text: s[1] });
+        let out, text = s[2], status = 'done';
+        try {
+          if (!a || typeof a !== 'object') throw new Error('The arguments weren’t valid JSON.');
+          if (!Object.prototype.hasOwnProperty.call(tools, name)) throw new Error('There is no tool called ' + name + '.');
+          out = await tools[name](a);
+          if (out && typeof out === 'object') { if (out.failed) { status = 'failed'; text = out.failed; } else if (out.shows) text = out.shows; out = out.say; }
+        } catch (e) { status = 'failed'; text = s[2] + ' (didn’t work)'; out = 'Error: ' + ((e && e.message) || e); }
+        think.step({ kind: s[0], id, status, text });
+        return out + repeated(name, json);
+      }
+    };
+  }
   async function sendChat() {
     const q = askInput.value.trim();
+    musicWake();   // while the tap still counts (phones)
+    // The AI is waiting for an answer to its own question: this is it.
+    if (askWaiting && q && !pendingImages.length) { askInput.value = ''; growAsk(); askWaiting(q); return; }
     const imgs = pendingImages.slice();
     // "/solve", "/help"… run as terminal commands instead of going to the AI.
     if (!imgs.length && termWants(q)) { termRun(q); return; }
@@ -16832,6 +17456,8 @@ function modelSupportsReasoning(id) { return REASONING_MODELS.has((id || '').tri
       + 'FILES — when the user wants something to keep or hand in (a document, notes, a study guide, an essay, a worksheet, a spreadsheet, a code file…), make the file: a line ```file name="name.ext", the file’s content, then a line ```. '
       + 'Use .docx for documents (plain text, # for headings, - for bullets, LaTeX allowed), .xlsx or .csv for tables (comma-separated rows, header first), or any text format (.txt .md .html .py …). You can make several files. Never say you can’t make files. '
       + 'TOOLS — you can search the web yourself for anything current or anything you aren’t sure of (cite the pages), and create a picture when the user asks you to draw, design or show something visual. Do it yourself; the user doesn’t need to switch tools. '
+      + 'MUSIC — you can play music on the user’s own Spotify or Apple Music. When they ask to play or put on something, call play_music right away: it finds the closest match and starts it by itself. Don’t ask whether it’s the right one, which service, or whether to play it, and don’t tell them to press play. Then say in one line what is playing, exactly as its result says. Never say you can’t play music, and never say something is playing unless the result says so. '
+      + 'CODING — for a program, a web page, or anything you should check or change step by step: write the files with write, change them with edit, test JavaScript with run_code (also good for exact calculations), then hand them over with present. The files stay for the rest of this conversation. For a simple document the ```file block above is enough. '
       + (files.length ? 'The user attached files (included below): read them carefully and answer from them. ' : '')
       + 'Then, on its own final line, write exactly "CONFIDENCE: NN" where NN (0-100) is your confidence that the answer is accurate.';
 
@@ -16839,11 +17465,15 @@ function modelSupportsReasoning(id) { return REASONING_MODELS.has((id || '').tri
     const transcript = askHistory.slice(-ASK_MEMORY_TURNS)
       .map((m) => (m.role === 'user' ? 'USER: ' : 'ASSISTANT: ') + m.content)
       .join('\n');
+    // Attached text is in the workspace too, so it can be changed.
+    const fs = askFs, chatId = askConversationId, live = () => chatId === askConversationId;
+    fresh.filter((f) => f.kind === 'text').forEach((f) => { try { fs.put(f.name, f.text); } catch (e) { /* it is still in the message */ } });
     const qForModel = q || (imgs.length ? 'Please read and interpret the attached image(s) and help me with what they show.' : 'Please read the attached file(s) and help me with them.');
     const userText = (transcript ? 'CONVERSATION SO FAR:\n' + transcript + '\n\n' : '')
       + 'NEW MESSAGE:\n' + qForModel
       + (imgs.length ? '\n\n(' + imgs.length + ' image' + (imgs.length > 1 ? 's' : '') + ' attached below — read them as part of this question. "[Image N]" in the text marks where picture N was.)' : '')
-      + (files.length ? '\n\n(Files in this chat: ' + files.map((f) => f.name).join(', ') + '.)' : '');
+      + (files.length ? '\n\n(Files in this chat: ' + files.map((f) => f.name).join(', ') + '.)' : '')
+      + (fs.paths().length ? '\n\n(In your workspace: ' + fs.summary() + '.)' : '');
     const hard = isHardQuestion(q) || files.some((f) => f.kind === 'pdf');
 
     // The answer streams in under a live "Thinking" panel, which also shows
@@ -16852,30 +17482,45 @@ function modelSupportsReasoning(id) { return REASONING_MODELS.has((id || '').tri
     thinking.hidden = true;
     const think = makeThinkPanel(thinking);
     const extras = makeExtras(thinking);
+    const agent = askRunner({ think, extras, fs, bubble: thinking, live });
+    let plain = false;
     const hasThought = () => !!think.el.querySelector('.gpx-think-text').childNodes.length;
     let streamed = false, out, reasons = false, painted = 0;
     const paint = (t) => {
       if (painted) return;
       painted = requestAnimationFrame(() => { painted = 0; paintAnswer(thinking, t.replace(/\n*\s*CONFIDENCE:?\s*\d*\s*%?\s*$/i, '')); chatEl.scrollTop = chatEl.scrollHeight; });
     };
+    // What it wrote so far was on the way to more work, not the answer.
+    // It becomes a step in the panel.
+    let notes = 0, saying = '';
+    const backToWork = () => {
+      if (painted) { cancelAnimationFrame(painted); painted = 0; }
+      if (streamed) { streamed = false; thinking.hidden = true; think.resume(); }
+      const said = saying.replace(/\n*\s*CONFIDENCE:?\s*\d*\s*%?\s*$/i, '').trim(); saying = '';
+      if (said) think.step({ kind: 'note', id: 'note' + (++notes), status: 'done', text: said.slice(0, 400) });
+    };
     try {
       try {
-        const r = await callAIStream(userText, sys, imgs.length ? imgs : null, hard, { memory: true, conversation: askConversationId, files, tools: ASK_TOOLS }, {
+        const r = await callAIStream(userText, sys, imgs.length ? imgs : null, hard, { memory: true, conversation: askConversationId, files, tools: ASK_TOOLS, plain: ASK_PLAIN, run: agent.run, live }, {
           onStart: (x) => { reasons = !!x.reasoning; },
           onThink: (t) => think.think(t),
           onTool: (x) => think.step(x),
           onImage: (x) => extras.image(x),
+          onCall: (name, id) => { backToWork(); agent.seen(name, id); },
+          onCalls: backToWork,
           onText: (t) => {
+            saying = t;
             if (!streamed) { streamed = true; think.done(hasThought(), reasons); thinking.hidden = false; }
             paint(t);
           }
         });
         if (painted) { cancelAnimationFrame(painted); painted = 0; }
-        out = r.text;
+        if (!live()) { think.fail(); return; }   // a new chat was started meanwhile
+        out = r.text; plain = r.plain;
         if (!streamed) { think.done(!!r.thought, r.reasoning); streamed = true; }
         if (r.thought && !hasThought() && think.el.isConnected) think.think(r.thought);
         extras.sources(r.citations);
-        if (!out && extras.count) out = 'Here’s the picture.';
+        if (/^(\(no response\))?$/.test(out) && extras.count) out = r.images.length ? 'Here’s the picture.' : 'Done.';
       } catch (e) {
         // An answer the API refused is final; anything else (the transport,
         // a Worker without /v1/responses) gets one plain try.
@@ -16884,9 +17529,21 @@ function modelSupportsReasoning(id) { return REASONING_MODELS.has((id || '').tri
         thinking.innerHTML = '<span class="gpx-typing-dots" role="status" aria-label="Thinking"><i></i><i></i><i></i></span>';
         streamed = false;
         const textFiles = files.filter((f) => f.kind === 'text').map((f) => '\n\nATTACHED FILE "' + f.name + '":\n' + f.text + '\nEND OF FILE').join('');
-        out = await callAI(userText + textFiles, sys, imgs.length ? imgs : null, hard, { memory: true, conversation: askConversationId });
+        // (Unless it already did something: not twice.)
+        plain = !agent.used();
+        out = await callAI(userText + textFiles, plain ? sys + ' ' + ASK_PLAIN : sys, imgs.length ? imgs : null, hard, { memory: true, conversation: askConversationId });
       }
       thinking.hidden = false;
+      if (plain) {
+        const p = takePlayLine(out);
+        out = p.text;
+        if (p.play) {
+          let r; try { r = await playMusic(p.play); } catch (e) { r = { say: e.message }; }
+          if (r.card) extras.add(musicCard(r.card));
+          const ok = r.card && r.card.item, st = ok && r.card.state;
+          out = (st === 'playing' ? 'Now playing “' + r.card.item.name + '” on ' + r.card.where + '.' : st === 'touch' ? '“' + r.card.item.name + '” starts at your next touch, anywhere on the screen.' : ok ? '“' + r.card.item.name + '” isn’t playing: ' + st : r.card && r.card.connect ? 'Connect Spotify or Apple Music first, then ask again.' : 'I couldn’t play that. ' + r.say.replace(/^Nothing is playing[.:]\s*/, '')) + '\n\n' + out;
+        }
+      }
       const { text: cleanText, confidence } = extractConfidenceLine(out);
     askHistory.push({ role: 'user', content: qForModel + (fresh.length ? ' [attached: ' + fresh.map((f) => f.name).join(', ') + ']' : '') }, { role: 'assistant', content: cleanText });
     if (typeof memoryAfterReply === 'function') memoryAfterReply(q, cleanText, askConversationId, thinking);

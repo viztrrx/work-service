@@ -400,6 +400,7 @@ const playerScript = (d) => `(function () {
   function act(a, d) {
     var S = MusicKit.PlaybackStates, p;
     if (a === 'play') return start(d);
+    if (a === 'start') return window.saintsStart();
     if (a === 'toggle') p = music.isPlaying ? music.pause() : music.playbackState === S.completed ? music.changeToMediaAtIndex(0) : music.play();
     else if (a === 'pause') p = music.pause();
     else if (a === 'next') p = music.skipToNextItem();
@@ -442,9 +443,20 @@ const playerScript = (d) => `(function () {
     if (a === 'volume') { volume = Math.min(1, Math.max(0, Number(d.value) || 0)); if (music) music.volume = volume; return; }
     if (music && !over) try { act(a, d); } catch (x) { oops(x); }
   });
-  document.getElementById('go').addEventListener('click', function () {
-    if (music) music.play().then(function () { tell('unblocked'); }, oops);
-  });
+  // On an iPhone: a music player's sound, so the silent switch and a locked
+  // screen don't stop it.
+  try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch (e) {}
+  // The web app calls these from a tap of its own (same address). Loading an
+  // empty player during a tap is what lets it start by itself later.
+  var woken = false;
+  window.saintsWake = function () {
+    if (!music || music.nowPlayingItem) return;
+    // MusicKit's own way: it makes its players now and uses them later.
+    if (!woken && music.deferPlayback) { woken = true; music.deferPlayback(); }
+    [].forEach.call(document.querySelectorAll('audio, video'), function (el) { if (!el.currentSrc && !el.srcObject) el.load(); });
+  };
+  window.saintsStart = function () { if (music) music.play().then(function () { tell('unblocked'); }, oops); };
+  document.getElementById('go').addEventListener('click', window.saintsStart);
   document.addEventListener('musickitloaded', function () { if (D.tokens) configure(D.tokens); else tell('token'); });
   var s = document.createElement('script');
   s.src = D.sdk;

@@ -18,6 +18,7 @@ import zlib from 'node:zlib';
 import { serve, launch, ROOT, HOST_PAGE } from './harness.mjs';
 import { startEnv } from './env.mjs';
 import { officeText, crc32 } from '../../web/ai-files.js';
+import { ASK_FUNCTIONS } from '../../web/ask-tools.js';
 
 const OUT = process.argv[2] || 'ai-tools-out';
 fs.mkdirSync(OUT, { recursive: true });
@@ -273,7 +274,8 @@ try {
   const req = responses().pop().body;
   const parts = req.input[0].content;
   check('Sent: the tools (web search, pictures), the PDF as a file, Word as its text, the dropped notes, and the 3 pictures',
-    JSON.stringify(req.tools) === JSON.stringify([{ type: 'web_search' }, { type: 'image_generation', partial_images: 2, size: 'auto', quality: 'auto' }])
+    JSON.stringify(req.tools.slice(0, 2)) === JSON.stringify([{ type: 'web_search' }, { type: 'image_generation', partial_images: 2, size: 'auto', quality: 'auto' }])
+    && JSON.stringify(req.tools.slice(2)) === JSON.stringify(ASK_FUNCTIONS)
     && parts.some((p) => p.type === 'input_file' && p.filename === 'chapter-5.pdf' && p.file_data.startsWith('data:application/pdf;base64,'))
     && parts.some((p) => p.type === 'input_text' && p.text.startsWith('ATTACHED FILE "worksheet.docx":\nUnit 4 Quiz\n1. Solve 2x + 3 = 11'))
     && parts.some((p) => p.type === 'input_text' && p.text.includes('Vocabulary: vertex'))

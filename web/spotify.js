@@ -285,17 +285,24 @@ function playerPage(env, via) {
     if (!player) return;
     if (a === 'connect') player.connect();
     else if (a === 'toggle') player.togglePlay();
+    else if (a === 'start') window.saintsStart();
     else if (a === 'pause') player.pause();
     else if (a === 'next') player.nextTrack();
     else if (a === 'previous') player.previousTrack();
     else if (a === 'seek') player.seek(d.value);
     else if (a === 'state') player.getCurrentState().then(function (s) { tell('state', slim(s)); });
   });
-  document.getElementById('go').addEventListener('click', function () {
+  // On an iPhone: a music player's sound, so the silent switch and a locked
+  // screen don't stop it.
+  try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch (e) {}
+  // The web app calls these from a tap of its own (same address).
+  window.saintsWake = function () { if (player) player.activateElement(); };
+  window.saintsStart = function () {
     if (!player) return;
     player.activateElement();
     player.resume().then(function () { tell('unblocked'); });
-  });
+  };
+  document.getElementById('go').addEventListener('click', window.saintsStart);
   window.onSpotifyWebPlaybackSDKReady = function () {
     player = new Spotify.Player({ name: 'Saints Service', volume: volume, enableMediaSession: true, getOAuthToken: function (cb) { waiting.push(cb); tell('token'); } });
     player.addListener('ready', function (d) { tell('ready', d.device_id); });
