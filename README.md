@@ -710,7 +710,7 @@ General\-purpose chat, independent of the page. Answers stream in as they're wri
 
 Each step is a request, so it counts toward a person's requests per minute, day and month. Against the big-model limits a question counts once (up to 16 steps).
 
-**It plays your music.** Owner and admins, in the web app and the downloaded file: "play Blinding Lights", "put on the album Thriller", "play my gym playlist", "pause", "next". Any model works, even one that can't use tools. It picks the closest match, typos included, and starts it by itself, on [Spotify](#spotify), or on [Apple Music](#apple-music) when that's the only one connected (or the one you name). A song goes on with the rest of its album.
+**It plays your music.** Owner and admins, in the web app and the downloaded file: "play Blinding Lights", "put on the album Thriller", "play my gym playlist", "pause", "next". Any model works, even one that can't use tools. It picks the closest match, typos included, and starts it by itself, on [Spotify](#spotify), or on [Apple Music](#apple-music) when that's the only one connected (or the one you name). A song goes on with the rest of its album. The answer is just that: "Now playing Blinding Lights by The Weeknd on Spotify".
 
 - **iPhone, with Saints Service closed:** Apple stops a web app's sound when you close it. So with **Spotify**, the AI plays through the phone's own Spotify app whenever Spotify can see it (open the app once first), and that keeps going. **Apple Music** can't be started from outside, so there the music plays in the web app, and the answer has an **Open in Apple Music** link for its own app.
 - **The downloaded file** plays by itself; the phone's web app can be closed.

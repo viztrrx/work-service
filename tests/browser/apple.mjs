@@ -191,6 +191,7 @@ const askFor = async (page, words, tap) => {
   await page.waitForTimeout(250);
   return R(page, (r) => { const m = [...r.querySelectorAll('#gpa-chat .gpa-msg.ai')].at(-1), c = m.querySelector('.gpx-song'); return { text: m.innerText, card: c && c.innerText.replace(/\n+/g, ' | '), state: c && c.dataset.state, links: [...m.querySelectorAll('.gpx-song a')].map((a) => a.href) }; });
 };
+const ONLY = (a, line) => a.text.split('\n')[0] === line && !/RESULT/.test(a.text);   // the whole answer; under it the card and the model's name
 let playArgs = {};
 const musicAI = (context) => fakeAI(context, env.workerUrl, (body) => { const got = toolResults(body); return got.length ? { say: 'RESULT ' + got.at(-1) } : { calls: [['play_music', playArgs]] }; });
 
@@ -278,7 +279,7 @@ try {
   await musicAI(phone);
   playArgs = { title: 'paper boat', artist: 'the lantern', kind: 'song' };
   const phSaid = await askFor(ph, 'play paper boat', true);
-  check('Ask AI on the iPhone plays on Apple Music, with a link to Apple’s app', phSaid.state === 'playing' && /Now playing “Paper Boats” by The Lanterns on Apple Music/.test(phSaid.text) && phSaid.links[0] === 'https://music.apple.com/au/song/1001' && await sounding(phPlayer), JSON.stringify(phSaid));
+  check('Ask AI on the iPhone plays on Apple Music, with a link to Apple’s app', phSaid.state === 'playing' && ONLY(phSaid, 'Now playing Paper Boats by The Lanterns on Apple Music') && phSaid.links[0] === 'https://music.apple.com/au/song/1001' && await sounding(phPlayer), JSON.stringify(phSaid));
   check('The iPhone treats it as a music player’s sound', await phPlayer().evaluate(() => typeof window.saintsWake === 'function' && typeof window.saintsStart === 'function'));
   await ph.screenshot({ path: path.join(OUT, '03c-phone-ask.png') });
   await phone.close();
@@ -403,14 +404,14 @@ try {
   await musicAI(ctx);
   playArgs = { title: 'second shift', kind: 'song' };
   let f = await askFor(pg, 'play second shift');
-  check('Ask AI in the file plays a song, no matter that the phone’s app is closed', f.state === 'playing' && /Now playing “Second Shift”/.test(f.text) && f.links.length === 0 && await titled(pg, 'Second Shift') && await sounding(player), JSON.stringify(f));
+  check('Ask AI in the file plays a song, no matter that the phone’s app is closed', f.state === 'playing' && ONLY(f, 'Now playing Second Shift by Quiet Kid on Apple Music') && f.links.length === 0 && await titled(pg, 'Second Shift') && await sounding(player), JSON.stringify(f));
   playArgs = { title: 'Window Seat', kind: 'album' };
   f = await askFor(pg, 'play the album window seat');
-  check('…and an album', f.state === 'playing' && /“Window Seat”.*\(album\)/.test(f.text) && await sounding(player), JSON.stringify(f));
+  check('…and an album', f.state === 'playing' && ONLY(f, 'Now playing Window Seat by The Lanterns on Apple Music') && await sounding(player), JSON.stringify(f));
   await pg.screenshot({ path: path.join(OUT, '06b-ask.png') });
   playArgs = { title: 'Paper Boats', kind: 'song', service: 'spotify' };
   f = await askFor(pg, 'play paper boats on spotify');
-  check('Asked for Spotify, which isn’t set up: Apple Music, and it says so', f.state === 'playing' && /Spotify isn’t connected, so it’s on Apple Music/.test(f.text), f.text);
+  check('Asked for Spotify, which isn’t set up: Apple Music, and the answer names Apple Music', f.state === 'playing' && ONLY(f, 'Now playing Paper Boats by The Lanterns on Apple Music'), f.text);
   await openTab(pg);
 
   // ---- 8: what the file knows and where it went ----
