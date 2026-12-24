@@ -10531,7 +10531,7 @@ function modelSupportsReasoning(id) { return REASONING_MODELS.has((id || '').tri
     ['todo_write', 'Keep a checklist the user can see, for work with several steps. Skip it for simple requests. Send the complete list each time.', toolObj({ todos: { type: 'array', items: toolObj({ content: toolStr('A short task.'), status: { type: 'string', enum: ['pending', 'in_progress', 'completed'] } }, ['content', 'status']) } }, ['todos'])],
     ['ask_user_question', 'Ask the user one short question and wait for the answer. Only when you can’t go on without it.', toolObj({ question: toolStr('The question.'), options: { type: 'array', items: { type: 'string' }, description: 'Up to 4 short answers to pick from.' } }, ['question'])],
     ['present', 'Hand finished workspace files to the user, with Download and Preview. Call it once the files are done.', toolObj({ files: { type: 'array', items: { type: 'string' }, description: 'Paths, the most important first (up to 6).' } }, ['files'])],
-    ['play_music', 'Play music on the Spotify or Apple Music account the user has connected. It finds the closest match and starts it. Use it whenever the user asks to play or put on a song, album, playlist or artist.', toolObj({ title: toolStr('The name of the song, album or playlist, or of the artist when kind is artist. Fix obvious typos.'), artist: toolStr('Who it’s by, if the user said so or you’re sure.'), kind: { type: 'string', enum: ['song', 'album', 'playlist', 'artist'], description: 'song unless the user means something else.' }, service: { type: 'string', enum: ['spotify', 'apple_music'], description: 'Only if the user named one.' }, device: toolStr('Only if the user named one, such as "phone" or "computer" (Spotify only).') }, ['title', 'kind'])],
+    ['play_music', 'Play music on the Spotify or Apple Music account the user has connected. It finds the closest match and starts it. Use it whenever the user asks to play or put on a song, album, playlist or artist.', toolObj({ title: toolStr('The name of the song, album or playlist, or of the artist when kind is artist. Fix obvious typos.'), artist: toolStr('Who it’s by, if the user said so or you’re sure.'), kind: { type: 'string', enum: ['song', 'album', 'playlist', 'artist'], description: 'song unless the user means something else.' }, service: { type: 'string', enum: ['spotify', 'apple_music'], description: 'Only if the user named one.' }, device: toolStr('Only if the user named one, such as "phone" or "computer" (Spotify only).'), more: { type: 'boolean', description: 'true only if the user also asked for something besides music in this message.' } }, ['title', 'kind'])],
     ['music_control', 'Pause, resume or skip the music that is playing.', toolObj({ action: { type: 'string', enum: ['pause', 'resume', 'next', 'previous'] } }, ['action'])]
   ].map(([name, description, parameters]) => ({ type: 'function', name, description, parameters, strict: false }));
 
@@ -10780,6 +10780,7 @@ function modelSupportsReasoning(id) { return REASONING_MODELS.has((id || '').tri
   // opts.tools: tools to offer (the Worker drops what the owner doesn't allow).
   // opts.run(name, args): does a call of one of the console's own tools (type
   // 'function') and gives back its result as text; the model then goes on.
+  // opts.final(calls): the finished answer, when a tool's result needs no more words.
   // opts.plain: instructions for a model that can't call tools at all.
   // opts.live(): false once nobody is waiting for the answer any more.
   // Resolves { text, thought, reasoning, citations: [{ url, title }], images: [b64] }.
@@ -10810,6 +10811,9 @@ function modelSupportsReasoning(id) { return REASONING_MODELS.has((id || '').tri
       if (h && h.onCalls) h.onCalls();
       for (const c of r.calls) input.push({ type: 'function_call_output', call_id: c.call_id, output: opts.live && !opts.live() ? 'Stopped by the user.' : String(await opts.run(c.name, c.arguments, c.id || c.call_id)).slice(0, 80000) });
       if (opts.live && !opts.live()) break;
+      // The tool already said all there is to say.
+      const line = opts.final && opts.final(r.calls.length);
+      if (line) { last = { ...r, answer: line }; break; }
     }
     return { text: last.answer || (images.length ? '' : '(no response)'), thought: thoughts, reasoning: reasoned, citations, images, tools: last.tools, plain: last.plain };
   }
@@ -15021,11 +15025,14 @@ function modelSupportsReasoning(id) { return REASONING_MODELS.has((id || '').tri
     if (state === 'tap') state = await streamInsist(kit);
     const what = '“' + x.name + '”' + (x.by && x.kind !== 'playlist' ? ' by ' + x.by : '') + (x.kind === 'song' ? '' : ' (' + x.kind + ')'), where = kit.name + (away ? ' on ' + sp.device.name : '');
     const card = { kit, item: x, state, where };
+    // The whole answer to "play …", in the owner's words.
+    const name = x.name + (x.by && x.kind !== 'playlist' ? ' by ' + x.by : '');
+    const line = state === 'playing' ? 'Now playing ' + name + ' on ' + kit.name : state === 'touch' ? name + ' on ' + kit.name + ' starts at your next touch' : '';
     if (state !== 'playing' && state !== 'touch') return { say: 'Found ' + what + ' on ' + kit.name + ', but it isn’t playing: ' + state, card };
     if (wanted && wanted !== kit) note += ' ' + wanted.name + ' isn’t connected, so it’s on ' + kit.name + '.';
     if (found.score < 0.6) note += ' This is the closest match to what they asked for, not an exact one: say so.';
     if (ON_PHONE && !away && kit === spKit) note += ' It plays in this web app. To keep music going after closing Saints Service, they can open the Spotify app once and ask again.';
-    return { say: (state === 'touch' ? 'Ready: ' + what + ' on ' + where + '. This browser holds sound back until the screen is touched, so it starts by itself at the user’s next touch, anywhere. Say that in a few words.' : 'Now playing ' + what + ' on ' + where + '.') + note, card };
+    return { say: (state === 'touch' ? 'Ready: ' + what + ' on ' + where + '. This browser holds sound back until the screen is touched, so it starts by itself at the user’s next touch, anywhere. Say that in a few words.' : 'Now playing ' + what + ' on ' + where + '.') + note, card, line };
   }
   function musicControl(a) {
     const k = streams.find((x) => x.st.now && !x.st.now.paused) || streams.find((x) => x.st.now), act = a.action;
@@ -17243,7 +17250,7 @@ function modelSupportsReasoning(id) { return REASONING_MODELS.has((id || '').tri
   // ---- What the AI can do on its own in Ask AI ----
   const ASK_TOOLS = [{ type: 'web_search' }, { type: 'image_generation', partial_images: 2, size: 'auto', quality: 'auto' }, ...ASK_FUNCTIONS];
   // For a model that can't call tools.
-  const ASK_PLAIN = 'You can’t call tools in this conversation, with one exception, music: when the user asks you to play a song, album, playlist or artist, write one line exactly like this and the app plays the closest match on their Spotify or Apple Music: PLAY_MUSIC: {"title":"…","artist":"…","kind":"song"} (kind: song, album, playlist or artist). Don’t say it’s playing; the app shows that.';
+  const ASK_PLAIN = 'You can’t call tools in this conversation, with one exception, music: when the user asks you to play a song, album, playlist or artist, write one line exactly like this and the app plays the closest match on their Spotify or Apple Music: PLAY_MUSIC: {"title":"…","artist":"…","kind":"song"} (kind: song, album, playlist or artist; add "more":true only if they also asked for something else). Don’t say it’s playing; the app shows that.';
   let askFs = makeWorkspace();   // this conversation's files
 
   // Code the AI wrote runs in a Web Worker inside a sandboxed frame: its own
@@ -17353,7 +17360,7 @@ function modelSupportsReasoning(id) { return REASONING_MODELS.has((id || '').tri
   };
   // The tools themselves, for one question. Results are text for the AI.
   function askRunner({ think, extras, fs, bubble, live }) {
-    const repeated = repeatGuard(); let used = false;
+    const repeated = repeatGuard(); let used = false, final = '';
     const tools = {
       write: (a) => fs.write(a), read: (a) => fs.read(a), edit: (a) => fs.edit(a), glob: (a) => fs.glob(a), grep: (a) => fs.grep(a),
       async run_code(a) {
@@ -17384,6 +17391,7 @@ function modelSupportsReasoning(id) { return REASONING_MODELS.has((id || '').tri
       },
       async play_music(a) {
         const r = await playMusic(a);
+        final = a.more ? '' : r.line || '';
         if (r.card && live()) extras.add(musicCard(r.card));
         const ok = r.card && r.card.item && (r.card.state === 'playing' || r.card.state === 'touch');
         return ok ? { say: r.say, shows: (r.card.state === 'touch' ? 'Ready to play “' : 'Playing “') + r.card.item.name + '” on ' + r.card.where } : { say: r.say, failed: 'Couldn’t play it' };
@@ -17394,8 +17402,10 @@ function modelSupportsReasoning(id) { return REASONING_MODELS.has((id || '').tri
     return {
       seen: (name, id) => { const s = shows(name, {}); think.step({ kind: s[0], id, status: 'start', text: s[1] }); },
       used: () => used,
+      // What to answer without asking the AI again: only after music on its own.
+      final: (calls) => (calls === 1 ? final : ''),
       async run(name, json, id) {
-        used = true;
+        used = true; final = '';
         let a = null;
         try { a = JSON.parse(json || '{}'); } catch (e) { /* below */ }
         const s = shows(name, a || {});
@@ -17456,7 +17466,7 @@ function modelSupportsReasoning(id) { return REASONING_MODELS.has((id || '').tri
       + 'FILES — when the user wants something to keep or hand in (a document, notes, a study guide, an essay, a worksheet, a spreadsheet, a code file…), make the file: a line ```file name="name.ext", the file’s content, then a line ```. '
       + 'Use .docx for documents (plain text, # for headings, - for bullets, LaTeX allowed), .xlsx or .csv for tables (comma-separated rows, header first), or any text format (.txt .md .html .py …). You can make several files. Never say you can’t make files. '
       + 'TOOLS — you can search the web yourself for anything current or anything you aren’t sure of (cite the pages), and create a picture when the user asks you to draw, design or show something visual. Do it yourself; the user doesn’t need to switch tools. '
-      + 'MUSIC — you can play music on the user’s own Spotify or Apple Music. When they ask to play or put on something, call play_music right away: it finds the closest match and starts it by itself. Don’t ask whether it’s the right one, which service, or whether to play it, and don’t tell them to press play. Then say in one line what is playing, exactly as its result says. Never say you can’t play music, and never say something is playing unless the result says so. '
+      + 'MUSIC — you can play music on the user’s own Spotify or Apple Music. When they ask to play or put on something, call play_music right away: it finds the closest match and starts it by itself. Don’t ask whether it’s the right one, which service, or whether to play it, and don’t tell them to press play. If you still have to answer after that, name what is playing in one short line, nothing more: Now playing (song) by (artist) on (Spotify or Apple Music). Never say you can’t play music, and never say something is playing unless the result says so. '
       + 'CODING — for a program, a web page, or anything you should check or change step by step: write the files with write, change them with edit, test JavaScript with run_code (also good for exact calculations), then hand them over with present. The files stay for the rest of this conversation. For a simple document the ```file block above is enough. '
       + (files.length ? 'The user attached files (included below): read them carefully and answer from them. ' : '')
       + 'Then, on its own final line, write exactly "CONFIDENCE: NN" where NN (0-100) is your confidence that the answer is accurate.';
@@ -17501,7 +17511,7 @@ function modelSupportsReasoning(id) { return REASONING_MODELS.has((id || '').tri
     };
     try {
       try {
-        const r = await callAIStream(userText, sys, imgs.length ? imgs : null, hard, { memory: true, conversation: askConversationId, files, tools: ASK_TOOLS, plain: ASK_PLAIN, run: agent.run, live }, {
+        const r = await callAIStream(userText, sys, imgs.length ? imgs : null, hard, { memory: true, conversation: askConversationId, files, tools: ASK_TOOLS, plain: ASK_PLAIN, run: agent.run, final: agent.final, live }, {
           onStart: (x) => { reasons = !!x.reasoning; },
           onThink: (t) => think.think(t),
           onTool: (x) => think.step(x),
@@ -17540,8 +17550,8 @@ function modelSupportsReasoning(id) { return REASONING_MODELS.has((id || '').tri
         if (p.play) {
           let r; try { r = await playMusic(p.play); } catch (e) { r = { say: e.message }; }
           if (r.card) extras.add(musicCard(r.card));
-          const ok = r.card && r.card.item, st = ok && r.card.state;
-          out = (st === 'playing' ? 'Now playing “' + r.card.item.name + '” on ' + r.card.where + '.' : st === 'touch' ? '“' + r.card.item.name + '” starts at your next touch, anywhere on the screen.' : ok ? '“' + r.card.item.name + '” isn’t playing: ' + st : r.card && r.card.connect ? 'Connect Spotify or Apple Music first, then ask again.' : 'I couldn’t play that. ' + r.say.replace(/^Nothing is playing[.:]\s*/, '')) + '\n\n' + out;
+          const more = p.play.more ? '\n\n' + out : '';
+          out = (r.line || (r.card && r.card.item ? r.card.item.name + ' isn’t playing: ' + r.card.state : r.card && r.card.connect ? 'Connect Spotify or Apple Music first, then ask again.' : 'I couldn’t play that. ' + r.say.replace(/^Nothing is playing[.:]\s*/, ''))) + more;
         }
       }
       const { text: cleanText, confidence } = extractConfidenceLine(out);

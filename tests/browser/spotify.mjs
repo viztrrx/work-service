@@ -170,6 +170,7 @@ const askFor = async (page, words, tap) => {
   await page.waitForTimeout(250);
   return R(page, (r) => { const m = [...r.querySelectorAll('#gpa-chat .gpa-msg.ai')].at(-1), c = m.querySelector('.gpx-song'); return { text: m.innerText, card: c && c.innerText.replace(/\n+/g, ' | '), state: c && c.dataset.state, links: [...m.querySelectorAll('.gpx-song a')].map((a) => a.href) }; });
 };
+const ONLY = (a, line) => a.text.split('\n')[0] === line && !/RESULT/.test(a.text);   // the whole answer; under it the card and the model's name
 let playArgs = {};
 const musicAI = (context) => fakeAI(context, env.workerUrl, (body) => { const got = toolResults(body); return got.length ? { say: 'RESULT ' + got.at(-1) } : { calls: [['play_music', playArgs]] }; });
 
@@ -230,7 +231,7 @@ try {
   playArgs = { title: 'paper boats', kind: 'song' };
   let said = await askFor(ph, 'play paper boats', true);
   let cmd = last('PUT', '/me/player/play');
-  check('Ask AI on the iPhone plays through the phone’s own Spotify app', cmd && cmd.q.device_id === 'phone1' && cmd.b.offset.uri === 'spotify:track:tr1' && /Now playing “Paper Boats”.* on Spotify on Ivan’s phone/.test(said.text), JSON.stringify([cmd, said]));
+  check('Ask AI on the iPhone plays through the phone’s own Spotify app', cmd && cmd.q.device_id === 'phone1' && cmd.b.offset.uri === 'spotify:track:tr1' && ONLY(said, 'Now playing Paper Boats by The Lanterns on Spotify') && /on Ivan’s phone/.test(said.card), JSON.stringify([cmd, said]));
   await ph.screenshot({ path: path.join(OUT, '03c-phone-ask.png') });
   // No Spotify app around: it plays in the web app. The iPhone wants a tap first.
   phoneApp = false;
@@ -241,14 +242,14 @@ try {
   await ph.waitForTimeout(1500);
   if (!(await waitFor(ph, (r) => r.querySelector('#gpa-login').style.display === 'none', null, 6000))) await signIn(ph, NAME);
   said = await askFor(ph, 'play paper boats', true);
-  check('Without it, it plays in the web app: held back at first, it starts by itself', last('PUT', '/me/player/play').q.device_id === 'tab1' && said.state === 'playing' && /Now playing “Paper Boats”/.test(said.text), JSON.stringify(said));
+  check('Without it, it plays in the web app: held back at first, it starts by itself', last('PUT', '/me/player/play').q.device_id === 'tab1' && said.state === 'playing' && ONLY(said, 'Now playing Paper Boats by The Lanterns on Spotify'), JSON.stringify(said));
   check('…with no play button', await R(ph, (r) => ![...r.querySelectorAll('.gpx-song button')].some((b) => /play\b/i.test(b.textContent))), said.card);
   check('A tap on Send reaches the player in the web app', await phPlayer().evaluate(() => window.__woken === true));
   // An iPhone that won't start any sound without a new touch.
   await phPlayer().evaluate(() => { const p = window.__player; p.pause(); p.resume = function () { if (window.__locked) { this.emit('autoplay_failed'); return new Promise(() => {}); } this.s.paused = false; this.push(); return Promise.resolve(); }; window.__locked = true; });
   playArgs = { title: 'glasshouse', kind: 'song' };
   said = await askFor(ph, 'play glasshouse', true);
-  check('A phone that insists on a touch: it says it starts at the next one', said.state === 'touch' && /next touch/.test(said.text) && /Starts at your next touch/.test(said.card), JSON.stringify(said));
+  check('A phone that insists on a touch: it says it starts at the next one', said.state === 'touch' && ONLY(said, 'Glasshouse by Harbor Line on Spotify starts at your next touch') && /Starts at your next touch/.test(said.card), JSON.stringify(said));
   await ph.screenshot({ path: path.join(OUT, '03d-phone-touch.png') });
   await phPlayer().evaluate(() => { window.__locked = false; });
   await ph.tap(sr('#gpa-chat'));
@@ -335,10 +336,13 @@ try {
   playArgs = { title: 'glass house', artist: '', kind: 'song' };
   let f = await askFor(pg, 'play glass house');
   let put = last('PUT', '/me/player/play');
-  check('Ask AI in the file plays the closest song, then the rest of its album', put.q.device_id === 'tab1' && put.b.offset && put.b.offset.uri === 'spotify:track:tr3' && put.b.context_uri.startsWith('spotify:album:') && f.state === 'playing' && /Now playing “Glasshouse”/.test(f.text), JSON.stringify([put, f]));
+  check('Ask AI in the file plays the closest song, then the rest of its album', put.q.device_id === 'tab1' && put.b.offset && put.b.offset.uri === 'spotify:track:tr3' && put.b.context_uri.startsWith('spotify:album:') && f.state === 'playing' && ONLY(f, 'Now playing Glasshouse by Harbor Line on Spotify'), JSON.stringify([put, f]));
   check('…with no link to Spotify in the file', f.links.length === 0);
-  check('The model was offered the tool and got its result back', askSent[0].tools.some((t) => t.name === 'play_music') && /MUSIC —/.test(askSent[0].instructions) && askSent.length === 2);
+  check('The model was offered the tool; its one call is enough', askSent[0].tools.some((t) => t.name === 'play_music') && /MUSIC —/.test(askSent[0].instructions) && askSent.length === 1);
   await pg.screenshot({ path: path.join(OUT, '09-ask.png') });
+  playArgs = { title: 'glasshouse', kind: 'song', more: true };
+  f = await askFor(pg, 'play glasshouse and tell me about it');
+  check('When they asked for more than music, the AI goes on to answer', askSent.length === 3 && /^RESULT Now playing “Glasshouse”/.test(f.text), f.text);
   playArgs = { title: 'window seats', kind: 'album' };
   f = await askFor(pg, 'play the album window seats');
   put = last('PUT', '/me/player/play');
@@ -348,18 +352,18 @@ try {
   check('One of their own playlists', last('PUT', '/me/player/play').b.context_uri === playlists[1].uri);
   playArgs = { title: 'glasshouse', kind: 'song', service: 'apple_music' };
   f = await askFor(pg, 'play glasshouse on apple music');
-  check('Asked for Apple Music, which isn’t connected: Spotify, and it says so', f.state === 'playing' && /Apple Music isn’t connected, so it’s on Spotify/.test(f.text), f.text);
+  check('Asked for Apple Music, which isn’t connected: Spotify, and the answer names Spotify', f.state === 'playing' && ONLY(f, 'Now playing Glasshouse by Harbor Line on Spotify'), f.text);
   // Both connected (Apple's status is played here): Spotify is the default.
   const both = env.workerUrl + '/apple/status**';
   let appleAsked = 0;
   await ctx.route(both, (r) => { appleAsked++; return r.fulfill({ headers: { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': '*' }, contentType: 'application/json', body: JSON.stringify({ ready: true, connected: true, name: 'x', store: 'us' }) }); });
   playArgs = { title: 'paper boats', kind: 'song' };
   f = await askFor(pg, 'play paper boats');
-  check('With both connected it goes to Spotify, without asking', appleAsked > 0 && f.state === 'playing' && /Now playing “Paper Boats”.* on Spotify/.test(f.text), appleAsked + ' ' + f.text);
+  check('With both connected it goes to Spotify, without asking', appleAsked > 0 && f.state === 'playing' && ONLY(f, 'Now playing Paper Boats by The Lanterns on Spotify'), appleAsked + ' ' + f.text);
   await ctx.unroute(both);
   playArgs = { title: 'glasshouse', kind: 'song', device: 'my phone' };
   f = await askFor(pg, 'play glasshouse on my phone');
-  check('On a device they name', last('PUT', '/me/player/play').q.device_id === 'phone1' && /on Ivan’s phone/.test(f.text), f.text);
+  check('On a device they name', last('PUT', '/me/player/play').q.device_id === 'phone1' && /on Ivan’s phone/.test(f.card), f.card);
   playArgs = { title: 'glasshouse', kind: 'song', device: 'here' };
   await askFor(pg, 'play it here');
   check('…and back here', last('PUT', '/me/player/play').q.device_id === 'tab1');
