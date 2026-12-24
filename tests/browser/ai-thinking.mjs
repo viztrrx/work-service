@@ -68,7 +68,7 @@ const openai = await serve((rq, rs) => {
         for (const d of ['**Working it out**\n\n', 'It factors: (x − 2)(x − 3) = 0. ', 'So x = 2 or x = 3. Check: 4 − 10 + 6 = 0.']) { send('response.reasoning_summary_text.delta', { summary_index: 1, delta: d }); await sleep(450); }
       } else await sleep(1600);
     }
-    const answer = body.reasoning ? 'x = 2 or x = 3\n\nFactor the quadratic: x² − 5x + 6 = (x − 2)(x − 3). Set each factor to zero. Check: 2² − 5·2 + 6 = 0.\nCONFIDENCE: 96' : 'Hi! How can I help?\nCONFIDENCE: 99';
+    const answer = (/<think>/.test(body.instructions || '') ? '<think>Move everything to one side, then factor.</think>\n' : '') + (body.reasoning ? 'x = 2 or x = 3\n\nFactor the quadratic: x² − 5x + 6 = (x − 2)(x − 3). Set each factor to zero. Check: 2² − 5·2 + 6 = 0.\nCONFIDENCE: 96' : 'Hi! How can I help?\nCONFIDENCE: 99');
     await gate('answer');
     const pieces = answer.match(/[\s\S]{1,14}/g);
     for (let i = 0; i < pieces.length; i++) { if (i === 3) await gate('finish'); send('response.output_text.delta', { delta: pieces[i] }); await sleep(60); }
@@ -143,10 +143,11 @@ try {
   // The answer starts streaming: the panel folds, the text grows.
   const ansStart = await waitFor(pg, (r) => { const ai = [...r.querySelectorAll('.gpa-msg.ai')].pop(); return ai && !ai.hidden && ai.textContent.length > 0; }, null, 8000);
   const partial = await R(pg, (r) => ({ text: [...r.querySelectorAll('.gpa-msg.ai')].pop().textContent, label: r.querySelector('.gpx-think-label').textContent }));
-  check('The answer streams in under it (partial text on screen) and the panel folds to “Thought for Ns”', ansStart && partial.text.length > 0 && partial.text.length <= 42 && !/Check:/.test(partial.text) && /^Thought for \d+s$/.test(partial.label), JSON.stringify(partial));
-  await panelShot(pg, '03-answer-streaming.png', 'Ask AI · the answer streams in, thinking folded');
+  const openYet = await R(pg, (r) => { const t = r.querySelector('.gpx-think'); return { live: t.classList.contains('is-live'), folded: t.classList.contains('is-collapsed'), shown: !!t.querySelector('.gpx-think-body').offsetParent, steps: t.querySelectorAll('.gpx-think-step').length }; });
+  check('The answer streams in under it (partial text on screen) while the thinking stays open above it', ansStart && partial.text.length > 0 && partial.text.length <= 42 && !/Check:/.test(partial.text) && partial.label === 'Writing the answer' && openYet.live && !openYet.folded && openYet.shown && openYet.steps === 2, JSON.stringify([partial, openYet]));
+  await panelShot(pg, '03-answer-streaming.png', 'Ask AI · the answer streams in, thinking still open');
   await release('finish');
-  const done1 = await waitFor(pg, (r) => { const ai = [...r.querySelectorAll('.gpa-msg.ai')].pop(); return ai && /Check: 2² − 5·2 \+ 6 = 0\./.test(ai.textContent) && !!ai.querySelector('div'); }, null, 10000);
+  const done1 = await waitFor(pg, (r) => { const ai = [...r.querySelectorAll('.gpa-msg.ai')].pop(); return ai && /Check: 2² − 5·2 \+ 6 = 0\./.test(ai.textContent) && !r.querySelector('.gpx-think.is-live'); }, null, 10000);
   const fin = await R(pg, (r) => { const t = r.querySelector('.gpx-think'); const ai = [...r.querySelectorAll('.gpa-msg.ai')].pop(); return { label: t.querySelector('.gpx-think-label').textContent, collapsed: t.classList.contains('is-collapsed'), bodyShown: !!t.querySelector('.gpx-think-body').offsetParent, chip: ai.querySelector('div').textContent, text: ai.textContent, expanded: t.querySelector('.gpx-think-h').getAttribute('aria-expanded') }; });
   check('Done: “Thought for Ns”, folded; the answer’s first line is the highlighted chip (“x = 2 or x = 3”); no CONFIDENCE line in the text', done1 && /^Thought for \d+s$/.test(fin.label) && fin.collapsed && !fin.bodyShown && fin.expanded === 'false' && fin.chip === 'x = 2 or x = 3' && !/CONFIDENCE/.test(fin.text), JSON.stringify(fin));
   await panelShot(pg, '04-done-folded.png', 'Ask AI · done: “Thought for Ns”');
@@ -166,19 +167,19 @@ try {
   await pg.waitForTimeout(300);
   const after2 = await R(pg, (r) => r.querySelectorAll('.gpx-think').length);
   const req2 = seen.filter((x) => x.path === '/v1/responses').pop().body;
-  check('Easy question (no reasoning model): “Thinking” while waiting, then no empty panel left behind', shimmer && done2 && after2 === 1 && !req2.reasoning, `panels: ${after2}, model ${req2.model}`);
+  check('Easy question (no reasoning model): “Thinking” while waiting, and its thinking is there too: it is asked to write it first', shimmer && done2 && after2 === 2 && !req2.reasoning && /<think>/.test(req2.instructions) && !/<think>/.test(req1.instructions), `panels: ${after2}, model ${req2.model}`);
 
   // ---- 3: no reasoning summaries for this OpenAI org ----
   mode = 'no-summary';
   const before3 = seen.length;
   await ask('Solve the quadratic x^2 + 2x - 8 = 0, explain each step.');
-  const done3 = await waitFor(pg, (r) => { const ai = [...r.querySelectorAll('.gpa-msg.ai')].pop(); return ai && /Check: 2² − 5·2/.test(ai.textContent) && r.querySelectorAll('.gpx-think').length === 2; }, null, 15000);
+  const done3 = await waitFor(pg, (r) => { const ai = [...r.querySelectorAll('.gpa-msg.ai')].pop(); return ai && /Check: 2² − 5·2/.test(ai.textContent) && r.querySelectorAll('.gpx-think').length === 3 && !r.querySelector('.gpx-think.is-live'); }, null, 15000);
   const tries = seen.slice(before3).filter((x) => x.path === '/v1/responses').map((x) => !!(x.body.reasoning && x.body.reasoning.summary));
-  const p3 = await R(pg, (r) => { const ts = r.querySelectorAll('.gpx-think'); const t = ts[ts.length - 1]; return { label: t.querySelector('.gpx-think-label').textContent, empty: t.classList.contains('is-empty'), err: !!r.querySelector('.gpa-msg.ai .gpa-error, .gpa-err') }; });
-  check('Org without reasoning summaries: refused once, retried without them, answered; “Thought for Ns” with nothing to open', done3 && tries.join(',') === 'true,false' && /^Thought for \d+s$/.test(p3.label) && p3.empty, JSON.stringify({ tries, ...p3 }));
+  const p3 = await R(pg, (r) => { const ts = r.querySelectorAll('.gpx-think'); const t = ts[ts.length - 1]; return { label: t.querySelector('.gpx-think-label').textContent, empty: t.classList.contains('is-empty'), body: t.querySelector('.gpx-think-body').textContent, err: !!r.querySelector('.gpa-msg.ai .gpa-error, .gpa-err') }; });
+  check('Org without reasoning summaries: refused once, retried without them, answered; “Thought for Ns” with the thinking it wrote itself', done3 && tries.join(',') === 'true,false' && /^Thought for \d+s$/.test(p3.label) && !p3.empty && /Move everything to one side/.test(p3.body), JSON.stringify({ tries, ...p3 }));
   const before3b = seen.length;
   await ask('Which quadratic has roots 1 and 4? Show working.');
-  await waitFor(pg, (r) => r.querySelectorAll('.gpx-think').length === 3 && !r.querySelectorAll('.gpx-think')[2].classList.contains('is-live'), null, 15000);
+  await waitFor(pg, (r) => r.querySelectorAll('.gpx-think').length === 4 && !r.querySelectorAll('.gpx-think')[3].classList.contains('is-live'), null, 15000);
   const tries3b = seen.slice(before3b).filter((x) => x.path === '/v1/responses').map((x) => !!(x.body.reasoning && x.body.reasoning.summary));
   check('…and it doesn’t ask for summaries again (remembered)', tries3b.join(',') === 'false', tries3b.join(','));
 

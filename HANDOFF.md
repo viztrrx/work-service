@@ -11,6 +11,18 @@ list (rounds 1–3) was finished and pushed.
 ## 0. Read this first
 
 ### Status right now
+- **Ask AI: live thinking, web pages, pictures, editor look (2026-12-25)**:
+  `makeThinkPanel` is one timeline (thinking pieces and steps in order), open
+  until `think.done()` after the whole answer. Without reasoning summaries
+  `opts.think` adds `THINK_FIRST`; `takeThinking` takes the `<think>` note out.
+  Web search asks for sources, snippets and pictures (`webSearchTool`;
+  `searchDetail` steps down when a model refuses with a 400) and `searchStep`
+  turns its items into steps. Own tools `open_page`, `find_images`,
+  `show_images` (dropped by the Worker when web search is off: `WEB_FUNCTIONS`;
+  limit now 20 tools). `askWeb` holds the addresses the AI may open once it has
+  read a page (against prompt injection). Worker: `/images` (`findImages`).
+  `codeEditor` draws code. Field names follow OpenAI's SDK types; not yet seen
+  against the real API.
 - **Ask AI: queue, shuffle, repeat and code colors (2026-12-24)**: tools
   `queue_music` and `music_control` (`web/ask-tools.js`), done by `queueMusic`
   and `musicControl` in script.js; `musicOn` picks the account for all three

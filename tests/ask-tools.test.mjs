@@ -3,10 +3,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { ASK_FUNCTIONS, makeWorkspace, repeatGuard, closeness, closestMatch, takeMusicLines } from '../web/ask-tools.js';
+import { ASK_FUNCTIONS, makeWorkspace, repeatGuard, closeness, closestMatch, takeMusicLines, takeThinking, plainUrl, urlsIn, searchStep } from '../web/ask-tools.js';
 
-test('the tools fit the Worker’s limit of 16 with web search and pictures, and are well formed', () => {
-  assert.ok(ASK_FUNCTIONS.length + 2 <= 16);
+test('the tools fit the Worker’s limit of 20 with web search and pictures, and are well formed', () => {
+  assert.ok(ASK_FUNCTIONS.length + 2 <= 20);
   for (const t of ASK_FUNCTIONS) {
     assert.equal(t.type, 'function'); assert.match(t.name, /^[a-z_]{3,40}$/); assert.ok(t.description.length > 20);
     assert.ok(t.parameters.required.every((k) => t.parameters.properties[k]), t.name);
@@ -80,4 +80,26 @@ test('script.js carries an identical copy of web/ask-tools.js', () => {
   const a = script.indexOf('// ---- ask-tools (copy of web/ask-tools.js'), b = script.indexOf('// ---- end ask-tools ----');
   assert.ok(a > 0 && b > a, 'markers found in script.js');
   assert.equal(script.slice(script.indexOf('\n', a) + 1, b).split('\n').map((l) => l.replace(/^ {2}/, '')).join('\n').trim(), lib);
+});
+
+test('thinking written before the answer is taken apart, also halfway', () => {
+  const all = '<think>I need the area.</think>\n\n6 cm²\n\nBecause.';
+  assert.deepEqual(takeThinking(all), { think: 'I need the area.', text: '6 cm²\n\nBecause.' });
+  for (let i = 0; i <= all.length; i++) { const p = takeThinking(all.slice(0, i), true); assert.ok(!/<|think>/.test(p.think + p.text), i + JSON.stringify(p)); assert.ok(!p.text || '6 cm²\n\nBecause.'.startsWith(p.text)); }
+  assert.deepEqual(takeThinking('Just an answer', true), { think: '', text: 'Just an answer' });
+  assert.deepEqual(takeThinking('<table> is a tag', true), { think: '', text: '<table> is a tag' });
+  assert.deepEqual(takeThinking('<thinking>The answer is 4'), { think: '', text: 'The answer is 4' });
+});
+
+test('addresses, and what a web search did', () => {
+  assert.equal(plainUrl('https://a.com/x/?utm_source=openai&b=1#top'), 'https://a.com/x/?b=1');
+  assert.equal(plainUrl('javascript:alert(1)'), '');
+  assert.deepEqual(urlsIn('see https://a.com/x, and example.org/page. Not e.g. this or 3.5'), ['https://a.com/x', 'https://example.org/page']);
+  const s = searchStep({ status: 'completed', action: { type: 'search', query: 'cats', sources: [{ type: 'url', url: 'https://b.com/2' }, { type: 'url', url: 'https://a.com/1' }] }, results: [{ type: 'text_result', url: 'https://a.com/1', title: 'Cats', snippet: 'Cats  sleep.' }, { type: 'image_result', image_url: 'https://a.com/c.jpg', source_website_url: 'https://a.com/1', caption: 'A cat' }, { type: 'image_result', image_url: 'data:x' }] });
+  assert.equal(s.text, 'Searched the web for “cats”');
+  assert.deepEqual(s.sites, [{ url: 'https://a.com/1', title: 'Cats', text: 'Cats sleep.' }, { url: 'https://b.com/2', title: '', text: '' }]);
+  assert.deepEqual(s.images, [{ url: 'https://a.com/c.jpg', thumb: '', title: 'A cat', page: 'https://a.com/1' }]);
+  assert.equal(searchStep({ action: { type: 'open_page', url: 'https://www.a.com/1' } }).text, 'Opened a.com');
+  assert.equal(searchStep({ action: { type: 'find_in_page', url: 'https://a.com/1', pattern: 'nap' } }).text, 'Looked for “nap” on a.com');
+  assert.equal(searchStep({ status: 'completed' }).text, 'Searched the web');
 });

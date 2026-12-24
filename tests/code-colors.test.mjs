@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { codeParts, codeLang } from '../web/code-colors.js';
+import { codeParts, codeLang, indentParts } from '../web/code-colors.js';
 
 const SAMPLES = {
   js: "// tip\nimport fs from 'fs';\nconst MAX_TIP = 0x1F, re = /a\\/[/]b/gi, half = total / 2 / n;\nclass Bill extends Base {\n  async add(x) { return `Hi ${x.name + `in ${y}`} \\n!`; }\n}\nconst b = new Bill(1.5e3, \"it's\", null);\nreturn <div className=\"x\">ok</div>;",
@@ -37,12 +37,12 @@ test('JavaScript', () => {
   assert.equal(kindOf('const a = [x].map((y) => y / 2);', 'ts', 'map'), 'fn');
   assert.equal(kindOf('a.default.class', 'js', 'class'), 'var');
   assert.equal(kindOf('const m: Map<string, number> = x;', 'ts', 'string'), 'ty');
-  assert.deepEqual(codeParts('`a${b({ c: "}" })}d`', 'js').map((p) => p[0]), ['str', 'kw', 'fn', '', 'var', '', 'str', '', 'kw', 'str']);
+  assert.deepEqual(codeParts('`a${b({ c: "}" })}d`', 'js').map((p) => p[0]), ['str', 'kw', 'fn', 'b1', 'b2', '', 'var', '', 'str', '', 'b2', 'b1', 'kw', 'str']);
 });
 
 test('Python, HTML, CSS and the rest', () => {
   const k = (lang, w) => kindOf(SAMPLES[lang], lang, w);
-  assert.deepEqual(['@app', 'def', 'tip', 'float', 'the tip', '# note', '1_000', 'None', 'return', 'f"{', 'if'].map((w) => k('py', w)), ['fn', 'kw', 'fn', 'ty', 'str', 'com', 'num', 'kw', 'ctl', 'str', 'ctl']);
+  assert.deepEqual(['@app', 'def', 'tip', 'float', 'the tip', '# note', '1_000', 'None', 'return', 'f"{', 'rate:.2f', 'if'].map((w) => k('py', w)), ['fn', 'kw', 'fn', 'ty', 'str', 'com', 'num', 'kw', 'ctl', 'str', 'var', 'ctl']);
   assert.deepEqual(['<!--', 'div', 'class', '"a b"', 'x hidden', 'hidden', 'Tom', '&amp;', "don't", '.a:hover', 'color', '#fff', '1.5em', 'const'].map((w) => k('html', w)), ['com', 'tag', 'att', 'str', 'str', 'att', '', 'kw', '', 'sel', 'att', 'str', 'num', 'kw']);
   assert.deepEqual(['@media', '.card', 'a:hover', 'color', 'var(', '--main)', '#1e1e1e', '-4px', '!important', '--main: red', 'red'].map((w) => k('css', w)), ['ctl', 'sel', 'sel', 'att', 'fn', 'att', 'str', 'num', 'kw', 'att', 'str']);
   assert.deepEqual(['"a"', '-2.5e3', 'true', '"d"'].map((w) => k('json', w)), ['var', 'num', 'kw', 'str']);
@@ -52,6 +52,15 @@ test('Python, HTML, CSS and the rest', () => {
   assert.deepEqual(['SELECT', 'COUNT', "'O''", '-- who', '5'].map((w) => k('sql', w)), ['kw', 'fn', 'str', 'com', 'num']);
   assert.deepEqual(['# conf', 'name', '"x"', 'true', 'port'].map((w) => k('yaml', w)), ['com', 'var', 'str', 'kw', 'var']);
   assert.deepEqual(['-old', '+new', '@@'].map((w) => k('diff', w)), ['del', 'add', 'kw']);
+});
+
+test('brackets by depth, and indent steps', () => {
+  const b = (text, lang) => codeParts(text, lang).filter((p) => /^b\d$/.test(p[0])).map((p) => p[1] + p[0][1]).join(' ');
+  assert.equal(b('f([{ (1) }])', 'js'), '(1 [2 {3 (1 )1 }3 ]2 )1');
+  assert.equal(b('f(")") ]', 'js'), '(1 )1'); assert.equal(b('f([1)', 'js'), '');
+  assert.equal(b('<p>(hi)</p><script>f(1)</script>', 'html'), '(1 )1'); assert.equal(b('(a)', 'md'), '');
+  assert.deepEqual(indentParts(codeParts('a:\n    b\n\n        c', 'py')).filter((p) => p[0] === 'in').map((p) => p[1].length), [4, 4, 4]);
+  for (const [lang, text] of Object.entries(SAMPLES)) assert.equal(indentParts(codeParts(text, lang)).map((p) => p[1]).join(''), text);
 });
 
 test('a block without a language is recognised, or left alone', () => {

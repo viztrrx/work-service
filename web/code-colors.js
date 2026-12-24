@@ -7,7 +7,7 @@
 
 // ---- Code colors ----
 // Kinds: com comment, str string, esc escape, num number, kw keyword, ctl control
-// flow, fn function, ty type, var name, con CONSTANT, re regular expression,
+// flow, b1 b2 b3 brackets by depth, fn function, ty type, var name, con CONSTANT, re regular expression,
 // tag / att markup, sel CSS selector, pun quiet punctuation, add / del diff lines,
 // '' plain.
 const CODE_LANGS = { javascript: 'js', mjs: 'js', cjs: 'js', node: 'js', jsx: 'js', typescript: 'js', ts: 'js', tsx: 'js', python: 'py', python3: 'py', pyw: 'py', htm: 'html', xml: 'html', svg: 'html', vue: 'html', svelte: 'html', xhtml: 'html',
@@ -76,7 +76,39 @@ function codeParts(text, lang) {
   const put = (k, v) => { if (!v) return; const l = out[out.length - 1]; if (l && l[0] === k) l[1] += v; else out.push([k, v]); };
   const id = codeLang(lang, src);
   if (!id) { put('', src); return out; }
-  if (id === 'html') markup(src, put); else scan(src, id, put);
+  if (id === 'html') markup(src, put); else inBrackets(src, id, put);
+  return out;
+}
+// Brackets get a color by how deep they are, as in VS Code. One without its
+// partner stays plain.
+function inBrackets(src, id, put) {
+  if (id === 'md' || id === 'diff') { scan(src, id, put); return; }
+  const parts = [], open = [];
+  scan(src, id, (k, v) => { if (k || !/[()[\]{}]/.test(v)) parts.push([k, v]); else v.split(/([()[\]{}])/).forEach((x) => { if (x) parts.push(['', x]); }); });
+  parts.forEach((p) => {
+    if (p[0] || p[1].length !== 1) return;
+    if ('([{'.includes(p[1])) { p[0] = 'b' + (open.length % 3 + 1); open.push(p); }
+    else if (')]}'.includes(p[1]) && open.length && '([{'.indexOf(open[open.length - 1][1]) === ')]}'.indexOf(p[1])) p[0] = open.pop()[0];
+  });
+  open.forEach((p) => { p[0] = ''; });
+  parts.forEach((p) => put(p[0], p[1]));
+}
+// The spaces a line starts with, cut into steps ("in"), for the indent guides.
+function indentParts(parts) {
+  const text = parts.map((p) => p[1]).join('');
+  let step = 9;
+  for (const m of text.matchAll(/^( {2,8})\S/gm)) step = Math.min(step, m[1].length);
+  const out = [], cut = new RegExp('\\t| {' + step + '}| +', 'g');
+  let start = true;
+  for (const [k, v] of parts) {
+    v.split(/(\n)/).forEach((x) => {
+      if (!x) return;
+      if (x === '\n') { out.push(['', x]); start = true; return; }
+      const lead = start ? /^[ \t]*/.exec(x)[0] : '';
+      if (lead) lead.match(cut).forEach((s) => out.push(['in', s]));
+      if (x.length > lead.length) { out.push([k, x.slice(lead.length)]); start = false; }
+    });
+  }
   return out;
 }
 // Strings, with their escapes in another color.
@@ -103,6 +135,18 @@ function template(src, i, put, deep) {
   }
   quoted(src.slice(from), put);
   return src.length;
+}
+// Python's f"text {code}".
+function fString(v, put, deep) {
+  let last = 0;
+  for (const m of v.matchAll(/\{\{|\{([^{}\n]*)\}/g)) {
+    if (m[1] === undefined) continue;
+    const spec = /(?:![rsa])?(?::[^:()[\]'"]*)?$/.exec(m[1])[0];
+    quoted(v.slice(last, m.index), put); put('kw', '{');
+    scan(m[1].slice(0, m[1].length - spec.length), 'py', put, deep + 1);
+    put('kw', spec + '}'); last = m.index + m[0].length;
+  }
+  quoted(v.slice(last), put);
 }
 // The "}" that closes a ${ whose code starts at k (or the end of the text).
 function codeEnd(src, k) {
@@ -134,7 +178,8 @@ function scan(src, id, put, deep = 0) {
     last = m.index + v.length;
     if (kind === 'tpl') { last = re.lastIndex = template(src, m.index, put, deep); before = '`'; continue; }
     if (kind === 'com') { put('com', v); continue; }
-    if (kind === 'str') quoted(v, put);
+    if (kind === 'str' && id === 'py' && /^[rb]?f/i.test(v)) fString(v, put, deep);
+    else if (kind === 'str') quoted(v, put);
     else if (kind === 'jsx') { const n = /^<\/?/.exec(v)[0]; put('pun', n); put(/^[A-Z]/.test(v.slice(n.length)) ? 'ty' : 'tag', v.slice(n.length)); }
     else if (kind === 'cmd') { const w = /[A-Za-z_][\w./-]*$/.exec(v)[0]; put('', v.slice(0, -w.length)); put(words[0].has(w) ? 'ctl' : words[1].has(w) ? 'kw' : 'fn', w); before = w; continue; }
     else if (kind === 'word') {
@@ -170,7 +215,7 @@ function markup(src, put) {
     }
     if (n === 1 && /^(?:script|style)$/i.test(name) && src[last - 1] === '>' && src[last - 2] !== '/') {
       const end = src.slice(last).search(new RegExp('</' + name, 'i')), inside = end < 0 ? src.slice(last) : src.slice(last, last + end);
-      scan(inside, /style/i.test(name) ? 'css' : /^\s*[{[]\s*["[{]/.test(inside) ? 'json' : 'js', put);
+      inBrackets(inside, /style/i.test(name) ? 'css' : /^\s*[{[]\s*["[{]/.test(inside) ? 'json' : 'js', put);
       last += inside.length;
     }
     re.lastIndex = last;
@@ -178,4 +223,4 @@ function markup(src, put) {
   put('', src.slice(last));
 }
 // ---- end of the copied block ----
-export { codeParts, codeLang };
+export { codeParts, codeLang, indentParts };

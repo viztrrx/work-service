@@ -94,7 +94,7 @@ export async function fakeAI(context, workerUrl, turns) {
     const reasoning = body.reasoning ? [{ type: 'reasoning', id: 'rs_' + ++id, summary: [], ...((body.include || []).includes('reasoning.encrypted_content') ? { encrypted_content: 'sealed' + id } : {}) }] : [];
     const message = t.say ? [{ type: 'message', id: 'm_' + ++id, role: 'assistant', content: [{ type: 'output_text', text: t.say, annotations: [] }] }] : [];
     const calls = (t.calls || []).map(([name, args]) => ({ type: 'function_call', id: 'fc_' + ++id, call_id: 'call_' + id, name, arguments: typeof args === 'string' ? args : JSON.stringify(args) }));
-    const out = [...reasoning, ...message, ...calls];
+    const out = [...reasoning, ...(t.items || []), ...message, ...calls];
     await route.fulfill({ headers: cors, contentType: 'text/event-stream', body: ev('response.created', { response: {} })
       + (t.say ? ev('response.output_text.delta', { delta: t.say }) : '') + out.map((item) => ev('response.output_item.added', { item: { ...item, arguments: '' } }) + ev('response.output_item.done', { item })).join('') + ev('response.completed', { response: { output: out } }) });
   });
