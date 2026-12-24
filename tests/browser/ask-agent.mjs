@@ -126,11 +126,14 @@ try {
   check('…and starts with no files', /No files match/.test(a.text), a.text);
 
   // ---- 5b: thinking, the web and pictures ----
-  const cors = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': '*' }, asks = [];
+  const cors = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': '*' }, asks = []; let noLibrary = false;
   const PIC = (c) => Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="320" height="240"><rect width="320" height="240" fill="${c}"/><circle cx="160" cy="120" r="70" fill="#fff"/></svg>`);
   await ctx.route((u) => u.href.startsWith(env.workerUrl) && /^\/(read|image|images)$/.test(u.pathname), (route) => {
     const u = new URL(route.request().url()), at = u.searchParams.get('url'); asks.push(u.pathname + ' ' + (at || u.searchParams.get('q')));
     if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cors });
+    if (noLibrary && u.pathname === '/images') return route.fulfill({ headers: cors, json: { images: [] } });
+    if (/zoo[123]\.example/.test(at) && u.pathname === '/read') return /zoo2/.test(at) ? route.fulfill({ status: 502, headers: cors, json: { error: 'upstream returned 403' } }) : route.fulfill({ headers: cors, contentType: 'text/plain', body: `<!doctype html><html><head><title>Red panda</title><meta property="og:image" content="/share.jpg"></head><body><p>Red pandas.</p><img src="/logo.png" alt="Red panda logo"><img src="/pics/ticket.jpg" alt="Buy a ticket"><img src="/pics/red-panda-eating.jpg" alt="Eating bamboo"></body></html>` });
+    if (/zoo[123]\.example/.test(at) && !/share|eating/.test(at)) return route.fulfill({ status: 415, headers: cors, json: { error: 'not an image: text/html' } });
     if (u.pathname === '/images') return route.fulfill({ headers: cors, json: { images: [1, 2, 3, 4, 5].map((n) => ({ url: 'https://lib.example/' + n + '.jpg', thumb: n === 2 ? 'https://lib.example/gone.jpg' : '', title: 'Red panda ' + n, page: 'https://lib.example/p' + n, by: 'Sam', license: 'CC BY 4.0' })) } });
     if (u.pathname === '/image') return /gone|\/2\.jpg/.test(at) ? route.fulfill({ status: 502, headers: cors, json: { error: 'x' } }) : route.fulfill({ headers: cors, contentType: 'image/svg+xml', body: PIC(/lib/.test(at) ? '#b5532a' : '#2a6fb5') });
     if (/broken/.test(at)) return route.fulfill({ status: 502, headers: cors, json: { error: 'upstream returned 403' } });
@@ -162,6 +165,27 @@ try {
   await pg.screenshot({ path: path.join(OUT, '06-thinking-web.png') });
   a = await ask('more', [() => ({ status: 400, error: "Unknown parameter: 'tools[0].search_content_types'." }), () => ({ status: 400, error: "Invalid value: 'web_search_call.results'." }), () => ({ say: 'Fine.' })]);
   check('A search that can’t give pictures or details is asked for less, and stays on', a.sent.length === 3 && a.sent[0].tools[0].search_content_types && (a.sent[0].include || []).includes('web_search_call.results') && !a.sent[1].tools[0].search_content_types && a.sent[2].tools[0].type === 'web_search' && !a.sent[2].include && /^Fine/.test(a.text), JSON.stringify(a.sent.map((x) => [x.tools && x.tools[0], x.include])));
+  // The pictures it names are pages, or made up; the libraries have nothing; one site refuses.
+  noLibrary = true;
+  const found17 = { type: 'web_search_call', id: 'ws_10', status: 'completed', action: { type: 'search', query: 'red panda eating bamboo images', sources: [1, 2, 3].map((n) => ({ type: 'url', url: 'https://zoo' + n + '.example/red-panda' })) } };
+  const shownNow = () => R(pg, (r) => { const m = [...r.querySelectorAll('#gpa-chat .gpa-msg.ai')].at(-1), t = [...r.querySelectorAll('.gpx-think')].at(-1); return { from: [...m.querySelectorAll('.gpx-pics figure')].map((x) => x.querySelector('a').href), ok: [...m.querySelectorAll('.gpx-pics img')].every((i) => i.naturalWidth > 0), panel: t.textContent }; });
+  a = await ask('what do red pandas eat? search the web and show me images scrape them', [
+    () => ({ items: [found17], say: '<think>Bamboo. ([zoo1.example](https://zoo1.example/red-panda?utm_source=openai))</think>', calls: [['show_images', { images: [{ url: 'https://storage.example/made-up.jpg', caption: 'Red panda eating bamboo' }, { url: 'https://zoo1.example/red-panda', caption: 'Red panda' }] }]] }),
+    () => ({ say: 'Bamboo.' })
+  ]);
+  let now = await shownNow();
+  check('Pictures named by their page, or made up: the real ones on the sites it found are shown', now.from.length >= 1 && now.ok && now.from.every((x) => /zoo[13]\.example\/red-panda/.test(x)) && !asks.some((x) => /made-up|ticket|logo/.test(x)) && !/couldn’t/.test(now.panel), JSON.stringify(now));
+  check('Asked for real pictures, it can’t draw one instead', a.sent.every((x) => !x.tools.some((t) => t.type === 'image_generation') && x.tools.some((t) => t.type === 'web_search')));
+  check('Links in the thinking read as words', /Bamboo\. \(zoo1\.example\)/.test(now.panel) && !/utm_source|\]\(/.test(now.panel), now.panel.slice(0, 200));
+  a = await ask('find photos of red pandas online', [() => ({ items: [{ ...found17, id: 'ws_11' }], say: 'Here you go.' })]);
+  now = await shownNow();
+  check('It forgot to show any: they’re fetched all the same, from several sites', now.from.length === 4 && now.ok && new Set(now.from).size === 2 && /Found 4 pictures for “red panda eating bamboo”/.test(now.panel), JSON.stringify(now));
+  a = await ask('find photos of the moon', [call(['find_images', { query: 'moon' }]), echo]);
+  now = await shownNow();
+  check('Nothing to be found is said, and pictures of something else aren’t shown', now.from.length === 0 && /No pictures found for “moon”/.test(now.panel), JSON.stringify([now, a.text]));
+  a = await ask('draw me a picture of a moon', [() => ({ say: 'Fine.' })]);
+  check('Asked to draw, it still can', a.sent[0].tools.some((t) => t.type === 'image_generation'));
+  noLibrary = false;
   a = await ask('read broken.example/page', [call(['open_page', { url: 'https://broken.example/page' }]), echo]);
   check('A page that can’t be opened says why', /couldn’t be read: upstream returned 403/.test(a.text) && a.steps.some((x) => /Couldn’t open broken\.example/.test(x)), a.text);
 
