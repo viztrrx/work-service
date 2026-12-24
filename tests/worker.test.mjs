@@ -44,20 +44,30 @@ let nextExtraction = { memories: [] };
 const realFetch = globalThis.fetch;
 // A tiny real PNG (1×1) for image tests.
 const PNG_1PX = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
+const wikiLog = [];
 globalThis.fetch = async (url, init = {}) => {
   const u = String(url);
   if (u.startsWith('https://img.test/')) {
     // Pictures someone pasted (the /image route fetches them).
     if (u.endsWith('/cat.png')) return new Response(PNG_1PX, { headers: { 'Content-Type': 'image/png' } });
+    if (u.endsWith('/unsaid')) return new Response(PNG_1PX, { headers: { 'Content-Type': 'application/octet-stream' } });
+    if (u.endsWith('/unsaid.bin')) return new Response('MZ program', { headers: { 'Content-Type': 'application/octet-stream' } });
     if (u.endsWith('/page.html')) return new Response('<script>alert(1)</script>', { headers: { 'Content-Type': 'text/html' } });
     if (u.endsWith('/huge.png')) return new Response(new Uint8Array(9 * 1024 * 1024), { headers: { 'Content-Type': 'image/png' } });
     if (u.endsWith('/hop')) return new Response(null, { status: 302, headers: { Location: 'http://127.0.0.1/secret.png' } });
     return new Response('nope', { status: 404 });
   }
+  if (u.startsWith('https://upload.wikimedia.org/')) {
+    wikiLog.push(u);
+    const px = (/\/(\d+)px-/.exec(u) || [])[1];
+    if (px && ![250, 330, 500, 960, 1280].includes(+px)) return new Response('Use thumbnail steps', { status: 429 });
+    return new Response(px ? PNG_1PX : new Uint8Array(9 * 1024 * 1024), { headers: { 'Content-Type': 'image/jpeg' } });
+  }
   if (u.startsWith('https://api.openverse.org/')) {
     if (/broken/.test(u)) return new Response('busy', { status: 429 });
     return new Response(JSON.stringify({ results: [{ url: 'https://pics.test/1.jpg', thumbnail: 'https://api.openverse.org/v1/images/1/thumb/', title: 'A <b>cat</b>', foreign_landing_url: 'https://pics.test/1', creator: 'Sam', license: 'by', license_version: '4.0' }, { url: 'javascript:alert(1)', title: 'bad' }, { url: 'https://pics.test/2.jpg', title: 'x', mature: true }, { url: 'https://pics.test/3.jpg', title: 'Nude study' }] }));
   }
+  if (u.startsWith('https://commons.wikimedia.org/')) wikiLog.push(u);
   if (u.startsWith('https://commons.wikimedia.org/')) return new Response(JSON.stringify({ query: { pages: { 7: { index: 2, title: 'File:Second.png', imageinfo: [{ url: 'https://w.test/2.png', mime: 'image/png', thumburl: 'https://w.test/t2.png', descriptionurl: 'https://w.test/File:2' }] }, 5: { index: 1, title: 'File:First cat.jpg', imageinfo: [{ url: 'https://w.test/1.jpg', mime: 'image/jpeg', extmetadata: { Artist: { value: '<a href="x">Ana</a>' }, LicenseShortName: { value: 'CC BY-SA 4.0' } } }] }, 9: { index: 3, title: 'File:Doc.pdf', imageinfo: [{ url: 'https://w.test/d.pdf', mime: 'application/pdf' }] } } } }));
   if (!u.startsWith('https://api.openai.com')) return realFetch(url, init);
   const auth = (init.headers && (init.headers.Authorization || init.headers.authorization)) || '';
@@ -581,6 +591,17 @@ test('/image: a pasted picture fetched for the AI — public images only, never 
   assert.equal((await get('https://img.test/cat.png')).status, 403);
 });
 
+test('/image: pictures that need a hand: Wikimedia’s sizes, too large ones, and sites that don’t say it’s a picture', async () => {
+  const c = makeClient(makeEnv()), get = (u) => c.call('/image?url=' + encodeURIComponent(u)), W = 'https://upload.wikimedia.org/wikipedia/commons/';
+  wikiLog.length = 0;
+  assert.equal((await get(W + 'thumb/5/50/Red_Panda.jpg/640px-Red_Panda.jpg')).status, 200);
+  assert.equal(wikiLog.pop(), W + 'thumb/5/50/Red_Panda.jpg/960px-Red_Panda.jpg');
+  assert.equal((await get(W + '5/50/Red_Panda.jpg')).status, 200);
+  assert.deepEqual(wikiLog.splice(0), [W + '5/50/Red_Panda.jpg', W + 'thumb/5/50/Red_Panda.jpg/960px-Red_Panda.jpg']);
+  assert.equal((await get('https://img.test/unsaid')).status, 200);
+  assert.equal((await get('https://img.test/unsaid.bin')).status, 415);
+});
+
 test('/images: pictures for a few words, tidied, for signed-in people while web search is on', async () => {
   const env = makeEnv(); const c = makeClient(env);
   const a = (await signUp(c, 'pim')).data.token;
@@ -589,6 +610,7 @@ test('/images: pictures for a few words, tidied, for signed-in people while web 
   assert.deepEqual(r.data.images, [{ url: 'https://pics.test/1.jpg', thumb: 'https://api.openverse.org/v1/images/1/thumb/', title: 'A cat', page: 'https://pics.test/1', by: 'Sam', license: 'CC BY 4.0' }]);
   r = await get('broken cat');
   assert.deepEqual(r.data.images.map((x) => [x.url, x.title, x.by, x.license]), [['https://w.test/1.jpg', 'First cat', 'Ana', 'CC BY-SA 4.0'], ['https://w.test/2.png', 'Second', '', '']]);
+  assert.match(wikiLog.pop(), /iiurlwidth=960&/);
   assert.deepEqual((await get('nude people')).data.images, []);
   assert.equal((await get('')).status, 400);
   assert.equal((await get('cat', {})).status, 401);

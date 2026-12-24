@@ -218,5 +218,13 @@ function searchStep(item) {
   const all = (Array.isArray(a.queries) && a.queries.length ? a.queries : [a.query]).map((x) => cut(x, 120)).filter(Boolean);
   return { kind: 'search', text: fail ? 'The web search didn’t work' : 'Searched the web' + (all.length ? ' for ' + all.slice(0, 4).map((x) => '“' + x + '”').join(', ') : ''), sites: [...sites.values()], images, query: all[0] || '' };
 }
+// Pictures that exist, not ones to draw: "show me images of red pandas from the web".
+const PICTURE_WORD = /\b(?:images?|pictures?|photos?|photographs?|pics?|logos?|wallpapers?)\b/i;
+const wantsRealPictures = (q) => PICTURE_WORD.test(q) && /\b(?:web|internet|online|google|sites?|websites?|search|scrap\w+|scrape|find|fetch|look\s*up|real|actual|show\s+me|get\s+me)\b/i.test(q)
+  && !/\b(?:draw|drawing|paint|create|generate|design|make|imagine|sketch|illustrate|edit|ai[- ](?:image|picture|art))\b/i.test(q);
+// What to look for, out of a request or a caption.
+const pictureQuery = (text) => String(text || '').replace(/https?:\/\/\S+/g, ' ').replace(/\b(?:images?|pictures?|photos?|photographs?|pics?|wallpapers?|search|scrape|scraping|find|fetch|get|show|give|look\s*up|web|internet|online|google|please|can|could|you|me|them|us|and|also|of|from|the|some|a|an|for|on|in|at|to|what|which|who|do|does|is|are|with)\b/gi, ' ').replace(/[^\p{L}\p{N}'’ -]+/gu, ' ').replace(/\s+/g, ' ').trim().split(' ').slice(0, 8).join(' ');
+// Markdown links as their words, also one that is still being written.
+const plainLinks = (text) => String(text || '').replace(/!?\[([^\]\n]*)\]\((?:https?:\/\/)[^()\s]*(?:\([^()\s]*\)[^()\s]*)*(?:\)|$)/g, '$1').replace(/\(\(([^()]*)\)\)/g, '($1)');
 // ---- end of the copied block ----
-export { ASK_FUNCTIONS, makeWorkspace, repeatGuard, closeness, closestMatch, takeMusicLines, MUSIC_ACTIONS, takeThinking, plainUrl, urlsIn, siteOf, searchStep };
+export { ASK_FUNCTIONS, makeWorkspace, repeatGuard, closeness, closestMatch, takeMusicLines, MUSIC_ACTIONS, takeThinking, plainUrl, urlsIn, siteOf, searchStep, wantsRealPictures, pictureQuery, plainLinks };

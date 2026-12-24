@@ -64,12 +64,16 @@ export async function startEnv({ relay = !!process.env.RELAY_JAR, extraEnv = {},
 
   // worker.js started by Wrangler from wrangler.jsonc, the same config
   // `npx wrangler deploy` uses (local mode: KV is simulated, nothing remote).
+  // Each run has its own storage, so suites can run side by side (sharing one
+  // file locks it: SQLITE_BUSY).
+  const store = fs.mkdtempSync(path.join(os.tmpdir(), 'ss-kv-'));
   const { unstable_dev } = await import(pathToFileURL(req.resolve('wrangler')).href);
   const mf = await unstable_dev(path.join(ROOT, 'worker.js'), {
     config: path.join(ROOT, 'wrangler.jsonc'),
     ip: '127.0.0.1',
     port: 0,
     local: true,
+    persistTo: store,
     logLevel: 'error',
     experimental: { disableExperimentalWarning: true },
     vars: {
@@ -91,6 +95,7 @@ export async function startEnv({ relay = !!process.env.RELAY_JAR, extraEnv = {},
     files, filesPort: files.port, echo, echoPort, relayPort, relayProc, mf, workerUrl,
     async close() {
       await mf.stop();
+      fs.rmSync(store, { recursive: true, force: true });
       await files.close();
       echo.close();
       if (relayProc) relayProc.kill();

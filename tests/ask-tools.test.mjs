@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { ASK_FUNCTIONS, makeWorkspace, repeatGuard, closeness, closestMatch, takeMusicLines, takeThinking, plainUrl, urlsIn, searchStep } from '../web/ask-tools.js';
+import { ASK_FUNCTIONS, makeWorkspace, repeatGuard, closeness, closestMatch, takeMusicLines, takeThinking, plainUrl, urlsIn, wantsRealPictures, pictureQuery, plainLinks, searchStep } from '../web/ask-tools.js';
 
 test('the tools fit the Worker’s limit of 20 with web search and pictures, and are well formed', () => {
   assert.ok(ASK_FUNCTIONS.length + 2 <= 20);
@@ -102,4 +102,18 @@ test('addresses, and what a web search did', () => {
   assert.equal(searchStep({ action: { type: 'open_page', url: 'https://www.a.com/1' } }).text, 'Opened a.com');
   assert.equal(searchStep({ action: { type: 'find_in_page', url: 'https://a.com/1', pattern: 'nap' } }).text, 'Looked for “nap” on a.com');
   assert.equal(searchStep({ status: 'completed' }).text, 'Searched the web');
+});
+
+test('asked for real pictures, or to draw one', () => {
+  for (const q of ['what do red pandas eat? search the web and show me images scrape them', 'find photos of Mars', 'show me a picture of the Eiffel Tower', 'get images from google']) assert.ok(wantsRealPictures(q), q);
+  for (const q of ['draw me a picture of a dragon', 'make an image of a cat', 'search the web for the news', 'show me how to factor this', 'what is in this picture?']) assert.ok(!wantsRealPictures(q), q);
+  assert.equal(pictureQuery('what do red pandas eat? search the web and show me images scrape them'), 'red pandas eat');
+  assert.equal(pictureQuery('A photo of the Eiffel Tower (Paris) https://x.test/a.jpg'), 'Eiffel Tower Paris');
+  assert.equal(pictureQuery('images from the web'), '');
+});
+
+test('links in thinking read as words', () => {
+  assert.equal(plainLinks('Bamboo. ([nationalzoo.si.edu](https://nationalzoo.si.edu/animals/red-panda?utm_source=openai)) Here: [Blog](https://storage.googleapis.com/dem'), 'Bamboo. (nationalzoo.si.edu) Here: Blog');
+  assert.equal(plainLinks('[Mars](https://en.wikipedia.org/wiki/Mars_(planet)) a[0](x) f(x)'), 'Mars a[0](x) f(x)');
+  assert.equal(plainLinks('no links [x] (y)'), 'no links [x] (y)');
 });

@@ -251,11 +251,24 @@ const aiToolsOf = (cfg) => {
 const WEB_FUNCTIONS = new Set(['open_page', 'find_images', 'show_images']);
 const AI_TOOL_TYPES = new Set(['web_search', 'web_search_preview', 'image_generation', 'function']);
 // Pictures for a few words: [{ url, thumb, title, page, by, license }].
+// Wikimedia serves small versions in these widths only (others: 429).
+const WIKI_WIDTHS = [20, 40, 60, 120, 250, 330, 500, 960, 1280, 1920, 3840];
+const wikiWidth = (url) => (url.hostname === 'upload.wikimedia.org' ? new URL(url.toString().replace(/(\/thumb\/.*\/(?:[a-z0-9]+-)*)(\d+)(px-[^/]*)$/, (all, a, n, b) => a + (WIKI_WIDTHS.find((w) => w >= +n) || 3840) + b)) : url);
+// The 960-pixel version of a full-size file there, or null.
+const wikiSmall = (url) => {
+  const m = url.hostname === 'upload.wikimedia.org' && /^(\/wikipedia\/[a-z]+)(\/[0-9a-f]\/[0-9a-f]{2}\/)([^/]+\.(?:jpe?g|png|gif|webp|svg))$/i.exec(url.pathname);
+  return m ? new URL(url.origin + m[1] + '/thumb' + m[2] + m[3] + '/960px-' + m[3] + (/\.svg$/i.test(m[3]) ? '.png' : '')) : null;
+};
+// What kind of picture it is, from its first bytes: some sites don't say.
+const pictureKind = (b) => {
+  const t = String.fromCharCode(...b.subarray(0, 16));
+  return t.startsWith('\x89PNG') ? 'image/png' : t.startsWith('\xff\xd8\xff') ? 'image/jpeg' : t.startsWith('GIF8') ? 'image/gif' : t.startsWith('RIFF') && t.slice(8, 12) === 'WEBP' ? 'image/webp' : /^ftypavi[fs]/.test(t.slice(4)) ? 'image/avif' : '';
+};
 const NOT_FOR_SCHOOL = /\b(porn\w*|nudes?|nudity|naked|sex|sexual\w*|sexy|erotic\w*|genital\w*|penis\w*|vagina\w*|vulva\w*|breasts?|nipples?|fetish\w*|hentai|masturbat\w*|gore|beheading\w*)\b/i;
 async function findImages(q) {
   if (NOT_FOR_SCHOOL.test(q)) return [];
   const get = async (address) => {
-    const r = await fetch(address, { headers: { 'User-Agent': 'SaintsService/1.0 (image search for an assistant)', Accept: 'application/json' }, signal: AbortSignal.timeout(9000), cf: { cacheTtl: 86400, cacheEverything: true } });
+    const r = await fetch(address, { headers: { 'User-Agent': 'SaintsService/1.0 (image search for an assistant)', Accept: 'application/json' }, signal: AbortSignal.timeout(9000), cf: { cacheEverything: true, cacheTtlByStatus: { '200-299': 86400, '300-599': 0 } } });
     if (!r.ok) throw new Error('upstream ' + r.status);
     return r.json();
   };
@@ -267,7 +280,7 @@ async function findImages(q) {
     if (found.length) return found;
   } catch (e) { /* the other one */ }
   try {
-    const d = await get('https://commons.wikimedia.org/w/api.php?action=query&format=json&generator=search&gsrnamespace=6&gsrlimit=20&prop=imageinfo&iiprop=url%7Cmime%7Cextmetadata&iiurlwidth=640&gsrsearch=' + encodeURIComponent('filetype:bitmap|drawing ' + q));
+    const d = await get('https://commons.wikimedia.org/w/api.php?action=query&format=json&generator=search&gsrnamespace=6&gsrlimit=20&prop=imageinfo&iiprop=url%7Cmime%7Cextmetadata&iiurlwidth=960&gsrsearch=' + encodeURIComponent('filetype:bitmap|drawing ' + q));
     return tidy(Object.values((d.query && d.query.pages) || {}).sort((a, b) => a.index - b.index).map((p) => {
       const i = (p.imageinfo || [])[0] || {}, m = i.extmetadata || {};
       return { url: /^image\/(png|jpeg|gif|webp|svg\+xml)$/.test(i.mime || '') ? web(i.url) : '', thumb: web(i.thumburl), title: text(String(p.title || '').replace(/^File:|\.\w+$/g, ''), 160), page: web(i.descriptionurl), by: text(m.Artist && m.Artist.value, 80), license: text(m.LicenseShortName && m.LicenseShortName.value, 30) };
@@ -7320,24 +7333,32 @@ async function handleRequest(req, env, ctx, operationReserved = false) {
       const who = (await effectiveUser(req.headers.get('X-GPA-User'))).user;
       if (env && env.TELEMETRY && !allowedUser(await getConfig(env.TELEMETRY), who)) return json({ error: ACCESS_DENIED }, 403);
       if (who && env && env.TELEMETRY && (await resolve(env.TELEMETRY, who)).state === 'blocked') return json({ error: 'blocked by the owner' }, 403);
-      let upstream = null;
-      try {
-        for (let hop = 0; hop < 4; hop++) {
-          upstream = await fetch(safe.toString(), { headers: { 'User-Agent': 'Mozilla/5.0 (compatible; AgentConsole/1.0; image reader)', Accept: 'image/*' }, redirect: 'manual', signal: AbortSignal.timeout(15000) });
-          if (upstream.status < 300 || upstream.status > 399) break;
-          const next = upstream.headers.get('location') && safeTargetUrl(new URL(upstream.headers.get('location'), safe).toString());
-          if (!next) return json({ error: 'refused: redirect pointed at a non-public address' }, 400);
-          safe = next; upstream = null;
-        }
-      } catch (e) { return json({ error: 'fetch failed' }, 502); }
-      if (!upstream) return json({ error: 'too many redirects' }, 502);
-      if (upstream.status >= 400) return json({ error: `upstream returned ${upstream.status}` }, 502);
-      const type = (upstream.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
-      if (!/^image\/(png|jpeg|gif|webp|svg\+xml|bmp|avif)$/.test(type)) return json({ error: 'not an image: ' + type.slice(0, 60) }, 415);
-      let bytes;
-      try { bytes = await readCapped(upstream, 8 * 1024 * 1024 + 1, true); } catch (e) { return json({ error: 'could not read the image' }, 502); }
-      if (bytes.length > 8 * 1024 * 1024) return json({ error: 'image too large (over 8 MB)' }, 413);
-      return new Response(bytes, { status: 200, headers: { ...cors, ...SECURITY_HEADERS, 'Content-Type': type, 'Content-Disposition': 'attachment', 'Content-Security-Policy': "default-src 'none'; sandbox" } });
+      const load = async () => {
+        let upstream = null;
+        try {
+          for (let hop = 0; hop < 4; hop++) {
+            upstream = await fetch(wikiWidth(safe).toString(), { headers: { 'User-Agent': 'Mozilla/5.0 (compatible; AgentConsole/1.0; image reader)', Accept: 'image/*,*/*;q=0.5' }, redirect: 'manual', signal: AbortSignal.timeout(15000) });
+            if (upstream.status < 300 || upstream.status > 399) break;
+            const next = upstream.headers.get('location') && safeTargetUrl(new URL(upstream.headers.get('location'), safe).toString());
+            if (!next) return { error: 'refused: redirect pointed at a non-public address', status: 400 };
+            safe = next; upstream = null;
+          }
+        } catch (e) { return { error: 'fetch failed', status: 502 }; }
+        if (!upstream) return { error: 'too many redirects', status: 502 };
+        if (upstream.status >= 400) return { error: `upstream returned ${upstream.status}`, status: 502 };
+        let type = (upstream.headers.get('content-type') || '').split(';')[0].trim().toLowerCase().replace('image/jpg', 'image/jpeg');
+        const unsaid = /^(|application\/octet-stream|binary\/octet-stream)$/.test(type);
+        if (!unsaid && !/^image\/(png|jpeg|gif|webp|svg\+xml|bmp|avif)$/.test(type)) return { error: 'not an image: ' + type.slice(0, 60), status: 415 };
+        let bytes;
+        try { bytes = await readCapped(upstream, 8 * 1024 * 1024 + 1, true); } catch (e) { return { error: 'could not read the image', status: 502 }; }
+        if (bytes.length > 8 * 1024 * 1024) return { error: 'image too large (over 8 MB)', status: 413 };
+        if (unsaid && !(type = pictureKind(bytes))) return { error: 'not an image: unknown', status: 415 };
+        return { bytes, type };
+      };
+      let got = await load();
+      if (got.status === 413 && wikiSmall(safe)) { safe = wikiSmall(safe); got = await load(); }
+      if (got.error) return json({ error: got.error }, got.status);
+      return new Response(got.bytes, { status: 200, headers: { ...cors, ...SECURITY_HEADERS, 'Content-Type': got.type, 'Content-Disposition': 'attachment', 'Content-Security-Policy': "default-src 'none'; sandbox" } });
     }
 
     // ---- /images?q=… : pictures for Ask AI's find_images ----

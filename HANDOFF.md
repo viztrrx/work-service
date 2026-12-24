@@ -21,6 +21,9 @@ list (rounds 1–3) was finished and pushed.
   `show_images` (dropped by the Worker when web search is off: `WEB_FUNCTIONS`;
   limit now 20 tools). `askWeb` holds the addresses the AI may open once it has
   read a page (against prompt injection). Worker: `/images` (`findImages`).
+  Pictures: `gather` (askRunner) goes search results → `/images` → pictures on
+  the sites found, and says why when all fail (`pictureTrouble`). Wikimedia only
+  serves fixed widths (`WIKI_WIDTHS`), others get a 429.
   `codeEditor` draws code. Field names follow OpenAI's SDK types; not yet seen
   against the real API.
 - **Ask AI: queue, shuffle, repeat and code colors (2026-12-24)**: tools
