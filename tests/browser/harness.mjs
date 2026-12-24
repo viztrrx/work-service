@@ -100,5 +100,6 @@ export async function fakeAI(context, workerUrl, turns) {
   });
   return sent;
 }
-// What the tools answered in a request that goes on with a question.
-export const toolResults = (body) => (body.input || []).filter((x) => x.type === 'function_call_output').map((x) => x.output);
+// What the tools answered in a request that goes on with a question. (Calls of
+// earlier answers in the chat are sent too, as call_past_…; not those.)
+export const toolResults = (body) => (body.input || []).filter((x) => x.type === 'function_call_output' && !/^call_past_/.test(x.call_id)).map((x) => x.output);

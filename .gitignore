@@ -26,6 +26,8 @@ spotify-out/
 apple-out/
 # Default output folder of tests/browser/ask-agent.mjs
 ask-agent-out/
+# …and of tests/browser/ask-context.mjs
+ask-context-out/
 # The proxy's static files (viztrrx/frontend built for /px), made at deploy by
 # npm run build:proxy. Only proxy-dist/.assetsignore is committed, so the
 # folder always exists for wrangler.

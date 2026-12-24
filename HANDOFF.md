@@ -11,6 +11,16 @@ list (rounds 1–3) was finished and pushed.
 ## 0. Read this first
 
 ### Status right now
+- **Ask AI keeps the whole chat (2026-12-24)**: compaction after DeepSeek
+  Harness (MIT, credited). Pure parts in `web/ask-context.js`, copied into
+  script.js between `ask-context` markers (test keeps them identical). The
+  conversation is sent as real turns (`opts.history`) with earlier tool calls
+  (`call_past_…`), not as "CONVERSATION SO FAR" text. `condenseChat` runs on
+  gpt-4.1-mini after an answer past `CTX_FULL`, on `/compact`, and on a
+  context-length error (then asks again). Saved as `gpa_ask_chat` in
+  `SHELL_MODE` only; never in the profile/sync. The Worker's memory of facts
+  (`mem:u:`) is unchanged: the harness has nothing like it.
+  `tests/browser/ask-context.mjs`.
 - **Ask AI tools + "play …" (2026-12-24)**: function tools in Ask AI only,
   modelled on DeepSeek Harness (MIT, credited). Pure parts in
   `web/ask-tools.js`, copied into script.js between `ask-tools` markers (test

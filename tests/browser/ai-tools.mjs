@@ -272,7 +272,7 @@ try {
   check('Download: scores.csv', fs.readFileSync(csvPath, 'utf8') === 'Question,Answer,Points\n3,20 cm²,4\n');
   // What went to OpenAI.
   const req = responses().pop().body;
-  const parts = req.input[0].content;
+  const parts = req.input.at(-1).content;
   check('Sent: the tools (web search, pictures), the PDF as a file, Word as its text, the dropped notes, and the 3 pictures',
     JSON.stringify(req.tools.slice(0, 2)) === JSON.stringify([{ type: 'web_search' }, { type: 'image_generation', partial_images: 2, size: 'auto', quality: 'auto' }])
     && JSON.stringify(req.tools.slice(2)) === JSON.stringify(ASK_FUNCTIONS)
@@ -289,13 +289,13 @@ try {
   await pg.fill(sr('#gpa-ask-input'), 'Thanks! What does the worksheet ask?');
   await pg.press(sr('#gpa-ask-input'), 'Enter');
   await waitFor(pg, (r) => /your files are still here/.test([...r.querySelectorAll('.gpa-msg.ai')].pop().textContent), null, 10000);
-  const again = responses().pop().body.input[0].content;
+  const again = responses().pop().body.input.at(-1).content;
   check('…and are sent again with the next question', again.some((p) => p.type === 'input_file') && again.some((p) => p.type === 'input_text' && p.text.startsWith('ATTACHED FILE "worksheet.docx"')));
   await R(pg, (r) => [...r.querySelectorAll('.gpx-filechip')].find((c) => /chapter-5/.test(c.textContent)).querySelector('button').click());
   await pg.fill(sr('#gpa-ask-input'), 'And now?');
   await pg.press(sr('#gpa-ask-input'), 'Enter');
   await waitFor(pg, (r) => [...r.querySelectorAll('.gpa-msg.ai')].length >= 3 && /your files are still here/.test([...r.querySelectorAll('.gpa-msg.ai')].pop().textContent), null, 10000);
-  const after = responses().pop().body.input[0].content;
+  const after = responses().pop().body.input.at(-1).content;
   check('A removed file isn’t sent any more', !after.some((p) => p.type === 'input_file') && after.some((p) => p.type === 'input_text' && p.text.startsWith('ATTACHED FILE "worksheet.docx"')));
   check('No page errors', pg._errors.length === 0, pg._errors.slice(0, 3).join(' | '));
 } finally {
