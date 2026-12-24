@@ -28,7 +28,7 @@
 // Base URLs can be pointed elsewhere for tests: SPOTIFY_API, SPOTIFY_ACCOUNTS,
 // SPOTIFY_SDK, SPOTIFY_IMG_TEST (one extra image host), SPOTIFY_RELAY_TEST.
 
-import { RELAY, RELAY_CSP, relay, relayShim } from './spotify-relay.js';
+import { RELAY, refuse, relay, relayCsp, relayShim } from './spotify-relay.js';
 
 export const SCOPES = [
   'streaming', 'user-read-email', 'user-read-private',                       // the playback SDK
@@ -39,6 +39,7 @@ export const SCOPES = [
 ].join(' ');
 const LINK_MS = 10 * 60e3;          // how long a "connect" link works
 const TICKET_MS = 24 * 3600e3;      // how long the file's player address works
+const TICKET_RPM = 600;             // the player makes a few dozen requests a minute
 const EARLY_MS = 2 * 60e3;          // renew the access token this long before it ends
 const COOKIE = 'sp_link';
 const PAGE_COOKIE = '__Host-sp_page';   // proves Continue was pressed on our own page
@@ -177,8 +178,9 @@ async function callApi(env, kv, who, { method, path, query, body }) {
 // ---- Routes for signed-in people ----------------------------------------------------
 // `who` is the verified account name (worker.js checks the session, the role,
 // the allowed list and blocks before calling this). `inApp`: asked from the
-// web app, the only place where connecting starts.
-export async function spotifyApi(req, env, url, { who, inApp, json }) {
+// web app, the only place where connecting starts. `stamp`: what mayUse()
+// (below) says about them now; a player ticket only works while it's the same.
+export async function spotifyApi(req, env, url, { who, inApp, stamp, json }) {
   const kv = env.TELEMETRY;
   const path = url.pathname;
   const redirect = url.origin + '/spotify/callback';
@@ -203,9 +205,11 @@ export async function spotifyApi(req, env, url, { who, inApp, json }) {
       return json({ ok: true, token: a.access, until: a.until });
     }
     if (path === '/spotify/player-link' && req.method === 'GET') {
-      if (!(await readAccount(env, kv, who))) throw err('Connect your Spotify account first.', 401, { connect: true });
+      const a = await readAccount(env, kv, who);
+      if (!a) throw err('Connect your Spotify account first.', 401, { connect: true });
+      if (!stamp) return json({ ok: false, error: 'Spotify is only for the owner and admins.' }, 403);
       const until = Date.now() + TICKET_MS;
-      const t = await signLink(env, { u: who, n: toB64(crypto.getRandomValues(new Uint8Array(12))), x: until, k: 'player' });
+      const t = await signLink(env, { u: who, n: toB64(crypto.getRandomValues(new Uint8Array(12))), x: until, k: 'player', c: a.at, s: stamp });
       return json({ ok: true, url: url.origin + RELAY + t + '/player', until });
     }
     if (path === '/spotify/api' && req.method === 'POST') {
@@ -237,30 +241,44 @@ button:focus-visible{outline:2px solid #e8eaed;outline-offset:2px}</style></head
 const readCookie = (req, name) => { const m = new RegExp('(?:^|;\\s*)' + name + '=([^;]*)').exec(req.headers.get('Cookie') || ''); return m ? m[1] : ''; };
 const cookie = (value, age) => `${COOKIE}=${value}; Path=/spotify; HttpOnly; Secure; SameSite=Lax; Max-Age=${age}`;
 
-// The player ticket's owner still has to be allowed in and connected. Asked for
-// every piece of a song, so the answer is kept for a minute.
+// The player ticket's owner still has to be allowed in, with the sign-ins and
+// the Spotify connection it was made under: signing out everywhere or
+// disconnecting ends it for good, even if they come back. Asked for every piece
+// of a song, so the answer is kept for a minute. The answer also counts that
+// minute's requests, so a ticket that got out can't use up the Worker.
 const ticketMemo = new Map();
 async function ticketGood(env, text, mayUse) {
-  if (!spotifyReady(env) || !env.TELEMETRY) return false;
+  if (!spotifyReady(env) || !env.TELEMETRY) return { ok: false };
   const hit = ticketMemo.get(text);
-  if (hit && hit.until > Date.now()) return hit.ok;
+  if (hit && hit.until > Date.now()) return hit;
   const t = await readLink(env, text, 'player');
-  if (!t) return false;
-  const ok = !!(await env.TELEMETRY.get(userKey(t.u))) && !!(await mayUse(t.u));
+  if (!t) return { ok: false };
+  const [a, stamp] = await Promise.all([env.TELEMETRY.get(userKey(t.u), 'json'), mayUse(t.u)]);
+  const now = { ok: !!a && (a.at || 0) === t.c && !!stamp && stamp === t.s, until: Math.min(Date.now() + 60e3, t.x), asked: 0 };
   if (ticketMemo.size > 200) ticketMemo.clear();
-  ticketMemo.set(text, { ok, until: Math.min(Date.now() + 60e3, t.x) });
-  return ok;
+  ticketMemo.set(text, now);
+  return now;
 }
 
-// mayUse(name): may this account use Spotify right now? (worker.js)
+// The player for the downloaded file, and what it asks Spotify for.
+async function relayed(req, env, url, mayUse) {
+  const [, ticket, rest] = /^([\w.-]+)\/(.*)$/.exec(url.pathname.slice(RELAY.length)) || [];
+  let t;
+  try { t = ticket ? await ticketGood(env, ticket, mayUse) : { ok: false }; } catch (e) { return refuse(503, 'Try again in a moment.', { 'Retry-After': '5' }); }
+  if (!t.ok) return refuse(403, 'This player link has ended.');
+  if (++t.asked > TICKET_RPM) return refuse(429, 'Too many requests at once.', { 'Retry-After': '60' });
+  if (rest !== 'player') return relay(req, env, url, ticket, rest, async () => (await ticketGood(env, ticket, mayUse)).ok);
+  if (req.method !== 'GET') return refuse(405, 'Not here.', { Allow: 'GET' });
+  // Only as a frame. As a tab of its own it would share the web app's storage.
+  if (!['iframe', null].includes(req.headers.get('Sec-Fetch-Dest'))) return refuse(403, 'The player only opens inside the downloaded file.');
+  return playerPage(env, { origin: url.origin, ticket });
+}
+
+// mayUse(name): '' if this account may not use Spotify right now, otherwise a
+// stamp that changes when it is signed out everywhere (worker.js)
 export async function spotifyPages(req, env, url, { mayUse }) {
   const path = url.pathname;
-  if (path.startsWith(RELAY)) {
-    const [, ticket, rest] = /^([\w.-]+)\/(.*)$/.exec(path.slice(RELAY.length)) || [];
-    if (!ticket || !(await ticketGood(env, ticket, mayUse))) return new Response('This player link has ended.', { status: 403, headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' } });
-    if (rest === 'player' && req.method === 'GET') return playerPage(env, { origin: url.origin, ticket });
-    return relay(req, env, url, ticket, rest);
-  }
+  if (path.startsWith(RELAY)) return relayed(req, env, url, mayUse);
   if (path === '/spotify/player' && req.method === 'GET') return playerPage(env);
   if (path === '/spotify/img' && req.method === 'GET') return image(env, url);
   if (path !== '/spotify/start' && path !== '/spotify/callback') return null;
@@ -382,6 +400,6 @@ function playerPage(env, via) {
 })();
 </script></body></html>`, { headers: {
     'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': via ? 'no-store' : 'no-cache', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': via ? 'no-referrer' : 'strict-origin-when-cross-origin',
-    'Content-Security-Policy': via ? RELAY_CSP : `default-src 'none'; script-src 'unsafe-inline' ${sdkOrigin}; style-src 'unsafe-inline'; frame-src ${sdkOrigin}; connect-src https://*.spotify.com wss://*.spotify.com https://*.scdn.co https://*.spotifycdn.com; media-src blob: https://*.scdn.co https://*.spotifycdn.com; img-src https: data:; base-uri 'none'; form-action 'none'`
+    'Content-Security-Policy': via ? relayCsp(via.origin, via.ticket) : `default-src 'none'; script-src 'unsafe-inline' ${sdkOrigin}; style-src 'unsafe-inline'; frame-src ${sdkOrigin}; connect-src https://*.spotify.com wss://*.spotify.com https://*.scdn.co https://*.spotifycdn.com; media-src blob: https://*.scdn.co https://*.spotifycdn.com; img-src https: data:; base-uri 'none'; form-action 'none'`
   } });
 }

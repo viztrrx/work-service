@@ -1164,12 +1164,39 @@ async function proxyRoute(req, env, ctx) {
 
 // Spotify is for the owner and admins. The downloaded file's player asks this
 // again while it plays, so losing the role (or the account) stops it.
+// Answers '' for no, otherwise a stamp that changes whenever their sessions are
+// revoked (new PIN, sign out everywhere, role change, "revoke all sessions").
 async function spotifyMayUse(env, user) {
   const kv = env && env.TELEMETRY, key = String(user || '').trim().toLowerCase().slice(0, 40);
-  if (!kv || !key) return false;
-  if (key === String(env.OWNER || DEFAULT_OWNER).toLowerCase()) return true;   // never blocked
-  const [acct, mod] = await Promise.all([kv.get('acct:' + key, 'json'), kv.get('mod:' + key, 'json')]);
-  return !!acct && !acct.disabled && acct.role === 'admin' && !(mod && mod.state === 'blocked');
+  if (!kv || !key) return '';
+  const owner = String(env.OWNER || DEFAULT_OWNER).toLowerCase();
+  const [acct, mod, config] = await Promise.all([kv.get('acct:' + key, 'json'), kv.get('mod:' + key, 'json'), kv.get('config', 'json')]);
+  const cfg = config || {}, stamp = ((acct && acct.epoch) || 0) + '.' + (cfg.sessionEpoch || 0);
+  if (key === owner) return stamp;   // never blocked
+  if (!acct || acct.disabled || acct.role !== 'admin' || !onAllowedList(cfg, key, owner)) return '';
+  const m = mod || {};
+  return m.state === 'blocked' || m.mutedUntil > Date.now() || (cfg.privateMode && !m.allow) ? '' : stamp;
+}
+
+// Allowed users: when the owner turns the list on, only the listed usernames,
+// paying subscribers and the owner may use anything here.
+const subscriptionIn = (cfg, user) => {
+  const u = String(user || '').trim().toLowerCase();
+  return (u && cfg && cfg.subscriptions && cfg.subscriptions[u]) || null;
+};
+function onAllowedList(cfg, user, owner) {
+  const a = cfg && cfg.allowlist;
+  if (!a || !a.on) return true;
+  const u = String(user || '').trim().toLowerCase();
+  if (!u) return false;
+  if (u === owner) return true;
+  // A subscriber gets in exactly while their paid time lasts, whatever
+  // the list says (so a stale list can't let an expired one back in).
+  const sub = subscriptionIn(cfg, u);
+  const listed = Array.isArray(a.users) && a.users.includes(u);
+  // An automatic month (see autoSubscribeListed) also needs the name on the list.
+  if (sub) return sub.expiresAt > Date.now() && (!sub.auto || listed);
+  return listed;
 }
 
 const reqPath = (req) => new URL(req.url).pathname;
@@ -1783,24 +1810,8 @@ async function handleRequest(req, env, ctx, operationReserved = false) {
     // A PIN reset the owner started: { code, until, by } (7 days, one use).
     const pinResetKey = (u) => 'pinreset:' + String(u || '').toLowerCase().slice(0, 40);
     const SUB_ENDED = 'Your subscription has ended. Ask the owner to renew it.';
-    const subscriptionOf = (cfg, user) => {
-      const u = String(user || '').trim().toLowerCase();
-      return (u && cfg && cfg.subscriptions && cfg.subscriptions[u]) || null;
-    };
-    const allowedUser = (cfg, user) => {
-      const a = cfg && cfg.allowlist;
-      if (!a || !a.on) return true;
-      const u = String(user || '').trim().toLowerCase();
-      if (!u) return false;
-      if (u === OWNER) return true;
-      // A subscriber gets in exactly while their paid time lasts, whatever
-      // the list says (so a stale list can't let an expired one back in).
-      const sub = subscriptionOf(cfg, u);
-      const listed = Array.isArray(a.users) && a.users.includes(u);
-      // An automatic month (see autoSubscribeListed) also needs the name on the list.
-      if (sub) return sub.expiresAt > Date.now() && (!sub.auto || listed);
-      return listed;
-    };
+    const subscriptionOf = subscriptionIn;
+    const allowedUser = (cfg, user) => onAllowedList(cfg, user, OWNER);
     // The caller's own subscription, for "12 days left" in their console.
     const mySubscription = (cfg, user) => {
       const s = subscriptionOf(cfg, user);
@@ -5094,7 +5105,7 @@ async function handleRequest(req, env, ctx, operationReserved = false) {
       const session = await resolveSession();
       if (!appStaffRole(session ? session.role : 'owner')) return json({ ok: false, staffOnly: true, error: 'Spotify is only for the owner and admins.' }, 403);
       if (!fromApp() && req.headers.get('Origin') !== 'null') return json({ ok: false, error: 'Spotify works in the Saints Service web app and the downloaded file.' }, 403);
-      return spotifyApi(req, env, url, { who: me, inApp: fromApp(), json });
+      return spotifyApi(req, env, url, { who: me, inApp: fromApp(), stamp: await spotifyMayUse(env, me), json });
     }
 
     // ---- Music (Music tab): Audius search/streams and the shared library ----

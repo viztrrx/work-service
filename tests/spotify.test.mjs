@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import rawWorker from '../worker.js';
 import { signedIn } from './signed-in.mjs';
 import { callAllowed } from '../web/spotify.js';
-import { relayHost } from '../web/spotify-relay.js';
+import { carryLive, relayHost } from '../web/spotify-relay.js';
 import { readPlaylist } from '../web/playlists.js';
 
 const worker = signedIn(rawWorker);
@@ -21,7 +21,7 @@ const J = (o, status = 200, headers = {}) => new Response(JSON.stringify(o), { s
 async function withSpotify(handler, run) {
   const real = globalThis.fetch, seen = [];
   globalThis.fetch = async (input, init = {}) => {
-    const u = new URL(String((input && input.url) || input)), rq = { url: u, method: init.method || 'GET', headers: new Headers(init.headers), body: init.body ? String(init.body) : '' };
+    const u = new URL(String((input && input.url) || input)), rq = { url: u, method: init.method || 'GET', headers: new Headers(init.headers), body: init.body ? String(init.body) : '', redirect: init.redirect };
     seen.push(rq);
     const own = handler && await handler(rq);
     if (own) return own;
@@ -221,8 +221,10 @@ test('spotify: connected in the web app, the file has it at once', async () => {
 });
 
 test('spotify relay: Spotify’s hosts only, never its websites or sign-in', () => {
-  for (const h of ['sdk.scdn.co', 'api.spotify.com', 'gew4-dealer.spotify.com', 'audio-ak.spotifycdn.com', 'audio4-ak-spotify-com.akamaized.net', 'seektables.scdn.co']) assert.ok(relayHost(h), h);
-  for (const h of ['accounts.spotify.com', 'open.spotify.com', 'www.spotify.com', 'spotify.com', 'evil.test', 'evilscdn.co', 'sdk.scdn.co.evil.test', 'other-site.akamaized.net', 'audio-x.akamaized.net', '127.0.0.1', 'spotify.com.evil.test']) assert.ok(!relayHost(h), h);
+  for (const h of ['sdk.scdn.co', 'api.spotify.com', 'gew4-dealer.spotify.com', 'audio-ak.spotifycdn.com', 'audio4-ak-spotify-com.akamaized.net', 'seektables.scdn.co',
+    'apresolve.spotify.com', 'api-partner.spotify.com', 'dealer.g2.spotify.com', 'spclient.wg.spotify.com', 'exp.wg.spotify.com', 'partners.wg.spotify.com']) assert.ok(relayHost(h), h);
+  for (const h of ['accounts.spotify.com', 'open.spotify.com', 'www.spotify.com', 'spotify.com', 'evil.test', 'evilscdn.co', 'sdk.scdn.co.evil.test', 'other-site.akamaized.net', 'audio-x.akamaized.net', '127.0.0.1', 'spotify.com.evil.test',
+    'accounts-gew1.spotify.com', 'x.accounts.spotify.com', 'accounts.wg.spotify.com', 'login5.spotify.com', 'play.spotify.com']) assert.ok(!relayHost(h), h);
 });
 
 test('spotify relay: the file’s player and everything it needs comes through the Worker', async () => {
@@ -242,7 +244,10 @@ test('spotify relay: the file’s player and everything it needs comes through t
     const base = url.replace(/player$/, ''), get = (rest, init) => rawWorker.fetch(new Request(base + rest, init), env, ctx);
     const player = await get('player');
     const csp = player.headers.get('Content-Security-Policy');
-    assert.ok(!/https?:|\*|wss?:/.test(csp), 'the page may only reach this Worker: ' + csp);
+    for (const a of csp.match(/(?:https?|wss?):\S*?(?=;| |$)/g)) assert.ok(a.replace(/^ws/, 'http').startsWith(base), 'only its own ticket’s addresses, not the rest of the Worker: ' + a);
+    assert.ok(!/\*|'self'|unsafe-eval/.test(csp), csp);
+    assert.match(csp, /; sandbox allow-scripts allow-same-origin$/);
+    assert.match(csp, new RegExp('script-src [^;]*/sdk\\.scdn\\.co/;'));
     assert.ok((await player.text()).indexOf('XMLHttpRequest') > 0);
 
     const js = await get('sdk.scdn.co/spotify-player.js', { headers: { Cookie: 'sp_link=secret', 'X-GPA-Session': 'secret', Authorization: 'Bearer acc-1', Range: 'bytes=0-1' } });
@@ -293,6 +298,110 @@ test('spotify relay: closed to everyone without a live ticket', async () => {
     env.TELEMETRY.store.delete('spotify:ana');
     assert.equal((await at(t3)).status, 403, 'disconnected');
   });
+});
+
+// A connected admin's player address, up to the ticket.
+async function relayBase(env) { await connect(env, 'ana'); return (await (await call(env, '/spotify/player-link')).json()).url.replace(/player$/, ''); }
+let envNow;
+const ask = (url, headers, init) => rawWorker.fetch(new Request(url, { headers, ...init }), envNow, ctx);
+
+test('spotify relay: signing out everywhere, muting, the allowed list, private mode and reconnecting all end a ticket', async () => {
+  const change = (env, key, fields) => env.TELEMETRY.store.set(key, JSON.stringify({ ...JSON.parse(env.TELEMETRY.store.get(key) || '{}'), ...fields }));
+  const ways = {
+    'signed out everywhere': (env) => change(env, 'acct:ana', { epoch: 7 }),
+    'the owner revoked all sessions': (env) => change(env, 'config', { sessionEpoch: 1 }),
+    'account disabled': (env) => change(env, 'acct:ana', { disabled: true }),
+    'blocked': (env) => change(env, 'mod:ana', { state: 'blocked' }),
+    'muted': (env) => change(env, 'mod:ana', { mutedUntil: Date.now() + 60e3 }),
+    'off the allowed list': (env) => change(env, 'config', { allowlist: { on: true, users: ['cleo'] } }),
+    'private mode': (env) => change(env, 'config', { privateMode: true }),
+    'connected again since': (env) => change(env, 'spotify:ana', { at: 5 })
+  };
+  for (const [what, how] of Object.entries(ways)) await withSpotify(null, async (seen) => {
+    const env = envNow = makeEnv(), base = await relayBase(env);
+    how(env);
+    const n = seen.length;
+    assert.equal((await ask(base + 'api.spotify.com/v1/me')).status, 403, what);
+    assert.equal(seen.length, n, what);
+  });
+  await withSpotify(null, async () => {
+    const env = envNow = makeEnv(), base = await relayBase(env);
+    change(env, 'config', { allowlist: { on: true, users: ['ana'] } });
+    assert.equal((await ask(base + 'api.spotify.com/v1/me')).status, 200, 'on the list');
+  });
+});
+
+test('spotify relay: only the player’s own pages may use it', async () => {
+  await withSpotify(null, async (seen) => {
+    const base = await relayBase(envNow = makeEnv()), api = base + 'api.spotify.com/v1/me', n = seen.length;
+    assert.equal((await ask(base + 'player', { 'Sec-Fetch-Dest': 'document' })).status, 403, 'the player as a tab of its own');
+    assert.equal((await ask(base + 'player', { 'Sec-Fetch-Dest': 'iframe', 'Sec-Fetch-Site': 'cross-site' })).status, 200, 'framed by the file');
+    assert.equal((await ask(base + 'player', {}, { method: 'POST' })).status, 405);
+    for (const h of [{ 'Sec-Fetch-Site': 'cross-site' }, { 'Sec-Fetch-Site': 'none' }, { 'Sec-Fetch-Site': 'same-origin', 'Sec-Fetch-Dest': 'document' }, { Origin: 'https://evil.test' }, { Origin: 'null', Upgrade: 'websocket' }]) assert.equal((await ask(api, h)).status, 403, JSON.stringify(h));
+    assert.equal(seen.length, n);
+    for (const h of [{ 'Sec-Fetch-Site': 'same-origin', Origin: ORIGIN }, { Origin: 'null' }]) assert.equal((await ask(api, h)).status, 200, JSON.stringify(h));
+  });
+});
+
+test('spotify relay: limits on size, methods and how much one ticket may ask', async () => {
+  await withSpotify(null, async (seen) => {
+    const base = await relayBase(envNow = makeEnv()), log = base + 'spclient.wg.spotify.com/log', n = seen.length;
+    assert.equal((await ask(log, {}, { method: 'POST', body: new Uint8Array(3 * 1024 * 1024) })).status, 413);
+    const drip = new ReadableStream({ pull(c) { c.enqueue(new Uint8Array(512 * 1024)); } });
+    assert.equal((await ask(log, {}, { method: 'POST', body: drip, duplex: 'half' })).status, 413, 'no length given');
+    assert.equal((await ask(log, {}, { method: 'PROPFIND' })).status, 405);
+    assert.equal(seen.length, n);
+    assert.equal((await ask(log, {}, { method: 'POST', body: 'ok' })).status, 200);
+    let r; for (let i = 0; i < 600; i++) r = await ask(log);
+    assert.deepEqual([r.status, r.headers.get('Retry-After')], [429, '60']);
+  });
+});
+
+test('spotify relay: redirects are never followed blindly, code only comes from the SDK, and failures don’t give the ticket away', async () => {
+  let to = '', fail = false;
+  await withSpotify((rq) => {
+    if (rq.url.pathname === '/go') return new Response(null, { status: 302, headers: { Location: to } });
+    if (rq.url.pathname === '/x.js') return new Response('alert(1)', { headers: { 'Content-Type': 'text/javascript', 'WWW-Authenticate': 'Basic realm="x"', 'SourceMap': 'https://evil.test/x' } });
+    if (fail) return new Response(new ReadableStream({ start(c) { c.error(new Error('cut off at ' + fail)); } }), { headers: { 'Content-Type': 'text/javascript' } });
+    return null;
+  }, async (seen) => {
+    const env = envNow = makeEnv(), base = await relayBase(env);
+    for (to of ['http://api.spotify.com/x', 'https://api.spotify.com:8443/x', 'https://u:p@api.spotify.com/x', 'https://accounts.spotify.com/login', 'https://evil.test/']) assert.equal((await ask(base + 'api.spotify.com/go')).status, 502, to);
+    to = 'https://evil.test/';
+    assert.equal((await ask(base + 'gew4-dealer.spotify.com/go', { Upgrade: 'websocket', Origin: ORIGIN })).status, 502);
+    assert.ok(seen.filter((x) => x.url.pathname === '/go').every((x) => x.redirect === 'manual'), 'live connections too');
+    const js = await ask(base + 'i.scdn.co/x.js');
+    assert.deepEqual([js.headers.get('Content-Type'), js.headers.get('WWW-Authenticate'), js.headers.get('SourceMap'), js.headers.get('Cross-Origin-Resource-Policy')], ['text/plain; charset=utf-8', null, null, 'same-origin']);
+    const ticket = base.split('/')[5], said = [], real = console.error;
+    fail = ticket;
+    console.error = (...a) => said.push(a.join(' '));
+    try { assert.equal((await ask(base + 'sdk.scdn.co/spotify-player.js')).status, 502); } finally { console.error = real; }
+    assert.ok(said.length && !said.join().includes(ticket), said.join());
+    assert.ok(![...env.TELEMETRY.store.entries()].join().includes(ticket), 'nor in a notification to the owner');
+  });
+});
+
+test('spotify relay: an open live connection closes when its ticket ends', async () => {
+  class Sock { constructor() { this.on = {}; this.sent = []; } accept() {} addEventListener(n, f) { this.on[n] = f; } send(d) { this.sent.push(d); } close(code) { this.closed ??= code; } }
+  const pair = { 0: new Sock(), 1: new Sock() };
+  globalThis.WebSocketPair = function () { return pair; };
+  try {
+    let good = true;
+    const up = new Sock();
+    assert.equal(carryLive(up, async () => { if (good === null) throw new Error('storage'); return good; }), pair[0]);
+    await pair[1].on.message({ data: 'ping' });
+    await up.on.message({ data: 'pong' });
+    good = null;   // storage failing for a moment cuts nobody off
+    await up.on.message({ data: 'more' });
+    assert.deepEqual([up.sent, pair[1].sent, up.closed, pair[1].closed], [['ping'], ['pong', 'more'], undefined, undefined]);
+    good = false;
+    await pair[1].on.message({ data: 'ping' });
+    assert.deepEqual([up.closed, pair[1].closed], [1008, 1008]);
+    const up2 = new Sock(); pair[1] = new Sock();
+    carryLive(up2, async () => true);
+    up2.on.close({ code: 1006, reason: '' });
+    assert.equal(pair[1].closed, 1000, 'a code that can’t be sent');
+  } finally { delete globalThis.WebSocketPair; }
 });
 
 test('spotify: cover art only from Spotify’s image hosts, only pictures', async () => {

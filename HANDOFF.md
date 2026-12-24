@@ -22,6 +22,11 @@ list (rounds 1–3) was finished and pushed.
   uses `/spotify/player` (SDK direct), the file `/spotify/r/<ticket>/player`
   (`web/spotify-relay.js`: SDK, dealer WebSocket, licences and audio all via
   the Worker; a shim rewrites addresses, the CSP blocks anything missed).
+  The relay runs Spotify's code on OUR origin: `relayCsp()` (this ticket's
+  paths only, never 'self'; CSP sandbox) is what keeps it off /console/ and
+  /admin, so don't loosen it. Keep allow-same-origin: no EME without it.
+  Tickets carry `spotifyMayUse()`'s stamp (account + global session epoch) and
+  the connection's `at`; live sockets re-check as messages pass.
   Checked with the REAL SDK code (sdk.scdn.co) up to its "ready" event against
   stand-ins for Spotify's servers, with protected audio faked. **Not yet run
   against Spotify's real servers or with real protected audio.** Needs the

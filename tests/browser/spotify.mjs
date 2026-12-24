@@ -215,6 +215,19 @@ try {
   const inner = await player().evaluate(() => ({ ...window.__inner, origin: window.__innerOrigin }));
   check('Its live connection, licence and sound all came through the Worker', inner.ws === 'pong:ping' && String(inner.licence) === '1,2,250' && String(inner.sound) === '206,100,bytes 0-99/5000' && inner.beacon === true, JSON.stringify(inner));
   check('Anything that isn’t Spotify is refused inside the player', inner.elsewhere === 'refused');
+  const reach = await player().evaluate(async () => {
+    const no = (p) => p.then(() => 'got in', () => 'refused'), url = (p) => new URL(p, location.origin).href, frame = document.createElement('iframe');
+    frame.srcdoc = '<p>x</p>'; document.body.appendChild(frame);
+    await new Promise((r) => { frame.onload = r; });
+    // A fresh frame's own fetch: nothing has rewritten its addresses.
+    const f = frame.contentWindow.fetch.bind(frame.contentWindow), out = { console: await no(f(url('/console/'))), api: await no(f(url('/spotify/status'))), own: await no(f(url(location.pathname))) };
+    out.window = (() => { try { return window.open(url('/console/')) ? 'opened' : 'refused'; } catch (e) { return 'refused'; } })();
+    try { (0, eval)('1'); out.eval = 'ran'; } catch (e) { out.eval = 'refused'; }
+    frame.remove();
+    return out;
+  });
+  check('Spotify’s code can’t reach the rest of the Worker from its frame', reach.console === 'refused' && reach.api === 'refused' && reach.own === 'got in' && reach.window === 'refused' && reach.eval === 'refused', JSON.stringify(reach));
+  { const tab = await ctx.newPage(); const r = await tab.goto(player().url()); check('The player doesn’t open as a tab of its own', r.status() === 403, String(r.status())); await tab.close(); }
   check('Spotify’s hosts got the player’s requests from the Worker, without our cookies', ['sdk', 'ap', 'dealer', 'spc', 'cdn'].every((h) => upstream.some((x) => x.host === h)) && upstream.every((x) => !x.cookie && x.origin === 'https://sdk.scdn.co'), upstream.length + ' requests');
   onPlay = async (d) => { await player().evaluate((x) => { new BroadcastChannel('fake-spotify').postMessage(x); }, d); };
   const info = await player().evaluate(async () => ({ secure: isSecureContext, eme: typeof navigator.requestMediaKeySystemAccess, autoplay: document.featurePolicy ? document.featurePolicy.allowsFeature('autoplay') && document.featurePolicy.allowsFeature('encrypted-media') : null, key: await navigator.requestMediaKeySystemAccess('org.w3.clearkey', [{ initDataTypes: ['cenc'], audioCapabilities: [{ contentType: 'audio/webm; codecs="opus"' }] }]).then(() => 'ok', (e) => e.name) }));
