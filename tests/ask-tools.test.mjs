@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { ASK_FUNCTIONS, makeWorkspace, repeatGuard, closeness, closestMatch, takePlayLine } from '../web/ask-tools.js';
+import { ASK_FUNCTIONS, makeWorkspace, repeatGuard, closeness, closestMatch, takeMusicLines } from '../web/ask-tools.js';
 
 test('the tools fit the Worker’s limit of 16 with web search and pictures, and are well formed', () => {
   assert.ok(ASK_FUNCTIONS.length + 2 <= 16);
@@ -65,11 +65,12 @@ test('closest match: typos, accents, “feat.”, remasters, the right artist, a
 });
 
 test('a model without tools asks for music in a line of its answer', () => {
-  const r = takePlayLine('Sure!\n\nPLAY_MUSIC: {"title":"Halo","artist":"Beyoncé","kind":"song"}\n\nEnjoy.');
-  assert.deepEqual(r.play, { title: 'Halo', artist: 'Beyoncé', kind: 'song' });
+  const r = takeMusicLines('Sure!\n\nPLAY_MUSIC: {"title":"Halo","artist":"Beyoncé","kind":"song"}\n\nEnjoy.');
+  assert.deepEqual(r.calls, [{ name: 'play_music', args: { title: 'Halo', artist: 'Beyoncé', kind: 'song' } }]);
   assert.equal(r.text, 'Sure!\n\nEnjoy.');
-  assert.equal(takePlayLine('`PLAY_MUSIC: {"title":"Halo"}`').play.title, 'Halo');
-  for (const s of ['no music here', 'PLAY_MUSIC: {broken', 'PLAY_MUSIC: {"title":5}']) assert.deepEqual(takePlayLine(s), { play: null, text: s });
+  assert.equal(takeMusicLines('`PLAY_MUSIC: {"title":"Halo"}`').calls[0].args.title, 'Halo');
+  assert.deepEqual(takeMusicLines('QUEUE_MUSIC: {"title":"Halo"}\nMUSIC_CONTROL: {"action":"shuffle_on"}'), { calls: [{ name: 'queue_music', args: { title: 'Halo' } }, { name: 'music_control', args: { action: 'shuffle_on' } }], text: '' });
+  for (const s of ['no music here', 'PLAY_MUSIC: {broken', 'PLAY_MUSIC: {"title":5}', 'MUSIC_CONTROL: {"title":"x"}']) assert.deepEqual(takeMusicLines(s), { calls: [], text: s });
 });
 
 test('script.js carries an identical copy of web/ask-tools.js', () => {

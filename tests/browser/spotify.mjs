@@ -172,7 +172,7 @@ const askFor = async (page, words, tap) => {
 };
 const ONLY = (a, line) => a.text.split('\n')[0] === line && !/RESULT/.test(a.text);   // the whole answer; under it the card and the model's name
 let playArgs = {};
-const musicAI = (context) => fakeAI(context, env.workerUrl, (body) => { const got = toolResults(body); return got.length ? { say: 'RESULT ' + got.at(-1) } : { calls: [['play_music', playArgs]] }; });
+const musicAI = (context) => fakeAI(context, env.workerUrl, (body) => { const got = toolResults(body); return got.length ? { say: 'RESULT ' + got.at(-1) } : { calls: Array.isArray(playArgs) ? playArgs : [['play_music', playArgs]] }; });
 
 try {
   await admin('/admin/config', { allowlist: { on: false, users: [] } });
@@ -361,9 +361,43 @@ try {
   f = await askFor(pg, 'play paper boats');
   check('With both connected it goes to Spotify, without asking', appleAsked > 0 && f.state === 'playing' && ONLY(f, 'Now playing Paper Boats by The Lanterns on Spotify'), appleAsked + ' ' + f.text);
   await ctx.unroute(both);
+  // The queue and the buttons, asked for in words: one plain line each.
+  const asked = async (words, ...calls_) => { playArgs = calls_; const n = askSent.length, r = await askFor(pg, words); return { ...r, line: r.text.split('\n\n')[0].split('\ngpt-')[0], sent: askSent.length - n }; };
+  const playsBefore = calls.filter((c) => c.p === '/me/player/play').length;
+  f = await asked('add glass house to the queue', ['queue_music', { title: 'glass house', kind: 'song' }]);
+  put = last('POST', '/me/player/queue');
+  check('“Add … to the queue”: queued on Spotify, nothing stops, one line, no card', put.q.uri === 'spotify:track:tr3' && put.q.device_id === 'tab1' && calls.filter((c) => c.p === '/me/player/play').length === playsBefore && f.line === 'Added Glasshouse by Harbor Line to the queue on Spotify' && !f.card && f.sent === 1, JSON.stringify([put, f]));
+  await pg.screenshot({ path: path.join(OUT, '09b-queue.png') });
+  f = await asked('queue paper boats and glasshouse', ['queue_music', { title: 'paper boats', kind: 'song' }], ['queue_music', { title: 'glasshouse', kind: 'song' }]);
+  check('Two at once: a line for each', /^Added Paper Boats by The Lanterns to the queue on Spotify\s+Added Glasshouse by Harbor Line to the queue on Spotify/.test(f.text) && f.sent === 1, f.text);
+  f = await asked('queue the album window seat', ['queue_music', { title: 'window seats', kind: 'album' }]);
+  check('An album goes in song by song', calls.filter((c) => c.p === '/me/player/queue' && c.m === 'POST').length === 9 && /^Added Window Seat/.test(f.line), f.line);
+  f = await asked('add zzz to the queue', ['queue_music', { title: 'zzz', kind: 'song' }]);
+  check('Nothing like it: nothing is added, and it says so', /Nothing was added to the queue: Spotify has nothing like “zzz”/.test(f.text), f.text);
+  f = await asked('turn on shuffle', ['music_control', { action: 'shuffle_on' }]);
+  check('Shuffle on', last('PUT', '/me/player/shuffle').q.state === 'true' && f.line === 'Shuffle is on in Spotify' && f.sent === 1, f.text);
+  f = await asked('shuffle off and repeat', ['music_control', { action: 'shuffle_off' }], ['music_control', { action: 'repeat_all' }]);
+  check('Shuffle off and repeat on together', last('PUT', '/me/player/shuffle').q.state === 'false' && last('PUT', '/me/player/repeat').q.state === 'context' && /^Shuffle is off in Spotify\s+Repeat is on in Spotify/.test(f.text), f.text);
+  f = await asked('repeat this song', ['music_control', { action: 'repeat_one' }]);
+  check('Repeat this song', last('PUT', '/me/player/repeat').q.state === 'track' && f.line === 'Repeating Paper Boats by The Lanterns on Spotify', f.text);
+  f = await asked('repeat off', ['music_control', { action: 'repeat_off' }]);
+  check('Repeat off', last('PUT', '/me/player/repeat').q.state === 'off' && f.line === 'Repeat is off in Spotify', f.text);
+  f = await asked('volume 40', ['music_control', { action: 'volume', volume: 40 }]);
+  check('Volume', f.line === 'Spotify volume is 40%' && await R(pg, (r) => r.querySelector('#gsp-vol').value) === '40', f.text);
+  f = await asked('pause', ['music_control', { action: 'pause' }]);
+  check('Pause', f.line === 'Paused Paper Boats by The Lanterns on Spotify' && await R(pg, (r) => /Play/.test(r.querySelector('#gsp-pp').getAttribute('aria-label') || r.querySelector('#gsp-pp').title)), f.text);
+  f = await asked('keep going', ['music_control', { action: 'resume' }]);
+  check('Resume', f.line === 'Now playing Paper Boats by The Lanterns on Spotify', f.text);
+  f = await asked('skip', ['music_control', { action: 'next' }]);
+  check('Skip names the song that plays now', /^Now playing (?!Paper Boats).+ on Spotify$/.test(f.line), f.text);
+  f = await asked('shuffle, and what is a haiku?', ['music_control', { action: 'shuffle_on', more: true }]);
+  check('Asked for more than music: the AI goes on', f.sent === 2 && /^RESULT Shuffle is on in Spotify/.test(f.text), f.text);
   playArgs = { title: 'glasshouse', kind: 'song', device: 'my phone' };
   f = await askFor(pg, 'play glasshouse on my phone');
   check('On a device they name', last('PUT', '/me/player/play').q.device_id === 'phone1' && /on Ivan’s phone/.test(f.card), f.card);
+  await pg.waitForTimeout(1200);
+  f = await asked('add paper boats to the queue', ['queue_music', { title: 'paper boats', kind: 'song' }]);
+  check('Playing on the phone, the queue is the phone’s', last('POST', '/me/player/queue').q.device_id === 'phone1' && f.line === 'Added Paper Boats by The Lanterns to the queue on Spotify', JSON.stringify([last('POST', '/me/player/queue').q, f.text]));
   playArgs = { title: 'glasshouse', kind: 'song', device: 'here' };
   await askFor(pg, 'play it here');
   check('…and back here', last('PUT', '/me/player/play').q.device_id === 'tab1');

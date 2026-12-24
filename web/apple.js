@@ -328,7 +328,7 @@ const playerPage = (env, via) => new Response(`<!doctype html><html lang="en"><h
 
 const playerScript = (d) => `(function () {
   'use strict';
-  var D = ${inScript(d)}, music = null, started = false, volume = 0.6, shuffle = false, repeat = 'off', plays = 0, loading = Promise.resolve(), timer = 0, lastTime = 0, over = false, store = 'us';
+  var D = ${inScript(d)}, music = null, started = false, volume = 0.6, shuffle = false, repeat = 'off', plays = 0, loading = Promise.resolve(), timer = 0, lastTime = 0, over = false, store = 'us', lined = [];
   function tell(type, data) { parent.postMessage({ saintsApple: 1, type: type, data: data === undefined ? null : data }, '*'); }
   // Signing in happens on the connect page only: MusicKit never gets to open
   // Apple's window from here.
@@ -369,6 +369,7 @@ const playerScript = (d) => `(function () {
   // ---- Playing ----
   function start(what, again) {
     var mine = again || ++plays;
+    lined = [];
     // One queue at a time, and only the last one asked for gets to play.
     loading = loading.then(function () {
       if (mine !== plays) return;
@@ -397,6 +398,22 @@ const playerScript = (d) => `(function () {
       return music.playLater({ items: d.data }).then(function () { if (d.next && mine === plays) rest(what, mine, from + 100); });
     }).catch(function () {});   // the first ones still play
   }
+  // Adding to the queue: right after this song (next), after this song and
+  // whatever was added before it (soon, as Spotify does), or at the very end.
+  // It waits for a queue that is still loading, and says how it went.
+  function add(d) {
+    var had = 0;
+    loading = loading.then(function () {
+      var items = (music.queue && music.queue.items) || [], left = lined.slice(), k = music.nowPlayingItemIndex + 1, o = { songs: d.songs }, j;
+      had = items.length;
+      while (k < items.length && (j = left.indexOf(String(items[k].id))) >= 0) { left.splice(j, 1); k++; }
+      return d.next ? music.playNext(o) : d.soon && k > 0 && k < items.length ? music.playAt(k, o) : music.playLater(o);
+    }).then(function () {
+      var ok = music.queue.items.length > had;
+      if (ok) lined = d.next ? d.songs.concat(lined) : d.soon ? lined.concat(d.songs) : lined;
+      tell('added', { n: d.n, ok: ok }); soon();
+    }, function (e) { tell('added', { n: d.n, ok: false }); if (!d.n) oops(e); });
+  }
   function act(a, d) {
     var S = MusicKit.PlaybackStates, p;
     if (a === 'play') return start(d);
@@ -407,7 +424,7 @@ const playerScript = (d) => `(function () {
     else if (a === 'previous') p = music.currentPlaybackTime > 3 || music.nowPlayingItemIndex < 1 ? music.seekToTime(0) : music.skipToPreviousItem();
     else if (a === 'seek') p = music.seekToTime(d.value / 1000);
     else if (a === 'jump') p = music.changeToMediaAtIndex(d.value);
-    else if (a === 'add') p = d.next ? music.playNext({ songs: d.songs }) : music.playLater({ songs: d.songs });
+    else if (a === 'add') add(d);
     else if (a === 'shuffle') { shuffle = !!d.value; music.shuffleMode = shuffle ? 1 : 0; soon(); }
     else if (a === 'repeat') { repeat = d.value; music.repeatMode = { off: 0, track: 1, context: 2 }[repeat] || 0; soon(); }
     if (p && p.then) p.then(soon, oops);
@@ -428,7 +445,7 @@ const playerScript = (d) => `(function () {
         store = me.subscription.storefront || store;
         [E.playbackStateDidChange, E.playbackDurationDidChange].forEach(function (n) { music.addEventListener(n, soon); });
         music.addEventListener(E.playbackTimeDidChange, function () { if (Date.now() - lastTime > 5000) soon(); });
-        music.addEventListener(E.nowPlayingItemDidChange, function () { if (shuffle && music.nowPlayingItem && !music.shuffleMode) music.shuffleMode = 1; soon(); setTimeout(queue, 60); });
+        music.addEventListener(E.nowPlayingItemDidChange, function () { var j = music.nowPlayingItem ? lined.indexOf(String(music.nowPlayingItem.id)) : -1; if (j >= 0) lined = lined.slice(j + 1); if (shuffle && music.nowPlayingItem && !music.shuffleMode) music.shuffleMode = 1; soon(); setTimeout(queue, 60); });
         [E.queueItemsDidChange, E.queuePositionDidChange].forEach(function (n) { music.addEventListener(n, function () { setTimeout(queue, 60); }); });
         music.addEventListener(E.mediaPlaybackError, oops);
         music.addEventListener(E.drmUnsupported, function () { music.stop(); if (!over) { over = true; tell('error', { kind: 'drm', fatal: true }); } });
