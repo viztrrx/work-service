@@ -38,6 +38,7 @@ export const SCOPES = [
 const LINK_MS = 10 * 60e3;          // how long a "connect" link works
 const EARLY_MS = 2 * 60e3;          // renew the access token this long before it ends
 const COOKIE = 'sp_link';
+const PAGE_COOKIE = '__Host-sp_page';   // proves Continue was pressed on our own page
 const accountsBase = (env) => (env && env.SPOTIFY_ACCOUNTS) || 'https://accounts.spotify.com';
 const apiBase = (env) => (env && env.SPOTIFY_API) || 'https://api.spotify.com/v1';
 const clean = (v, n) => String(v == null ? '' : v).replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, n);
@@ -239,12 +240,21 @@ export async function spotifyPages(req, env, url) {
     const token = url.searchParams.get('t');
     const link = await readLink(env, token);
     if (!link) return page(env, 'Spotify', '<h1>This link has ended</h1><p>Go back to the Spotify tab and press Connect again.</p>', { status: 400 });
+    // Continue only counts from a page this browser was shown: the form carries
+    // the same random value as a cookie. Without it another website could submit
+    // the form itself and skip the page that names the account.
     if (req.method === 'POST') {
-      const to = new URL(accountsBase(env) + '/authorize');
-      to.search = new URLSearchParams({ client_id: env.SPOTIFY_CLIENT_ID, response_type: 'code', redirect_uri: url.origin + '/spotify/callback', scope: SCOPES, state: link.n }).toString();
-      return new Response(null, { status: 303, headers: { Location: to.href, 'Set-Cookie': cookie(token, LINK_MS / 1000), 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' } });
+      const form = await req.formData().catch(() => null);
+      const sent = String((form && form.get('page')) || '');
+      if (sent && sent === readCookie(req, PAGE_COOKIE)) {
+        const to = new URL(accountsBase(env) + '/authorize');
+        to.search = new URLSearchParams({ client_id: env.SPOTIFY_CLIENT_ID, response_type: 'code', redirect_uri: url.origin + '/spotify/callback', scope: SCOPES, state: link.n, show_dialog: 'true' }).toString();
+        return new Response(null, { status: 303, headers: { Location: to.href, 'Set-Cookie': cookie(token, LINK_MS / 1000), 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' } });
+      }
     }
-    return page(env, 'Connect Spotify', `<h1>Connect Spotify</h1><p>Your Spotify will be connected to the Saints Service account <b>${esc(link.u)}</b>.</p><p>Not your account? Close this window.</p><form method="post"><button autofocus>Continue to Spotify</button></form>`);
+    const nonce = toB64(crypto.getRandomValues(new Uint8Array(18)));
+    return page(env, 'Connect Spotify', `<h1>Connect Spotify</h1><p>Your Spotify will be connected to the Saints Service account <b>${esc(link.u)}</b>.</p><p>Not your account? Close this window.</p><form method="post"><input type="hidden" name="page" value="${nonce}"><button>Continue to Spotify</button></form>`,
+      { status: req.method === 'POST' ? 403 : 200, headers: { 'Set-Cookie': `${PAGE_COOKIE}=${nonce}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=${LINK_MS / 1000}` } });
   }
 
   // Back from Spotify.

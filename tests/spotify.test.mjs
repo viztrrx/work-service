@@ -31,9 +31,15 @@ async function withSpotify(handler, run) {
   try { return await run(seen); } finally { globalThis.fetch = real; }
 }
 const call = (env, path, { user = 'ana', body, headers } = {}) => worker.fetch(new Request(ORIGIN + path + (path.includes('?') ? '&' : '?') + 'user=' + user, { method: body ? 'POST' : 'GET', headers: { ...(body ? { 'Content-Type': 'application/json' } : {}), ...headers }, body: body ? JSON.stringify({ user, ...body }) : undefined }), env, ctx);
+// The confirm page as a browser sees it: its hidden field and its cookie.
+async function openStart(env, url) {
+  const r = await rawWorker.fetch(new Request(url), env, ctx);
+  return { page: ((await r.text()).match(/name="page" value="([^"]+)"/) || [])[1] || '', cookie: (r.headers.get('Set-Cookie') || '').split(';')[0] };
+}
+const press = (env, url, { page = '', cookie = '' } = {}) => rawWorker.fetch(new Request(url, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded', ...(cookie ? { Cookie: cookie } : {}) }, body: new URLSearchParams({ page }) }), env, ctx);
 async function begin(env, user = 'ana') {
   const { url } = await (await call(env, '/spotify/link', { user, body: {} })).json();
-  const res = await rawWorker.fetch(new Request(url, { method: 'POST' }), env, ctx);
+  const res = await press(env, url, await openStart(env, url));
   return { url, res, to: new URL(res.headers.get('Location')), cookie: res.headers.get('Set-Cookie').split(';')[0] };
 }
 const back = (env, q, cookie) => rawWorker.fetch(new Request(ORIGIN + '/spotify/callback?' + new URLSearchParams(q), { headers: cookie ? { Cookie: cookie } : {} }), env, ctx);
@@ -86,6 +92,24 @@ test('spotify: a link sent to someone else, a wrong state or a forged link conne
     assert.equal((await rawWorker.fetch(new Request(ORIGIN + '/spotify/start?t=x.y'), env, ctx)).status, 400);
     assert.match(await (await back(env, { error: 'access_denied', state }, b.cookie)).text(), /Not connected/);
     assert.ok(![...env.TELEMETRY.store.keys()].some((k) => k.startsWith('spotify:')));
+  });
+});
+
+test('spotify: another website can’t press Continue for you', async () => {
+  const env = makeEnv();
+  await withSpotify(null, async () => {
+    // Mallory's own, perfectly valid link, submitted by a page the victim visits.
+    const { url } = await (await call(env, '/spotify/link', { user: 'mallory', body: {} })).json();
+    const theirs = await openStart(env, url), victim = await openStart(env, url);
+    const tries = { 'nothing': {}, 'a field but no cookie': { page: theirs.page }, 'a cookie but no field': { cookie: victim.cookie }, 'someone else’s field': { page: theirs.page, cookie: victim.cookie } };
+    for (const [what, sent] of Object.entries(tries)) {
+      const r = await press(env, url, sent);
+      assert.equal(r.status, 403, what);
+      assert.equal(r.headers.get('Location'), null, what);
+      assert.ok(!/sp_link=/.test(r.headers.get('Set-Cookie') || ''), what);
+      assert.match(await r.text(), /<b>mallory<\/b>/, 'they see whose account it is instead');
+    }
+    assert.equal((await press(env, url, victim)).status, 303, 'the real button still works');
   });
 });
 
