@@ -1162,6 +1162,16 @@ async function proxyRoute(req, env, ctx) {
   return frontendFetch(req, proxyEnv(env, ctx, url.origin), { base: PROXY_BASE });
 }
 
+// Spotify is for the owner and admins. The downloaded file's player asks this
+// again while it plays, so losing the role (or the account) stops it.
+async function spotifyMayUse(env, user) {
+  const kv = env && env.TELEMETRY, key = String(user || '').trim().toLowerCase().slice(0, 40);
+  if (!kv || !key) return false;
+  if (key === String(env.OWNER || DEFAULT_OWNER).toLowerCase()) return true;   // never blocked
+  const [acct, mod] = await Promise.all([kv.get('acct:' + key, 'json'), kv.get('mod:' + key, 'json')]);
+  return !!acct && !acct.disabled && acct.role === 'admin' && !(mod && mod.state === 'blocked');
+}
+
 const reqPath = (req) => new URL(req.url).pathname;
 async function handleRequest(req, env, ctx, operationReserved = false) {
     const proxy = await proxyRoute(req, env, ctx);
@@ -1175,7 +1185,7 @@ async function handleRequest(req, env, ctx, operationReserved = false) {
     // Spotify tab: the pages a browser opens by itself (connect, the player
     // frame, cover art). The rest of /spotify/* needs a sign-in, further down.
     if (reqPath(req).startsWith('/spotify/') && req.method !== 'OPTIONS') {
-      const sp = await spotifyPages(req, env, new URL(req.url));
+      const sp = await spotifyPages(req, env, new URL(req.url), { mayUse: (u) => spotifyMayUse(env, u) });
       if (sp) return sp;
     }
     const cors = CORS_HEADERS;
@@ -5070,6 +5080,8 @@ async function handleRequest(req, env, ctx, operationReserved = false) {
 
     // ---- Spotify tab (web/spotify.js): the person's own Spotify account ------
     // Tied to a Saints Service account, so it always takes a verified sign-in.
+    // For the owner and admins, in the web app (/console/) and the downloaded
+    // file (its requests say Origin: null). Connecting only starts in the app.
     if (url.pathname.startsWith('/spotify/')) {
       const kv = env && env.TELEMETRY;
       if (!kv) return json({ ok: false, error: 'storage not configured' }, 503);
@@ -5078,7 +5090,11 @@ async function handleRequest(req, env, ctx, operationReserved = false) {
       if (!who.verified || !me) return json({ ok: false, signIn: true, error: 'Sign in to use Spotify.' }, 401);
       if (!allowedUser(await getConfig(kv), me)) return json({ ok: false, error: ACCESS_DENIED }, 403);
       if ((await resolve(kv, me)).state === 'blocked') return json({ ok: false, error: 'blocked by the owner' }, 403);
-      return spotifyApi(req, env, url, { who: me, json });
+      // Verified without a session = the owner's own token or code.
+      const session = await resolveSession();
+      if (!appStaffRole(session ? session.role : 'owner')) return json({ ok: false, staffOnly: true, error: 'Spotify is only for the owner and admins.' }, 403);
+      if (!fromApp() && req.headers.get('Origin') !== 'null') return json({ ok: false, error: 'Spotify works in the Saints Service web app and the downloaded file.' }, 403);
+      return spotifyApi(req, env, url, { who: me, inApp: fromApp(), json });
     }
 
     // ---- Music (Music tab): Audius search/streams and the shared library ----

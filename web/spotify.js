@@ -1,32 +1,34 @@
-// Spotify tab: the Worker's half.
+// Spotify tab: the Worker's half. For the owner and admins.
 //
-// The console (usually the downloaded file, opened from disk) draws its own
-// Spotify interface and asks this module for everything:
+// People sign in to Spotify in ONE place: the web app (/console/), usually on
+// their phone. The sign-in is kept here under their Saints Service account, so
+// the downloaded file they're signed in to has it too, and never opens a
+// Spotify page itself:
 //
-//   /spotify/link        (POST, signed in) a link to start connecting
+//   /spotify/link        (POST, the web app only) a link to start connecting
 //   /spotify/start       a page naming the Saints Service account, then Spotify
 //   /spotify/callback    Spotify sends the person back here; keeps the sign-in
 //   /spotify/status      is this account connected?
 //   /spotify/api         (POST) one Spotify Web API call, from a fixed list
 //   /spotify/token       a short-lived token for the player below
-//   /spotify/player      the page that holds Spotify's Web Playback SDK
+//   /spotify/player-link the player's address for the downloaded file
+//   /spotify/r/…         that player, with everything it needs from Spotify
+//                        carried by this Worker (web/spotify-relay.js)
+//   /spotify/player      the player for the web app: Spotify's Web Playback SDK
 //   /spotify/img         cover art (Spotify's image hosts only)
 //   /spotify/disconnect  (POST) forget the sign-in
 //
-// A file:// page can't be a Spotify redirect address and has no origin of its
-// own, which is why connecting and the player live here. The refresh token
-// never leaves the Worker (kept encrypted in KV). The browser only ever gets
-// the one-hour access token the playback SDK needs.
-//
-// The sound itself does not go through the Worker: Spotify's SDK streams it,
-// protected, straight from Spotify to the browser.
+// The refresh token never leaves the Worker (kept encrypted in KV). The
+// browser only ever gets the one-hour access token the playback SDK needs.
 //
 // Needs an app from developer.spotify.com: the Worker secrets
 // SPOTIFY_CLIENT_ID and SPOTIFY_CLIENT_SECRET, with
 // <this Worker>/spotify/callback as a redirect URI.
 //
 // Base URLs can be pointed elsewhere for tests: SPOTIFY_API, SPOTIFY_ACCOUNTS,
-// SPOTIFY_SDK, SPOTIFY_IMG_TEST (one extra image host).
+// SPOTIFY_SDK, SPOTIFY_IMG_TEST (one extra image host), SPOTIFY_RELAY_TEST.
+
+import { RELAY, RELAY_CSP, relay, relayShim } from './spotify-relay.js';
 
 export const SCOPES = [
   'streaming', 'user-read-email', 'user-read-private',                       // the playback SDK
@@ -36,6 +38,7 @@ export const SCOPES = [
   'user-read-recently-played', 'user-top-read'
 ].join(' ');
 const LINK_MS = 10 * 60e3;          // how long a "connect" link works
+const TICKET_MS = 24 * 3600e3;      // how long the file's player address works
 const EARLY_MS = 2 * 60e3;          // renew the access token this long before it ends
 const COOKIE = 'sp_link';
 const PAGE_COOKIE = '__Host-sp_page';   // proves Continue was pressed on our own page
@@ -70,12 +73,13 @@ async function signLink(env, payload) {
   const body = toB64(utf8(JSON.stringify(payload)));
   return body + '.' + toB64(await crypto.subtle.sign('HMAC', await macKey(env), utf8(body)));
 }
-async function readLink(env, text) {
+// `kind` keeps the two uses apart: a player ticket is no connect link.
+async function readLink(env, text, kind = 'link') {
   try {
     const [body, mac] = String(text || '').split('.');
     if (!(await crypto.subtle.verify('HMAC', await macKey(env), fromB64(mac), utf8(body)))) return null;
     const p = JSON.parse(new TextDecoder().decode(fromB64(body)));
-    return p && p.u && p.n && p.x > Date.now() ? p : null;
+    return p && p.u && p.n && (p.k || 'link') === kind && p.x > Date.now() ? p : null;
   } catch (e) { return null; }
 }
 
@@ -171,9 +175,10 @@ async function callApi(env, kv, who, { method, path, query, body }) {
 }
 
 // ---- Routes for signed-in people ----------------------------------------------------
-// `who` is the verified account name (worker.js checks the session, the
-// allowed list and blocks before calling this).
-export async function spotifyApi(req, env, url, { who, json }) {
+// `who` is the verified account name (worker.js checks the session, the role,
+// the allowed list and blocks before calling this). `inApp`: asked from the
+// web app, the only place where connecting starts.
+export async function spotifyApi(req, env, url, { who, inApp, json }) {
   const kv = env.TELEMETRY;
   const path = url.pathname;
   const redirect = url.origin + '/spotify/callback';
@@ -185,6 +190,7 @@ export async function spotifyApi(req, env, url, { who, json }) {
     }
     if (!spotifyReady(env)) return json({ ok: false, setup: true, redirect, error: 'Spotify isn’t set up on the Worker yet.' }, 503);
     if (path === '/spotify/link' && req.method === 'POST') {
+      if (!inApp) return json({ ok: false, useApp: true, error: 'Connect Spotify in the Saints Service web app on your phone.' }, 403);
       const t = await signLink(env, { u: who, n: toB64(crypto.getRandomValues(new Uint8Array(18))), x: Date.now() + LINK_MS });
       return json({ ok: true, url: url.origin + '/spotify/start?t=' + encodeURIComponent(t) });
     }
@@ -195,6 +201,12 @@ export async function spotifyApi(req, env, url, { who, json }) {
     if (path === '/spotify/token' && req.method === 'GET') {
       const a = await accessFor(env, kv, who, url.searchParams.get('fresh') === '1');
       return json({ ok: true, token: a.access, until: a.until });
+    }
+    if (path === '/spotify/player-link' && req.method === 'GET') {
+      if (!(await readAccount(env, kv, who))) throw err('Connect your Spotify account first.', 401, { connect: true });
+      const until = Date.now() + TICKET_MS;
+      const t = await signLink(env, { u: who, n: toB64(crypto.getRandomValues(new Uint8Array(12))), x: until, k: 'player' });
+      return json({ ok: true, url: url.origin + RELAY + t + '/player', until });
     }
     if (path === '/spotify/api' && req.method === 'POST') {
       const b = await req.json().catch(() => null);
@@ -214,7 +226,7 @@ function page(env, title, inner, { status = 200, headers = {} } = {}) {
   return new Response(`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="dark"><title>${esc(title)}</title>
 <style>html,body{margin:0;height:100%;background:#0b0c0f;color:#e8eaed;font:15px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif}
 main{min-height:100%;box-sizing:border-box;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:24px;text-align:center}
-h1{margin:0;font-size:22px;font-weight:650;letter-spacing:-.02em}p{margin:0;color:#9aa3ad;max-width:46ch}b{color:#e8eaed}
+h1{margin:0;font-size:22px;font-weight:650;letter-spacing:-.02em}p{margin:0;color:#9aa3ad;max-width:46ch}b{color:#e8eaed}a{color:#2dd4bf}
 button{margin-top:8px;padding:11px 20px;border-radius:12px;border:0;background:#2dd4bf;color:#06201d;font:inherit;font-weight:650;cursor:pointer}
 button:focus-visible{outline:2px solid #e8eaed;outline-offset:2px}</style></head><body><main>${inner}</main></body></html>`, { status, headers: {
     'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer', 'X-Frame-Options': 'DENY',
@@ -225,8 +237,30 @@ button:focus-visible{outline:2px solid #e8eaed;outline-offset:2px}</style></head
 const readCookie = (req, name) => { const m = new RegExp('(?:^|;\\s*)' + name + '=([^;]*)').exec(req.headers.get('Cookie') || ''); return m ? m[1] : ''; };
 const cookie = (value, age) => `${COOKIE}=${value}; Path=/spotify; HttpOnly; Secure; SameSite=Lax; Max-Age=${age}`;
 
-export async function spotifyPages(req, env, url) {
+// The player ticket's owner still has to be allowed in and connected. Asked for
+// every piece of a song, so the answer is kept for a minute.
+const ticketMemo = new Map();
+async function ticketGood(env, text, mayUse) {
+  if (!spotifyReady(env) || !env.TELEMETRY) return false;
+  const hit = ticketMemo.get(text);
+  if (hit && hit.until > Date.now()) return hit.ok;
+  const t = await readLink(env, text, 'player');
+  if (!t) return false;
+  const ok = !!(await env.TELEMETRY.get(userKey(t.u))) && !!(await mayUse(t.u));
+  if (ticketMemo.size > 200) ticketMemo.clear();
+  ticketMemo.set(text, { ok, until: Math.min(Date.now() + 60e3, t.x) });
+  return ok;
+}
+
+// mayUse(name): may this account use Spotify right now? (worker.js)
+export async function spotifyPages(req, env, url, { mayUse }) {
   const path = url.pathname;
+  if (path.startsWith(RELAY)) {
+    const [, ticket, rest] = /^([\w.-]+)\/(.*)$/.exec(path.slice(RELAY.length)) || [];
+    if (!ticket || !(await ticketGood(env, ticket, mayUse))) return new Response('This player link has ended.', { status: 403, headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' } });
+    if (rest === 'player' && req.method === 'GET') return playerPage(env, { origin: url.origin, ticket });
+    return relay(req, env, url, ticket, rest);
+  }
   if (path === '/spotify/player' && req.method === 'GET') return playerPage(env);
   if (path === '/spotify/img' && req.method === 'GET') return image(env, url);
   if (path !== '/spotify/start' && path !== '/spotify/callback') return null;
@@ -239,7 +273,7 @@ export async function spotifyPages(req, env, url) {
   if (path === '/spotify/start') {
     const token = url.searchParams.get('t');
     const link = await readLink(env, token);
-    if (!link) return page(env, 'Spotify', '<h1>This link has ended</h1><p>Go back to the Spotify tab and press Connect again.</p>', { status: 400 });
+    if (!link) return page(env, 'Spotify', '<h1>This link has ended</h1><p>Go back to the Spotify tab in the web app and press Connect again.</p>', { status: 400 });
     // Continue only counts from a page this browser was shown: the form carries
     // the same random value as a cookie. Without it another website could submit
     // the form itself and skip the page that names the account.
@@ -260,7 +294,7 @@ export async function spotifyPages(req, env, url) {
   // Back from Spotify.
   const done = { headers: { 'Set-Cookie': cookie('', 0) } };
   const link = await readLink(env, readCookie(req, COOKIE));
-  if (!link || url.searchParams.get('state') !== link.n) return page(env, 'Spotify', '<h1>That didn’t match</h1><p>Go back to the Spotify tab and press Connect again, in this same browser.</p>', { ...done, status: 400 });
+  if (!link || url.searchParams.get('state') !== link.n) return page(env, 'Spotify', '<h1>That didn’t match</h1><p>Go back to the Spotify tab in the web app and press Connect again, in this same browser.</p>', { ...done, status: 400 });
   if (url.searchParams.get('error')) return page(env, 'Spotify', '<h1>Not connected</h1><p>Spotify wasn’t given permission. You can close this window.</p>', done);
   try {
     const d = await tokenCall(env, { grant_type: 'authorization_code', code: url.searchParams.get('code') || '', redirect_uri: url.origin + '/spotify/callback' });
@@ -270,7 +304,7 @@ export async function spotifyPages(req, env, url) {
     if (!r.ok) throw err('Spotify answered ' + r.status + '. Try again in a minute.', 502);
     const me = await r.json().catch(() => ({}));
     await writeAccount(env, env.TELEMETRY, link.u, { name: clean(me.display_name || me.id, 80), id: clean(me.id, 80), product: clean(me.product, 20), at: Date.now(), refresh: d.refresh_token, access: d.access_token, until: Date.now() + (Number(d.expires_in) || 3600) * 1000 });
-    return page(env, 'Spotify connected', `<h1>Spotify is connected</h1><p>Go back to Saints Service, <b>${esc(link.u)}</b>. You can close this window.</p><script>setTimeout(function(){window.close()},1200)</script>`, done);
+    return page(env, 'Spotify connected', `<h1>Spotify is connected</h1><p>It’s ready for <b>${esc(link.u)}</b> here and in the downloaded file on your computer.</p><p><a href="/console/#tab=spotify">Back to Saints Service</a></p><script>setTimeout(function(){location.replace('/console/#tab=spotify')},1500)</script>`, done);
   } catch (e) {
     return page(env, 'Spotify', `<h1>Not connected</h1><p>${esc(e.status ? e.message : 'Something went wrong. Try again.')}</p>`, { ...done, status: e.status || 500 });
   }
@@ -294,12 +328,13 @@ async function image(env, url) {
 // and nothing else: no session, no token of its own. It asks the page that
 // framed it for a token, and reports the device and what's playing. Messages
 // back go to '*' because the downloaded file's origin is "null"; they carry
-// only what is playing.
-function playerPage(env) {
-  const sdk = env.SPOTIFY_SDK || 'https://sdk.scdn.co/spotify-player.js';
+// only what is playing. `via` (the file's player) sends everything through the
+// Worker; the web app's loads the SDK the usual way.
+function playerPage(env, via) {
+  const sdk = (!via && env.SPOTIFY_SDK) || 'https://sdk.scdn.co/spotify-player.js';
   const sdkOrigin = new URL(sdk).origin;
   return new Response(`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="color-scheme" content="dark"><title>Spotify player</title>
-<style>html,body{margin:0;height:100%;background:transparent}button{width:100%;height:100%;border:0;border-radius:10px;background:#2dd4bf;color:#06201d;font:600 13px system-ui,sans-serif;cursor:pointer}</style></head>
+<style>html,body{margin:0;height:100%;background:transparent}button{width:100%;height:100%;border:0;border-radius:10px;background:#2dd4bf;color:#06201d;font:600 13px system-ui,sans-serif;cursor:pointer}</style>${via ? '<script>' + relayShim(via.origin, via.ticket) + '</script>' : ''}</head>
 <body><button id="go" type="button">Tap to start the sound</button>
 <script>
 (function () {
@@ -346,7 +381,7 @@ function playerPage(env) {
   document.head.appendChild(s);
 })();
 </script></body></html>`, { headers: {
-    'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'strict-origin-when-cross-origin',
-    'Content-Security-Policy': `default-src 'none'; script-src 'unsafe-inline' ${sdkOrigin}; style-src 'unsafe-inline'; frame-src ${sdkOrigin}; connect-src https://*.spotify.com wss://*.spotify.com https://*.scdn.co https://*.spotifycdn.com; media-src blob: https://*.scdn.co https://*.spotifycdn.com; img-src https: data:; base-uri 'none'; form-action 'none'`
+    'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': via ? 'no-store' : 'no-cache', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': via ? 'no-referrer' : 'strict-origin-when-cross-origin',
+    'Content-Security-Policy': via ? RELAY_CSP : `default-src 'none'; script-src 'unsafe-inline' ${sdkOrigin}; style-src 'unsafe-inline'; frame-src ${sdkOrigin}; connect-src https://*.spotify.com wss://*.spotify.com https://*.scdn.co https://*.spotifycdn.com; media-src blob: https://*.scdn.co https://*.spotifycdn.com; img-src https: data:; base-uri 'none'; form-action 'none'`
   } });
 }
