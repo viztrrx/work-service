@@ -1000,6 +1000,26 @@ Playback keeps running while you switch sections — the player stays in the DOM
 
 
 **Rename your songs.** In Music → My music, ✎ on a song changes its **name**, **artist** and **file name**; ⬇ downloads it under that file name (the extension always matches the audio). After you upload a single song, its rename form opens filled in from the file name ("Artist - Title.mp3"). Everyone signed in can do this with their own songs; the owner and admins can also rename songs in the Shared library (logged in Audit).
+
+### Spotify {#spotify}
+
+The downloaded file has a **Spotify** tab: our own player for your own Spotify account, with Home, Search, Liked Songs, Library, Queue, playlists, albums, artists, a now-playing bar and a device picker. (Elsewhere the console opens it with `/spotify`.) The owner can switch it off for everyone in Admin → Control.
+
+**How it works:** the file asks the Worker for everything (`/spotify/*`, `web/spotify.js`): the Worker keeps your Spotify sign-in (encrypted, never sent to the browser), makes the Spotify Web API calls from a fixed list, and passes the cover art through. Sound comes from Spotify's official **Web Playback SDK**. That can't run in a page opened from disk, so it runs in a small frame the Worker serves (`/spotify/player`) and shows up in Spotify as a device named "Saints Service". The sound itself goes straight from Spotify to the browser, not through the Worker, so a network that blocks Spotify still blocks playing in the tab; you can still control a phone or computer from **Devices**.
+
+**Set it up once (owner):**
+
+1. At [developer.spotify.com/dashboard](https://developer.spotify.com/dashboard) create an app (the app's owner needs Spotify Premium) and tick **Web API** and **Web Playback SDK**.
+2. Add this Redirect URI exactly: `https://donnajbe.viztrrx.workers.dev/spotify/callback`
+3. In Cloudflare: Workers & Pages → `donnajbe` → Settings → Variables and Secrets, add the secrets `SPOTIFY_CLIENT_ID` and `SPOTIFY_CLIENT_SECRET`.
+4. For anyone else, add their Spotify email under the app's **User Management**.
+
+**Spotify's limits (2026):** a personal app is for you and up to five people you add, for non-commercial use; playing needs Premium; search gives 10 results at a time; apps no longer get an artist's top songs (the artist page searches instead); a sign-in lasts about six months, then the tab asks to connect again. Spotify's rules don't allow this as part of something people pay for.
+
+The same two keys are also used by Music → Playlists, which falls back to Spotify's public page when the API says no.
+
+**Tests:** `tests/spotify.test.mjs`, and `node tests/browser/spotify.mjs` (the file opened from disk against a stand-in Spotify).
+
 ### Eaglercraft {#eaglercraft}
 
 ![The Eaglercraft tab before fullscreen](docs/screenshots/eaglercraft.png)
@@ -1226,7 +1246,7 @@ saints.js          Backup copy of an earlier script.js
 acp.js             Proxy build of the console
 web/               Worker modules: offline.js (the offline file, also served at /),
                    proxy/ (the Scramjet proxy at /px, copied from viztrrx/frontend),
-                   music.js (My music, shared library), playlists.js,
+                   music.js (My music, shared library), playlists.js, spotify.js,
                    mp3.js (YouTube to MP3 link checks), subscribe.js, policies.js,
                    and the /app and /console/ web apps
 tests/             Worker unit tests (npm test); tests/browser/ holds the

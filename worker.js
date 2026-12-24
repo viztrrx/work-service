@@ -7,6 +7,7 @@ import { subscribePage, subscribeReady, priceCents, displayCents, stripe, checko
 import { schoolMs, addSchoolMs, SCHOOL_CALENDARS } from './web/school-days.js';
 import { parseYouTubeLink, videoDetails, rightsNote } from './web/mp3.js';
 import { smsReady, normPhone, prettyPhone, sendSms, telnyxSignatureOk, smsKeyword, namesList } from './web/sms.js';
+import { spotifyApi, spotifyPages, userKey as spotifyKey } from './web/spotify.js';
 import { readPlaylist, readLists, writeLists, newList, listSummary, publicList, searchYouTube, matchCacheKey, LISTS_MAX, MATCH_BATCH, MATCH_SCAN } from './web/playlists.js';
 import { audiusSearch, audiusStream, listLibrary, addToLibrary, removeFromLibrary, serveLibraryFile, audioKind, listMine, mineUsage, addToMine, removeFromMine, editMine, editLibrary, MINE_DAILY_UPLOADS } from './web/music.js';
 import { PUSH_CATEGORIES, userAlertDefs, getUserPrefs, setUserPrefs, vapidKeys, validSubscription, addSubscription, updateSubscription, removeSubscription, getSubscription, sendPush, notifyOwner, ownerTime, cleanCategories, anySubscriberWants,
@@ -1161,6 +1162,7 @@ async function proxyRoute(req, env, ctx) {
   return frontendFetch(req, proxyEnv(env, ctx, url.origin), { base: PROXY_BASE });
 }
 
+const reqPath = (req) => new URL(req.url).pathname;
 async function handleRequest(req, env, ctx, operationReserved = false) {
     const proxy = await proxyRoute(req, env, ctx);
     if (proxy) return proxy;
@@ -1170,6 +1172,12 @@ async function handleRequest(req, env, ctx, operationReserved = false) {
     if (consoleShell) return consoleShell;
     const offline = await offlineRoute(req, env);
     if (offline) return offline;
+    // Spotify tab: the pages a browser opens by itself (connect, the player
+    // frame, cover art). The rest of /spotify/* needs a sign-in, further down.
+    if (reqPath(req).startsWith('/spotify/') && req.method !== 'OPTIONS') {
+      const sp = await spotifyPages(req, env, new URL(req.url));
+      if (sp) return sp;
+    }
     const cors = CORS_HEADERS;
     const json = jsonResponse;
 
@@ -3894,6 +3902,7 @@ async function handleRequest(req, env, ctx, operationReserved = false) {
         // The Scramjet proxy served here (see proxyRoute); ready once built.
         proxy: { base: PROXY_BASE, ready: await proxyReady(env) },
         routes: [
+          '/spotify/*',
           '/v1/*', '/read', '/track', '/proxy/log', '/status', '/active-count', '/health',
           '/chat/poll', '/chat/send', '/chat/react', '/chat/unsend', '/chat/report', '/chat/extras', '/games/score', '/games/leaderboard', '/unlock',
           '/dm/list', '/dm/people', '/dm/start', '/dm/group', '/dm/manage', '/dm/review', '/stats/public', '/notify/claim',
@@ -5057,6 +5066,19 @@ async function handleRequest(req, env, ctx, operationReserved = false) {
       } catch (e) {
         return json({ ok: false, error: e.status ? e.message : 'Something went wrong. Try again.' }, e.status || 500);
       }
+    }
+
+    // ---- Spotify tab (web/spotify.js): the person's own Spotify account ------
+    // Tied to a Saints Service account, so it always takes a verified sign-in.
+    if (url.pathname.startsWith('/spotify/')) {
+      const kv = env && env.TELEMETRY;
+      if (!kv) return json({ ok: false, error: 'storage not configured' }, 503);
+      const who = await effectiveUser(url.searchParams.get('user'));
+      const me = String(who.user || '').trim();
+      if (!who.verified || !me) return json({ ok: false, signIn: true, error: 'Sign in to use Spotify.' }, 401);
+      if (!allowedUser(await getConfig(kv), me)) return json({ ok: false, error: ACCESS_DENIED }, 403);
+      if ((await resolve(kv, me)).state === 'blocked') return json({ ok: false, error: 'blocked by the owner' }, 403);
+      return spotifyApi(req, env, url, { who: me, json });
     }
 
     // ---- Music (Music tab): Audius search/streams and the shared library ----
@@ -6555,12 +6577,13 @@ async function handleRequest(req, env, ctx, operationReserved = false) {
         if (action === 'release') {
           if (!a) return json({ error: 'no account' }, 404);
           await kv.delete(acctKey(u));
+          await kv.delete(spotifyKey(u));   // the next person with this name must not get their Spotify
           await logAudit(kv, { route: url.pathname, action: 'release', target: u });
           return json({ ok: true });
         }
         if (action === 'delete') {
           if (String(body.confirm || '') !== u) return json({ error: `type the username (${u}) to confirm` }, 400);
-          for (const k of [acctKey(u), 'mem:u:' + u, 'mod:' + u, 'user:' + u, 'key:openai:' + u, 'proxylog:' + u]) await kv.delete(k);
+          for (const k of [acctKey(u), 'mem:u:' + u, 'mod:' + u, 'user:' + u, 'key:openai:' + u, 'proxylog:' + u, spotifyKey(u)]) await kv.delete(k);
           await logAudit(kv, { route: url.pathname, action: 'delete', target: u });
           return json({ ok: true });
         }

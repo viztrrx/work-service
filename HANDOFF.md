@@ -11,6 +11,14 @@ list (rounds 1–3) was finished and pushed.
 ## 0. Read this first
 
 ### Status right now
+- **Spotify tab (2026-12-24)**: `web/spotify.js` + the `sp*` module and
+  `.gsp` CSS in script.js; sidebar only in the downloaded file (FILE_MODE),
+  feature switch `spotify`. Sign-in per console account in KV `spotify:<name>`
+  (AES-GCM under SPOTIFY_CLIENT_SECRET; dropped on account release/delete).
+  Player = Web Playback SDK in the `/spotify/player` frame, driven by
+  postMessage. **Never run against the real Spotify**: developer.spotify.com
+  and api.spotify.com are blocked in the cloud sandbox, so the tests use a
+  stand-in. Needs the owner's SPOTIFY_CLIENT_ID/SECRET. README → Spotify.
 - **Nothing is half-done.** All work from this session is on `main` and
   deployed (pushing to `main` deploys; see below). The last commit:
   **Owner renamed to `ivan`** (owner: "locked out my owner acc… make it so

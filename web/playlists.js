@@ -149,13 +149,13 @@ async function readSpotifyApi(env, kind, id) {
     if (!r.ok) throw err('Spotify answered ' + r.status + '.', 502);
     return r.json();
   };
-  const head = await get(`${api}/${kind}s/${id}?fields=name,images,owner(display_name),artists(name)`);
+  const head = await get(`${api}/${kind}s/${id}`);
   const tracks = [];
-  let next = kind === 'playlist' ? `${api}/playlists/${id}/tracks?limit=100&fields=next,items(track(name,duration_ms,artists(name)))` : `${api}/albums/${id}/tracks?limit=50`;
+  let next = kind === 'playlist' ? `${api}/playlists/${id}/items?limit=50` : `${api}/albums/${id}/tracks?limit=50`;
   while (next && tracks.length < LIST_MAX_TRACKS) {
     const page = await get(next);
     for (const it of page.items || []) {
-      const t = kind === 'playlist' ? it && it.track : it;
+      const t = kind === 'playlist' ? it && (it.item || it.track) : it;
       if (t && t.name) tracks.push(track(t.name, (t.artists || []).map((a) => a.name).join(', '), (t.duration_ms || 0) / 1000));
     }
     next = page.next && page.next.startsWith(api) ? page.next : null;
@@ -211,9 +211,12 @@ export async function readPlaylist(env, input) {
   }
   let out;
   if (link.service === 'spotify') {
-    out = env && env.SPOTIFY_CLIENT_ID && env.SPOTIFY_CLIENT_SECRET && link.kind !== 'track'
-      ? await readSpotifyApi(env, link.kind, link.id)
-      : await readSpotifyEmbed(env, link.kind, link.id);
+    // The same keys run the Spotify tab, and Spotify limits what an app may
+    // read without a signed-in person, so the public page is always the backup.
+    if (env && env.SPOTIFY_CLIENT_ID && env.SPOTIFY_CLIENT_SECRET && link.kind !== 'track') {
+      try { out = await readSpotifyApi(env, link.kind, link.id); } catch (e) { out = null; }
+    }
+    if (!out || !out.tracks.length) out = await readSpotifyEmbed(env, link.kind, link.id);
   } else out = await readApple(env, link);
   if (!out.tracks.length) throw err('No songs found at that link. Make sure the playlist is public.', 422);
   out.tracks = out.tracks.slice(0, LIST_MAX_TRACKS);
