@@ -24,6 +24,9 @@ const ASK_FUNCTIONS = [
   ['todo_write', 'Keep a checklist the user can see, for work with several steps. Skip it for simple requests. Send the complete list each time.', toolObj({ todos: { type: 'array', items: toolObj({ content: toolStr('A short task.'), status: { type: 'string', enum: ['pending', 'in_progress', 'completed'] } }, ['content', 'status']) } }, ['todos'])],
   ['ask_user_question', 'Ask the user one short question and wait for the answer. Only when you can’t go on without it.', toolObj({ question: toolStr('The question.'), options: { type: 'array', items: { type: 'string' }, description: 'Up to 4 short answers to pick from.' } }, ['question'])],
   ['present', 'Hand finished workspace files to the user, with Download and Preview. Call it once the files are done.', toolObj({ files: { type: 'array', items: { type: 'string' }, description: 'Paths, the most important first (up to 6).' } }, ['files'])],
+  ['open_page', 'Open a web page and read its text, links and pictures. Use it after a search to read the pages that matter, and for any address the user gives. The user sees which page you opened.', toolObj({ url: toolStr('The full address: from the user, a search result, or a link on a page you opened.'), part: { type: 'integer', description: 'Long pages come in parts: 1 (the default), 2, 3…' } }, ['url'])],
+  ['find_images', 'Find real pictures on the web and show them to the user under your answer. For photos, logos, maps, diagrams, artworks, examples of something. For something recent or very specific, search the web first. (To draw something new, create an image instead.)', toolObj({ query: toolStr('What the pictures should show, in a few English words.'), count: { type: 'integer', description: 'How many, 1 to 12. Default 4.' } }, ['query'])],
+  ['show_images', 'Show the user particular pictures from pages you opened or from search results, under your answer.', toolObj({ images: { type: 'array', items: toolObj({ url: toolStr('The address of the picture itself.'), caption: toolStr('A few words on what it shows.'), page: toolStr('The page it’s from.') }, ['url']), description: 'Up to 12.' } }, ['images'])],
   ['play_music', 'Play music on the Spotify or Apple Music account the user has connected. It finds the closest match and starts it. Use it whenever the user asks to play or put on a song, album, playlist or artist.', toolObj({ title: toolStr('The name of the song, album or playlist, or of the artist when kind is artist. Fix obvious typos.'), artist: toolStr('Who it’s by, if the user said so or you’re sure.'), kind: { type: 'string', enum: ['song', 'album', 'playlist', 'artist'], description: 'song unless the user means something else.' }, service: { type: 'string', enum: ['spotify', 'apple_music'], description: 'Only if the user named one.' }, device: toolStr('Only if the user named one, such as "phone" or "computer" (Spotify only).'), more: { type: 'boolean', description: 'true only if the user also asked for something besides music in this message.' } }, ['title', 'kind'])],
   ['queue_music', 'Add a song or album to the queue of the user’s Spotify or Apple Music, without stopping what is playing. Use it for “add … to the queue”, “queue …”, “play … next” or “play … after this”. Call it once for each song.', toolObj({ title: toolStr('The name of the song or album. Fix obvious typos.'), artist: toolStr('Who it’s by, if the user said so or you’re sure.'), kind: { type: 'string', enum: ['song', 'album'], description: 'song unless the user means an album.' }, next: { type: 'boolean', description: 'true if it should play right after the current song.' }, service: { type: 'string', enum: ['spotify', 'apple_music'], description: 'Only if the user named one.' }, more: { type: 'boolean', description: 'true only if the user also asked for something besides music in this message.' } }, ['title', 'kind'])],
   ['music_control', 'Control the music: pause, resume, skip, go back, shuffle, repeat, volume.', toolObj({ action: { type: 'string', enum: MUSIC_ACTIONS, description: 'repeat_all for “repeat” or “loop”; repeat_one for “repeat this song”.' }, volume: { type: 'integer', description: '0 to 100, for the action volume.' }, service: { type: 'string', enum: ['spotify', 'apple_music'], description: 'Only if the user named one.' }, more: { type: 'boolean', description: 'true only if the user also asked for something besides music in this message.' } }, ['action'])]
@@ -174,5 +177,46 @@ function takeMusicLines(text) {
   });
   return { calls, text: calls.length ? rest.replace(/\n{3,}/g, '\n\n').trim() : String(text || '') };
 }
+
+// ---- Thinking and the web ----
+// Models that don't share their reasoning write a short note first, between
+// <think> and </think>. → { think, text }: that note, and the answer after it.
+// While it's still being written, half a tag counts as neither.
+function takeThinking(raw, live) {
+  const s = String(raw || ''), open = /^\s*<think(?:ing)?>\s*/i.exec(s);
+  if (!open) return live && /^\s*<(?:t(?:h(?:i(?:n(?:k(?:i(?:n(?:g)?)?)?)?)?)?)?)?$/i.test(s) ? { think: '', text: '' } : { think: '', text: s };
+  const rest = s.slice(open[0].length), end = /<\/think(?:ing)?>\s*/i.exec(rest);
+  if (end) return { think: rest.slice(0, end.index).trim(), text: rest.slice(end.index + end[0].length) };
+  // Never closed: it wrote its answer in there.
+  return live ? { think: rest.replace(/<\/?[a-z]*$/i, ''), text: '' } : { think: '', text: rest };
+}
+const siteOf = (url) => { try { return new URL(url).hostname.replace(/^www\./, ''); } catch (e) { return ''; } };
+// An address without what only counts visits, to compare and to show.
+function plainUrl(url) {
+  try {
+    const u = new URL(String(url).trim());
+    if (!/^https?:$/.test(u.protocol)) return '';
+    u.hash = ''; [...u.searchParams.keys()].forEach((k) => { if (/^utm_/i.test(k)) u.searchParams.delete(k); });
+    return u.href.replace(/\/$/, '');
+  } catch (e) { return ''; }
+}
+const urlsIn = (text) => (String(text || '').match(/(?:https?:\/\/|\b(?:[a-z\d-]+\.)+[a-z]{2,}(?=[\/\s,;:!?)]|\.?$))[^\s<>"'`]*/gi) || []).map((x) => plainUrl((/^https?:/i.test(x) ? '' : 'https://') + x.replace(/[.,;:!?)\]]+$/, ''))).filter(Boolean);
+// What OpenAI's web search did, as a step to show: the words it searched for,
+// the sites and what they say, pictures, or the page it opened.
+function searchStep(item) {
+  const a = item.action || {}, fail = item.status === 'failed', cut = (x, n) => String(x || '').replace(/\s+/g, ' ').trim().slice(0, n);
+  if (a.type === 'open_page' || a.type === 'find_in_page') {
+    const url = plainUrl(a.url), site = siteOf(url) || 'a page';
+    return { kind: 'page', text: fail ? 'Couldn’t open ' + site : a.type === 'open_page' ? 'Opened ' + site : 'Looked for “' + cut(a.pattern, 80) + '” on ' + site, sites: url ? [{ url, title: '', text: '' }] : [], images: [], query: '' };
+  }
+  const sites = new Map(), images = [];
+  for (const r of item.results || []) {
+    if (r && r.type === 'image_result' && plainUrl(r.image_url)) images.push({ url: r.image_url, thumb: plainUrl(r.thumbnail_url) ? r.thumbnail_url : '', title: cut(r.caption, 160), page: plainUrl(r.source_website_url) });
+    else if (r && plainUrl(r.url)) sites.set(plainUrl(r.url), { url: plainUrl(r.url), title: cut(r.title, 120), text: cut(r.snippet, 300) });
+  }
+  for (const x of a.sources || []) { const url = plainUrl(x && x.url); if (url && !sites.has(url)) sites.set(url, { url, title: '', text: '' }); }
+  const all = (Array.isArray(a.queries) && a.queries.length ? a.queries : [a.query]).map((x) => cut(x, 120)).filter(Boolean);
+  return { kind: 'search', text: fail ? 'The web search didn’t work' : 'Searched the web' + (all.length ? ' for ' + all.slice(0, 4).map((x) => '“' + x + '”').join(', ') : ''), sites: [...sites.values()], images, query: all[0] || '' };
+}
 // ---- end of the copied block ----
-export { ASK_FUNCTIONS, makeWorkspace, repeatGuard, closeness, closestMatch, takeMusicLines, MUSIC_ACTIONS };
+export { ASK_FUNCTIONS, makeWorkspace, repeatGuard, closeness, closestMatch, takeMusicLines, MUSIC_ACTIONS, takeThinking, plainUrl, urlsIn, siteOf, searchStep };

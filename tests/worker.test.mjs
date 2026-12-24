@@ -54,6 +54,11 @@ globalThis.fetch = async (url, init = {}) => {
     if (u.endsWith('/hop')) return new Response(null, { status: 302, headers: { Location: 'http://127.0.0.1/secret.png' } });
     return new Response('nope', { status: 404 });
   }
+  if (u.startsWith('https://api.openverse.org/')) {
+    if (/broken/.test(u)) return new Response('busy', { status: 429 });
+    return new Response(JSON.stringify({ results: [{ url: 'https://pics.test/1.jpg', thumbnail: 'https://api.openverse.org/v1/images/1/thumb/', title: 'A <b>cat</b>', foreign_landing_url: 'https://pics.test/1', creator: 'Sam', license: 'by', license_version: '4.0' }, { url: 'javascript:alert(1)', title: 'bad' }, { url: 'https://pics.test/2.jpg', title: 'x', mature: true }, { url: 'https://pics.test/3.jpg', title: 'Nude study' }] }));
+  }
+  if (u.startsWith('https://commons.wikimedia.org/')) return new Response(JSON.stringify({ query: { pages: { 7: { index: 2, title: 'File:Second.png', imageinfo: [{ url: 'https://w.test/2.png', mime: 'image/png', thumburl: 'https://w.test/t2.png', descriptionurl: 'https://w.test/File:2' }] }, 5: { index: 1, title: 'File:First cat.jpg', imageinfo: [{ url: 'https://w.test/1.jpg', mime: 'image/jpeg', extmetadata: { Artist: { value: '<a href="x">Ana</a>' }, LicenseShortName: { value: 'CC BY-SA 4.0' } } }] }, 9: { index: 3, title: 'File:Doc.pdf', imageinfo: [{ url: 'https://w.test/d.pdf', mime: 'application/pdf' }] } } } }));
   if (!u.startsWith('https://api.openai.com')) return realFetch(url, init);
   const auth = (init.headers && (init.headers.Authorization || init.headers.authorization)) || '';
   const body = init.body ? JSON.parse(init.body) : null;
@@ -574,6 +579,26 @@ test('/image: a pasted picture fetched for the AI — public images only, never 
   // People the owner hasn't let in can't use it.
   await c.call('/admin/config', { method: 'POST', headers: owner, body: { allowlist: { on: true, users: [] } } });
   assert.equal((await get('https://img.test/cat.png')).status, 403);
+});
+
+test('/images: pictures for a few words, tidied, for signed-in people while web search is on', async () => {
+  const env = makeEnv(); const c = makeClient(env);
+  const a = (await signUp(c, 'pim')).data.token;
+  const get = (q, h = { 'X-GPA-Session': a }) => c.call('/images?q=' + encodeURIComponent(q), { headers: h });
+  let r = await get('cat');
+  assert.deepEqual(r.data.images, [{ url: 'https://pics.test/1.jpg', thumb: 'https://api.openverse.org/v1/images/1/thumb/', title: 'A cat', page: 'https://pics.test/1', by: 'Sam', license: 'CC BY 4.0' }]);
+  r = await get('broken cat');
+  assert.deepEqual(r.data.images.map((x) => [x.url, x.title, x.by, x.license]), [['https://w.test/1.jpg', 'First cat', 'Ana', 'CC BY-SA 4.0'], ['https://w.test/2.png', 'Second', '', '']]);
+  assert.deepEqual((await get('nude people')).data.images, []);
+  assert.equal((await get('')).status, 400);
+  assert.equal((await get('cat', {})).status, 401);
+  // Turned off by the owner: no pictures, and the AI doesn't get the tools.
+  await c.call('/admin/models/set', { method: 'POST', headers: owner, body: { action: 'tools', webSearch: false, images: true, imagesPerDay: null } });
+  assert.equal((await get('cat')).status, 403);
+  await c.call('/v1/responses', { method: 'POST', headers: { ...sess(a), ...userKey }, body: { model: 'gpt-4.1-mini', input: 'x', include: ['web_search_call.results', 'reasoning.encrypted_content'], tools: [{ type: 'web_search' }, ...['open_page', 'find_images', 'show_images', 'write'].map((name) => ({ type: 'function', name, parameters: {} }))] } });
+  const sent = openaiLog.filter((x) => x.path === '/v1/responses').pop().body;
+  assert.deepEqual(sent.tools.map((t) => t.name), ['write']);
+  assert.ok(!(sent.include || []).some((x) => /web_search/.test(x)));
 });
 
 test('models: per-user base/upgraded model and auto-upgrade, and big-model limits that switch to a standard model', async () => {

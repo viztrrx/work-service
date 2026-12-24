@@ -247,7 +247,33 @@ const aiToolsOf = (cfg) => {
 };
 // Only these tools reach OpenAI (never code_interpreter, file_search,
 // computer use or remote MCP servers, which would run on the owner's key).
+// Ask AI's own tools that go to the web: off together with web search.
+const WEB_FUNCTIONS = new Set(['open_page', 'find_images', 'show_images']);
 const AI_TOOL_TYPES = new Set(['web_search', 'web_search_preview', 'image_generation', 'function']);
+// Pictures for a few words: [{ url, thumb, title, page, by, license }].
+const NOT_FOR_SCHOOL = /\b(porn\w*|nudes?|nudity|naked|sex|sexual\w*|sexy|erotic\w*|genital\w*|penis\w*|vagina\w*|vulva\w*|breasts?|nipples?|fetish\w*|hentai|masturbat\w*|gore|beheading\w*)\b/i;
+async function findImages(q) {
+  if (NOT_FOR_SCHOOL.test(q)) return [];
+  const get = async (address) => {
+    const r = await fetch(address, { headers: { 'User-Agent': 'SaintsService/1.0 (image search for an assistant)', Accept: 'application/json' }, signal: AbortSignal.timeout(9000), cf: { cacheTtl: 86400, cacheEverything: true } });
+    if (!r.ok) throw new Error('upstream ' + r.status);
+    return r.json();
+  };
+  const text = (v, n) => String(v || '').replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, n), web = (v) => (/^https?:\/\//.test(v || '') ? String(v).slice(0, 1000) : '');
+  const tidy = (list) => list.filter((x) => x.url && !NOT_FOR_SCHOOL.test(x.title)).slice(0, 20);
+  try {
+    const d = await get('https://api.openverse.org/v1/images/?page_size=20&mature=false&q=' + encodeURIComponent(q));
+    const found = tidy((d.results || []).filter((x) => x && !x.mature).map((x) => ({ url: web(x.url), thumb: web(x.thumbnail), title: text(x.title, 160), page: web(x.foreign_landing_url), by: text(x.creator, 80), license: x.license ? ('CC ' + text(x.license, 20).toUpperCase() + ' ' + text(x.license_version, 8)).replace('CC PDM', 'Public domain').replace('CC CC0', 'CC0').trim() : '' })));
+    if (found.length) return found;
+  } catch (e) { /* the other one */ }
+  try {
+    const d = await get('https://commons.wikimedia.org/w/api.php?action=query&format=json&generator=search&gsrnamespace=6&gsrlimit=20&prop=imageinfo&iiprop=url%7Cmime%7Cextmetadata&iiurlwidth=640&gsrsearch=' + encodeURIComponent('filetype:bitmap|drawing ' + q));
+    return tidy(Object.values((d.query && d.query.pages) || {}).sort((a, b) => a.index - b.index).map((p) => {
+      const i = (p.imageinfo || [])[0] || {}, m = i.extmetadata || {};
+      return { url: /^image\/(png|jpeg|gif|webp|svg\+xml)$/.test(i.mime || '') ? web(i.url) : '', thumb: web(i.thumburl), title: text(String(p.title || '').replace(/^File:|\.\w+$/g, ''), 160), page: web(i.descriptionurl), by: text(m.Artist && m.Artist.value, 80), license: text(m.LicenseShortName && m.LicenseShortName.value, 30) };
+    }));
+  } catch (e) { return []; }
+}
 const imageCountKey = (u) => 'img:d:' + dayKey() + ':' + String(u || 'unknown').toLowerCase();
 // A person's model settings (set by the owner or an admin), stored on their
 // mod record: base and upgraded model, auto-upgrade on/off, and their own
@@ -3917,7 +3943,7 @@ async function handleRequest(req, env, ctx, operationReserved = false) {
         proxy: { base: PROXY_BASE, ready: await proxyReady(env) },
         routes: [
           '/spotify/*', '/apple/*',
-          '/v1/*', '/read', '/track', '/proxy/log', '/status', '/active-count', '/health',
+          '/v1/*', '/read', '/images', '/track', '/proxy/log', '/status', '/active-count', '/health',
           '/chat/poll', '/chat/send', '/chat/react', '/chat/unsend', '/chat/report', '/chat/extras', '/games/score', '/games/leaderboard', '/unlock',
           '/dm/list', '/dm/people', '/dm/start', '/dm/group', '/dm/manage', '/dm/review', '/stats/public', '/notify/claim',
           '/auth/register', '/auth/login', '/auth/me', '/auth/logout', '/auth/revoke',
@@ -7314,6 +7340,24 @@ async function handleRequest(req, env, ctx, operationReserved = false) {
       return new Response(bytes, { status: 200, headers: { ...cors, ...SECURITY_HEADERS, 'Content-Type': type, 'Content-Disposition': 'attachment', 'Content-Security-Policy': "default-src 'none'; sandbox" } });
     }
 
+    // ---- /images?q=… : pictures for Ask AI's find_images ----
+    // From Openverse (hundreds of millions of openly licensed pictures, with
+    // its filter for sensitive ones on), else Wikimedia Commons. Only links
+    // and credits; the pictures themselves come through /image.
+    if (url.pathname === '/images' && req.method === 'GET') {
+      const q = (url.searchParams.get('q') || '').replace(/\s+/g, ' ').trim().slice(0, 120);
+      if (!q) return json({ error: 'missing ?q=' }, 400);
+      const who = await effectiveUser(req.headers.get('X-GPA-User'));
+      if (who.refused || !who.user) return json({ error: 'sign in first' }, 401);
+      if (env && env.TELEMETRY) {
+        const cfg = await getConfig(env.TELEMETRY);
+        if (!allowedUser(cfg, who.user)) return json({ error: ACCESS_DENIED }, 403);
+        if ((await resolve(env.TELEMETRY, who.user)).state === 'blocked') return json({ error: 'blocked by the owner' }, 403);
+        if (!aiToolsOf(cfg).webSearch) return json({ error: 'web search is turned off by the owner' }, 403);
+      }
+      return json({ images: await findImages(q) });
+    }
+
     // ---- AI proxy: /v1/* (OpenAI only) ----
     // Server-side enforcement point for everything AI: identity (a verified
     // session wins over an asserted name), moderation, maintenance mode,
@@ -7523,8 +7567,8 @@ async function handleRequest(req, env, ctx, operationReserved = false) {
       }
       const asked = new Set(parsedBody.tools.map((t) => t && t.type));
       parsedBody.tools = parsedBody.tools.filter((t) => t && AI_TOOL_TYPES.has(t.type)
-        && !(/^web_search/.test(t.type) && !tools.webSearch) && !(t.type === 'image_generation' && imgWhy))
-        .slice(0, 16)
+        && !((/^web_search/.test(t.type) || (t.type === 'function' && WEB_FUNCTIONS.has(t.name))) && !tools.webSearch) && !(t.type === 'image_generation' && imgWhy))
+        .slice(0, 20)
         .map((t) => (t.type === 'image_generation'
           ? { type: 'image_generation', partial_images: Math.min(3, Math.max(0, parseInt(t.partial_images, 10) || 0)),
             ...(/^(1024x1024|1024x1536|1536x1024|auto)$/.test(t.size || '') ? { size: t.size } : {}),
@@ -7535,6 +7579,7 @@ async function handleRequest(req, env, ctx, operationReserved = false) {
       if ((asked.has('web_search') || asked.has('web_search_preview')) && !tools.webSearch) notes.push('Web search is turned off by the owner: answer from what you know and say it may be out of date.');
       if (notes.length) parsedBody.instructions = (parsedBody.instructions ? parsedBody.instructions + '\n\n' : '') + notes.join(' ');
       if (!parsedBody.tools.length) delete parsedBody.tools;
+      if (!tools.webSearch && Array.isArray(parsedBody.include)) { parsedBody.include = parsedBody.include.filter((x) => !/^web_search_call/.test(x)); if (!parsedBody.include.length) delete parsedBody.include; }
       if (imgWhy || !tools.webSearch || (parsedBody.tools || []).length !== before) {
         toolsNote = { ...(asked.has('image_generation') && imgWhy ? { images: imgWhy } : {}), ...(!tools.webSearch && (asked.has('web_search') || asked.has('web_search_preview')) ? { webSearch: 'off' } : {}) };
         if (!Object.keys(toolsNote).length) toolsNote = null;
