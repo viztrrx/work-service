@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import rawWorker from '../worker.js';
 import { signedIn } from './signed-in.mjs';
 import { callAllowed } from '../web/spotify.js';
+import { relayHost } from '../web/spotify-relay.js';
 import { readPlaylist } from '../web/playlists.js';
 
 const worker = signedIn(rawWorker);
@@ -30,7 +31,19 @@ async function withSpotify(handler, run) {
   };
   try { return await run(seen); } finally { globalThis.fetch = real; }
 }
-const call = (env, path, { user = 'ana', body, headers } = {}) => worker.fetch(new Request(ORIGIN + path + (path.includes('?') ? '&' : '?') + 'user=' + user, { method: body ? 'POST' : 'GET', headers: { ...(body ? { 'Content-Type': 'application/json' } : {}), ...headers }, body: body ? JSON.stringify({ user, ...body }) : undefined }), env, ctx);
+// Asked the way the downloaded file asks (Origin: null), by an admin unless
+// the test names someone in `plain`.
+const plain = new Set(['bob']);
+async function call(env, path, o = {}) {
+  const user = o.user || 'ana', key = 'acct:' + user;
+  if (!plain.has(user) && !(o.headers && o.headers['X-Test-Bare']) && !env.TELEMETRY.store.has(key)) {
+    await raw(env, '/spotify/status', o);
+    env.TELEMETRY.store.set(key, JSON.stringify({ ...JSON.parse(env.TELEMETRY.store.get(key)), role: 'admin' }));
+  }
+  return raw(env, path, o);
+}
+const APP = { headers: { Origin: ORIGIN } };   // … and the way the web app asks
+const raw = (env, path, { user = 'ana', body, headers } = {}) => worker.fetch(new Request(ORIGIN + path + (path.includes('?') ? '&' : '?') + 'user=' + user, { method: body ? 'POST' : 'GET', headers: { Origin: 'null', ...(body ? { 'Content-Type': 'application/json' } : {}), ...headers }, body: body ? JSON.stringify({ user, ...body }) : undefined }), env, ctx);
 // The confirm page as a browser sees it: its hidden field and its cookie.
 async function openStart(env, url) {
   const r = await rawWorker.fetch(new Request(url), env, ctx);
@@ -38,7 +51,7 @@ async function openStart(env, url) {
 }
 const press = (env, url, { page = '', cookie = '' } = {}) => rawWorker.fetch(new Request(url, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded', ...(cookie ? { Cookie: cookie } : {}) }, body: new URLSearchParams({ page }) }), env, ctx);
 async function begin(env, user = 'ana') {
-  const { url } = await (await call(env, '/spotify/link', { user, body: {} })).json();
+  const { url } = await (await call(env, '/spotify/link', { user, body: {}, ...APP })).json();
   const res = await press(env, url, await openStart(env, url));
   return { url, res, to: new URL(res.headers.get('Location')), cookie: res.headers.get('Set-Cookie').split(';')[0] };
 }
@@ -99,7 +112,7 @@ test('spotify: another website can’t press Continue for you', async () => {
   const env = makeEnv();
   await withSpotify(null, async () => {
     // Mallory's own, perfectly valid link, submitted by a page the victim visits.
-    const { url } = await (await call(env, '/spotify/link', { user: 'mallory', body: {} })).json();
+    const { url } = await (await call(env, '/spotify/link', { user: 'mallory', body: {}, ...APP })).json();
     const theirs = await openStart(env, url), victim = await openStart(env, url);
     const tries = { 'nothing': {}, 'a field but no cookie': { page: theirs.page }, 'a cookie but no field': { cookie: victim.cookie }, 'someone else’s field': { page: theirs.page, cookie: victim.cookie } };
     for (const [what, sent] of Object.entries(tries)) {
@@ -128,7 +141,7 @@ test('spotify: calls go out with the person’s own token, only from the fixed l
       assert.equal(callAllowed(method, path), false);
     }
     assert.equal(seen.length, n, 'refused calls never reach Spotify');
-    assert.equal((await call(env, '/spotify/api', { user: 'bob', body: { path: '/me' } })).status, 401, 'someone else has no Spotify here');
+    assert.equal((await call(env, '/spotify/api', { user: 'cleo', body: { path: '/me' } })).status, 401, 'someone else has no Spotify here');
   });
 });
 
@@ -178,6 +191,108 @@ test('spotify: deleting or releasing an account drops its Spotify too', async ()
       assert.equal(env.TELEMETRY.store.has('spotify:ana'), false, action);
     });
   }
+});
+
+test('spotify: only for the owner and admins, only in the web app and the file', async () => {
+  const env = makeEnv();
+  await withSpotify(null, async (seen) => {
+    for (const p of ['/spotify/status', '/spotify/token', '/spotify/player-link']) {
+      const r = await call(env, p, { user: 'bob' });
+      assert.deepEqual([r.status, (await r.json()).staffOnly], [403, true], p);
+    }
+    assert.equal((await call(env, '/spotify/link', { user: 'bob', body: {}, ...APP })).status, 403);
+    const site = await call(env, '/spotify/status', { headers: { Origin: 'https://some-school.test' } });
+    assert.equal(site.status, 403, 'the console on another website');
+    const fromFile = await call(env, '/spotify/link', { body: {} });
+    assert.deepEqual([fromFile.status, (await fromFile.json()).useApp], [403, true], 'connecting starts in the web app only');
+    assert.equal((await call(env, '/spotify/link', { body: {}, ...APP })).status, 200);
+    assert.equal(seen.length, 0);
+  });
+});
+
+test('spotify: connected in the web app, the file has it at once', async () => {
+  const env = makeEnv();
+  await withSpotify(null, async () => {
+    assert.equal((await (await call(env, '/spotify/status')).json()).connected, false);
+    await connect(env, 'ana');
+    assert.equal((await (await call(env, '/spotify/status')).json()).connected, true);
+    assert.equal((await (await call(env, '/spotify/token')).json()).token, 'acc-1');
+  });
+});
+
+test('spotify relay: Spotify’s hosts only, never its websites or sign-in', () => {
+  for (const h of ['sdk.scdn.co', 'api.spotify.com', 'gew4-dealer.spotify.com', 'audio-ak.spotifycdn.com', 'audio4-ak-spotify-com.akamaized.net', 'seektables.scdn.co']) assert.ok(relayHost(h), h);
+  for (const h of ['accounts.spotify.com', 'open.spotify.com', 'www.spotify.com', 'spotify.com', 'evil.test', 'evilscdn.co', 'sdk.scdn.co.evil.test', 'other-site.akamaized.net', 'audio-x.akamaized.net', '127.0.0.1', 'spotify.com.evil.test']) assert.ok(!relayHost(h), h);
+});
+
+test('spotify relay: the file’s player and everything it needs comes through the Worker', async () => {
+  const env = makeEnv();
+  await withSpotify((rq) => {
+    if (rq.url.host === 'sdk.scdn.co' && rq.url.pathname === '/spotify-player.js') return new Response('var home="https://sdk.scdn.co";', { headers: { 'Content-Type': 'application/javascript', 'Set-Cookie': 'a=b' } });
+    if (rq.url.host === 'sdk.scdn.co') return new Response('<!doctype html><html><head><script src="index.js"></script></head></html>', { headers: { 'Content-Type': 'text/html', 'Service-Worker-Allowed': '/' } });
+    if (rq.url.host === 'audio-ak.spotifycdn.com') return new Response(new Uint8Array([1, 2, 3]), { status: 206, headers: { 'Content-Type': 'audio/mp4', 'Content-Range': 'bytes 0-2/9' } });
+    if (rq.url.host === 'spclient.spotify.com') return new Response('<script>1</script>', { headers: { 'Content-Type': 'text/html' } });
+    if (rq.url.host === 'api.spotify.com' && rq.url.pathname === '/away') return new Response(null, { status: 302, headers: { Location: 'https://evil.test/' } });
+    if (rq.url.host === 'api.spotify.com' && rq.url.pathname === '/moved') return new Response(null, { status: 302, headers: { Location: 'https://audio-ak.spotifycdn.com/x?y=1' } });
+    return null;
+  }, async (seen) => {
+    assert.equal((await call(env, '/spotify/player-link')).status, 401, 'connect first');
+    await connect(env, 'ana');
+    const { url } = await (await call(env, '/spotify/player-link')).json();
+    const base = url.replace(/player$/, ''), get = (rest, init) => rawWorker.fetch(new Request(base + rest, init), env, ctx);
+    const player = await get('player');
+    const csp = player.headers.get('Content-Security-Policy');
+    assert.ok(!/https?:|\*|wss?:/.test(csp), 'the page may only reach this Worker: ' + csp);
+    assert.ok((await player.text()).indexOf('XMLHttpRequest') > 0);
+
+    const js = await get('sdk.scdn.co/spotify-player.js', { headers: { Cookie: 'sp_link=secret', 'X-GPA-Session': 'secret', Authorization: 'Bearer acc-1', Range: 'bytes=0-1' } });
+    assert.equal(await js.text(), 'var home="' + ORIGIN + '";');
+    assert.equal(js.headers.get('Set-Cookie'), null);
+    const sent = seen.at(-1);
+    assert.deepEqual([sent.headers.get('Cookie'), sent.headers.get('X-GPA-Session'), sent.headers.get('Authorization'), sent.headers.get('Range'), sent.headers.get('Origin')], [null, null, 'Bearer acc-1', 'bytes=0-1', 'https://sdk.scdn.co']);
+
+    const page = await get('sdk.scdn.co/embedded/index.html'), html = await page.text();
+    assert.ok(html.indexOf('XMLHttpRequest') > 0 && html.indexOf('XMLHttpRequest') < html.indexOf('index.js'), 'the shim runs first');
+    assert.equal(page.headers.get('Content-Security-Policy'), csp);
+    assert.equal(page.headers.get('Service-Worker-Allowed'), null);
+
+    const sound = await get('audio-ak.spotifycdn.com/audio/abc?token=1', { headers: { Range: 'bytes=0-2' } });
+    assert.deepEqual([sound.status, sound.headers.get('Content-Range'), (await sound.arrayBuffer()).byteLength], [206, 'bytes 0-2/9', 3]);
+    const notPage = await get('spclient.spotify.com/x');
+    assert.match(notPage.headers.get('Content-Type'), /text\/plain/);
+    assert.match(notPage.headers.get('Content-Security-Policy'), /sandbox/);
+    assert.equal((await get('api.spotify.com/moved')).headers.get('Location'), new URL(base).pathname + 'audio-ak.spotifycdn.com/x?y=1');
+    assert.equal((await get('api.spotify.com/away')).status, 502);
+
+    const n = seen.length;
+    assert.equal((await get('evil.test/x')).status, 403);
+    assert.equal((await get('accounts.spotify.com/login')).status, 403);
+    assert.equal((await get('sdk.scdn.co/sw.js', { headers: { 'Service-Worker': 'script' } })).status, 403);
+    assert.equal(seen.length, n);
+  });
+});
+
+test('spotify relay: closed to everyone without a live ticket', async () => {
+  const env = makeEnv();
+  await withSpotify(null, async (seen) => {
+    const { url: linkUrl } = await (await call(env, '/spotify/link', { body: {}, ...APP })).json();
+    await connect(env, 'ana');
+    const n = seen.length, at = (t) => rawWorker.fetch(new Request(ORIGIN + '/spotify/r/' + t + '/api.spotify.com/v1/me'), env, ctx);
+    assert.equal((await at('x.y')).status, 403);
+    assert.equal((await at(new URL(linkUrl).searchParams.get('t'))).status, 403, 'a connect link is not a player ticket');
+    const ticket = async () => (await (await call(env, '/spotify/player-link')).json()).url.split('/')[5];
+    const t1 = await ticket(), t2 = await ticket();
+    assert.equal((await rawWorker.fetch(new Request(ORIGIN + '/spotify/start?t=' + t1), env, ctx)).status, 400, 'nor the other way round');
+    assert.equal(seen.length, n);
+    assert.equal((await at(t1)).status, 200);
+    const acct = JSON.parse(env.TELEMETRY.store.get('acct:ana'));
+    env.TELEMETRY.store.set('acct:ana', JSON.stringify({ ...acct, role: 'user' }));
+    assert.equal((await at(t2)).status, 403, 'no longer an admin');
+    env.TELEMETRY.store.set('acct:ana', JSON.stringify(acct));
+    const t3 = await ticket();
+    env.TELEMETRY.store.delete('spotify:ana');
+    assert.equal((await at(t3)).status, 403, 'disconnected');
+  });
 });
 
 test('spotify: cover art only from Spotify’s image hosts, only pictures', async () => {

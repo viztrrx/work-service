@@ -157,7 +157,7 @@ function modelSupportsReasoning(id) { return REASONING_MODELS.has((id || '').tri
     'ASK AI — general chat like this conversation, with voice input and spoken answers.',
     'MUSIC — plays songs via YouTube search, SoundCloud links, or a local audio library.',
     'PROXY — browses the web through the Scramjet proxy, launched in the tab (while the console is fullscreen) or in an about:blank window. In the downloaded offline file it runs on the user\'s own computer (built-in engine over the Wisp server); there, server-rendered sites work best and big web apps may not load.',
-    'SPOTIFY — in the downloaded file: the user\'s own Spotify (Premium) with search, playlists, liked songs, queue and device picker, connected once in the tab.',
+    'SPOTIFY — for the owner and admins, in the web app and the downloaded file: their own Spotify (Premium) with search, playlists, liked songs, queue and device picker. They sign in to Spotify once in the web app on their phone; the downloaded file then has it too.',
     'EAGLERCRAFT — Minecraft 1.8 (EaglercraftX) in the console: singleplayer, servers and Shared Worlds with friends, launched in the tab or in an about:blank window. The console has to be fullscreen to play.',
     'STUDY — generates flashcard decks from the current page with spaced practice.',
     'NOTES — the user pastes a passage; the AI reads it, researches it across the web, writes organized study notes, and then remembers the passage, notes and research so follow-up questions about the text are answered with full context.',
@@ -2616,6 +2616,7 @@ function modelSupportsReasoning(id) { return REASONING_MODELS.has((id || '').tri
       .gsp-gate p { margin: 0; color: var(--gpa-sub); line-height: 1.55; }
       .gsp-gate ol { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 10px; line-height: 1.5; }
       .gsp-gate a { color: var(--gpa-accent); }
+      .gsp-gate li b { color: var(--gpa-text); overflow-wrap: anywhere; }
       .gsp-gate .gpa-btn { align-self: flex-start; }
       .gsp-copy { display: flex; gap: 8px; align-items: center; margin-top: 6px; }
       .gsp-copy code { flex: 1; min-width: 0; overflow-wrap: anywhere; padding: 8px 10px; border-radius: var(--gps-r1); background: var(--gpa-field); border: 1px solid var(--gpa-border); font-size: 12px; }
@@ -3999,7 +4000,7 @@ function modelSupportsReasoning(id) { return REASONING_MODELS.has((id || '').tri
           <button class="gpa-dropdown-item" data-tab="dms" data-pane="chat"><span class="gpa-nav-ic">${GPS_ICONS.chat}</span><span class="gpa-nav-label">Messages</span><span id="gpa-dm-newpill" class="gpa-new-pill" title="New: direct messages and group chats">NEW</span><span id="gpa-dm-badge" class="gpa-chat-badge" style="display:none;">0</span></button>
           <div class="gpa-nav-group" role="presentation" data-group="Play">Play</div>
           <button class="gpa-dropdown-item" data-tab="music" data-nav-hidden><span class="gpa-nav-ic">${GPS_ICONS.music}</span><span class="gpa-nav-label">Music</span></button>
-          <button class="gpa-dropdown-item" data-tab="spotify"${FILE_MODE ? '' : ' data-nav-hidden'}><span class="gpa-nav-ic">${GPS_ICONS.disc}</span><span class="gpa-nav-label">Spotify</span></button>
+          <button class="gpa-dropdown-item" data-tab="spotify"${SHELL_MODE ? '' : ' data-nav-hidden'} style="display:none"><span class="gpa-nav-ic">${GPS_ICONS.disc}</span><span class="gpa-nav-label">Spotify</span></button>
           <button class="gpa-dropdown-item" data-tab="browser"${LOCAL_PX ? '' : ' data-nav-hidden'}><span class="gpa-nav-ic">${GPS_ICONS.globe}</span><span class="gpa-nav-label">Proxy</span></button>
           <button class="gpa-dropdown-item" data-tab="eaglercraft" data-nav-hidden><span class="gpa-nav-ic">${GPS_ICONS.cube}</span><span class="gpa-nav-label">Eaglercraft</span></button>
           <button class="gpa-dropdown-item" data-tab="games"><span class="gpa-nav-ic">${GPS_ICONS.game}</span><span class="gpa-nav-label">Games</span></button>
@@ -13789,20 +13790,27 @@ function modelSupportsReasoning(id) { return REASONING_MODELS.has((id || '').tri
 
   // ---- Spotify: our own interface on Spotify's official tools -----------------
   // web/spotify.js on the Worker holds the person's sign-in and makes every
-  // Web API call for this file (POST /spotify/api). Sound comes from Spotify's
-  // Web Playback SDK, which can't run in a page opened from disk, so it lives
-  // in a small frame served by the Worker (/spotify/player) and takes commands
-  // by postMessage. That frame shows up in Spotify as a device named "Saints
-  // Service"; any other device (a phone, the desktop app) can be picked too.
+  // Web API call (POST /spotify/api). It's for the owner and admins, in two
+  // places: the web app (/console/), where they sign in to Spotify, and the
+  // downloaded file, which gets that sign-in through the Worker and never
+  // opens or contacts Spotify itself. Sound comes from Spotify's Web Playback
+  // SDK in a small frame served by the Worker, driven by postMessage; in the
+  // file everything the SDK needs is carried by the Worker too (see
+  // web/spotify-relay.js). That frame shows up in Spotify as a device named
+  // "Saints Service"; any other device (a phone) can be picked too.
   const sp = {
     root: panel.querySelector('#gsp'), gate: panel.querySelector('#gsp-gate'), app: panel.querySelector('#gsp-app'), main: panel.querySelector('#gsp-main'),
     bar: panel.querySelector('#gsp-bar'), pop: panel.querySelector('#gsp-pop'), status: panel.querySelector('#gsp-status'), pls: panel.querySelector('#gsp-pls'),
     user: '', on: false, me: null, playlists: [], stack: [], view: null, gen: 0, linkTimer: 0,
-    frame: null, localId: '', localWait: [], localFail: '', freshToken: false,
+    frame: null, frameUntil: 0, localId: '', localWait: [], localFail: '', freshToken: false,
     device: null,        // a picked device other than this tab: { id, name }
     now: null, seeking: false, liked: false, likedFor: '', query: ''
   };
   const spq = (id) => panel.querySelector('#gsp-' + id);
+  // Who gets the tab, and where. The Worker checks the same on every request.
+  function spMayUse() {
+    try { return SHELL_MODE && !!currentUser && (ownerMode || sessionRole() === 'owner' || sessionRole() === 'admin' || !!admGet(ADMIN_KEYS.TELE_TOKEN) || !!admGet(ADMIN_KEYS.OWNER_CODE)); } catch (e) { return false; }   // still starting up
+  }
   const spActive = () => !!sp.root.offsetParent && !document.hidden;
   const spEl = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; if (tag === 'button') e.type = 'button'; return e; };
   const spSay = (text) => { sp.status.textContent = text || ''; };
@@ -13839,11 +13847,13 @@ function modelSupportsReasoning(id) { return REASONING_MODELS.has((id || '').tri
     const g = sp.gate; g.innerHTML = '';
     const add = (tag, text, cls) => { const e = spEl(tag, cls, text); g.appendChild(e); return e; };
     if (kind === 'signin') { add('h2', 'Sign in to use Spotify'); add('p', 'Your Spotify is kept with your Saints Service account.'); return; }
+    if (kind === 'where') { add('h2', 'Spotify isn’t available here'); add('p', 'It’s for the owner and admins, in the Saints Service web app and the downloaded file.'); return; }
     if (kind === 'error') { add('h2', 'Spotify didn’t load'); add('p', note); add('button', 'Try again', 'gpa-btn primary').addEventListener('click', spOpen); return; }
     if (kind === 'setup') {
       const boss = ownerMode || sessionRole() === 'owner' || !!admGet(ADMIN_KEYS.TELE_TOKEN);
       add('h2', 'Spotify isn’t set up yet');
       if (!boss) { add('p', 'The owner needs to add the Spotify app keys first.'); return; }
+      if (!APP_MODE) { add('p', 'Open Spotify in the Saints Service web app on your phone. It shows the steps.'); add('button', 'Check again', 'gpa-btn primary').addEventListener('click', spOpen); return; }
       add('p', 'It takes a free Spotify app, made with a Premium account.');
       const ol = add('ol');
       const li = (html) => { const e = document.createElement('li'); e.innerHTML = html; ol.appendChild(e); return e; };
@@ -13857,34 +13867,42 @@ function modelSupportsReasoning(id) { return REASONING_MODELS.has((id || '').tri
       add('button', 'Check again', 'gpa-btn primary').addEventListener('click', spOpen);
       return;
     }
+    if (!APP_MODE) {
+      // The downloaded file: sign in on the phone, and this page picks it up.
+      add('h2', 'Connect Spotify on your phone');
+      if (note) add('p', note);
+      const ol = add('ol');
+      const li = (...parts) => { const e = spEl('li'); e.append(...parts); ol.appendChild(e); };
+      li('Open the Saints Service web app: ', spEl('b', '', AUTH_BASE().replace(/^https?:\/\//, '') + '/console/'));
+      li('Sign in as ', spEl('b', '', currentUser), '.');
+      li('Open Spotify in the menu and press Connect Spotify.');
+      const w = add('p', 'Waiting for your phone. This page opens your Spotify by itself.', 'gsp-wait'); w.setAttribute('role', 'status');
+      spWait();
+      return;
+    }
     add('h2', 'Connect your Spotify');
-    add('p', note || 'Play your playlists, liked songs and anything on Spotify from here. Playing needs Spotify Premium.');
+    add('p', note || 'Sign in once here. Your Spotify then also opens in the downloaded file on your computer. Playing needs Spotify Premium.');
     const go = add('button', 'Connect Spotify', 'gpa-btn primary');
     const msg = add('p', ''); msg.setAttribute('role', 'status');
-    go.addEventListener('click', () => spLink(go, msg));
+    go.addEventListener('click', async () => {
+      go.disabled = true; msg.textContent = '';
+      // In this same window: a home-screen app can't be relied on for a second
+      // one. Spotify's page leads back to this tab.
+      try { location.assign((await spFetch('/spotify/link', {})).url); } catch (e) { msg.textContent = e.message; }
+      go.disabled = false;
+    });
   }
-  async function spLink(btn, msg) {
-    // Opened right in the click, or the browser blocks it as a pop-up.
-    const w = window.open('', '_blank', 'popup,width=480,height=740');
-    btn.disabled = true;
-    try {
-      const d = await spFetch('/spotify/link', {});
-      msg.textContent = '';
-      if (w && !w.closed) { try { w.opener = null; } catch (e) { /* already cut */ } w.location.href = d.url; msg.textContent = 'Finish in the Spotify window. This page updates by itself.'; }
-      else { const a = spEl('a', '', 'Open the Spotify sign-in'); a.href = d.url; a.target = '_blank'; a.rel = 'noopener'; msg.appendChild(a); }
-      const until = Date.now() + 10 * 60e3;
-      clearInterval(sp.linkTimer);
-      sp.linkTimer = setInterval(async () => {
-        if (Date.now() > until) { clearInterval(sp.linkTimer); msg.textContent = 'That took too long. Press Connect again.'; return; }
-        try { const s = await spFetch('/spotify/status'); if (s.connected && sp.linkTimer) { clearInterval(sp.linkTimer); sp.linkTimer = 0; spStart(s); } } catch (e) { /* next try */ }
-      }, 2500);
-    } catch (e) { if (w) w.close(); msg.textContent = e.message; }
-    finally { btn.disabled = false; }
+  function spWait() {
+    clearInterval(sp.linkTimer);
+    sp.linkTimer = setInterval(async () => {
+      if (!spActive()) return;
+      try { const s = await spFetch('/spotify/status'); if (s.connected && sp.linkTimer) { clearInterval(sp.linkTimer); sp.linkTimer = 0; spStart(s); } } catch (e) { /* next try */ }
+    }, 4000);
   }
   async function spOpen() {
     if (!sessionToken() && !admGet(ADMIN_KEYS.TELE_TOKEN) && !admGet(ADMIN_KEYS.OWNER_CODE)) { spGate('signin'); return; }
+    if (!spMayUse()) { spGate('where'); return; }
     if (sp.on && sp.user === currentUser) { spPoll(); return; }
-    if (sp.linkTimer && sp.user === currentUser) return;   // waiting for the sign-in window
     sp.user = currentUser;
     try {
       const s = await spFetch('/spotify/status');
@@ -13919,24 +13937,34 @@ function modelSupportsReasoning(id) { return REASONING_MODELS.has((id || '').tri
     sp.frame = null; sp.localId = '';
     sp.localWait.splice(0).forEach((f) => f(''));
   }
+  // The file's player address lasts a day; a page left open longer gets a new one.
+  let spFraming = null;
   function spEnsureFrame() {
-    if (sp.frame) return;
+    if (sp.frame && Date.now() > sp.frameUntil && !(sp.now && sp.now.local && !sp.now.paused)) spDropFrame();
+    if (sp.frame || spFraming) return;
+    if (APP_MODE) { spFrame(AUTH_BASE() + '/spotify/player', Infinity); return; }
+    const who = sp.user;
+    spFraming = spFetch('/spotify/player-link')
+      .then((d) => { if (sp.on && sp.user === who && !sp.frame) spFrame(d.url, d.until - 60e3); }, (e) => { if (sp.on) spSay(e.message); })
+      .finally(() => { spFraming = null; });
+  }
+  function spFrame(url, until) {
     const f = document.createElement('iframe');
     f.className = 'gsp-frame'; f.title = 'Spotify sound'; f.allow = 'autoplay; encrypted-media'; f.tabIndex = -1;
     f.addEventListener('load', () => spPost('volume', { value: Number(spq('vol').value) / 100 }));
-    f.src = AUTH_BASE() + '/spotify/player';
-    sp.frame = f; sp.root.appendChild(f);
+    f.src = url;
+    sp.frameUntil = until; sp.frame = f; sp.root.appendChild(f);
   }
   // This tab's own device id, once Spotify has it ready ('' if it can't be).
   function spLocalReady() {
-    if (sp.localId || sp.localFail) return Promise.resolve(sp.localId);
     spEnsureFrame();
+    if (sp.localId || sp.localFail) return Promise.resolve(sp.localId);
     return new Promise((res) => { const t = setTimeout(() => res(''), 12000); sp.localWait.push((id) => { clearTimeout(t); res(id); }); });
   }
   const SP_FAIL = {
     account_error: 'Playing here needs Spotify Premium. You can still look around.',
     initialization_error: 'This browser can’t play Spotify (protected audio is off or missing). Pick another device in Devices.',
-    sdk_blocked: 'Spotify’s player is blocked on this network. Pick another device in Devices.',
+    sdk_blocked: 'Spotify’s player didn’t load. Pick another device in Devices, or try again later.',
     authentication_error: 'Spotify didn’t accept the sign-in for playing here. Disconnect and connect again.'
   };
   onWin('message', async (e) => {
@@ -14027,7 +14055,7 @@ function modelSupportsReasoning(id) { return REASONING_MODELS.has((id || '').tri
     spSay('');
     let id = sp.device ? sp.device.id : '';
     if (!id) {
-      if (!sp.localId && !sp.localFail) spSay('Getting the player ready…');
+      if ((!sp.localId || Date.now() > sp.frameUntil) && !sp.localFail) spSay('Getting the player ready…');
       id = await spLocalReady();
       if (!id) { spSay(sp.localFail || 'The player didn’t start. Try again, or pick another device in Devices.'); return; }
       spSay('');
@@ -14132,9 +14160,10 @@ function modelSupportsReasoning(id) { return REASONING_MODELS.has((id || '').tri
       });
       if (t.album && t.album.id) spPopItem('Go to album', () => { spPopClose(); spGo('album', t.album.id); });
       if (t.artists && t.artists[0] && t.artists[0].id) spPopItem('Go to artist', () => { spPopClose(); spGo('artist', t.artists[0].id); });
-      if (t.id) sp.pop.appendChild(spOut('track', t.id));
+      if (t.id && APP_MODE) sp.pop.appendChild(spOut('track', t.id));
     });
   }
+  // Links to Spotify only in the web app: the file never opens Spotify.
   const spOut = (kind, id, cls) => { const a = spEl('a', cls || '', 'Open in Spotify'); a.href = 'https://open.spotify.com/' + kind + '/' + encodeURIComponent(id); a.target = '_blank'; a.rel = 'noopener'; return a; };
 
   // ---- Views ----
@@ -14180,7 +14209,7 @@ function modelSupportsReasoning(id) { return REASONING_MODELS.has((id || '').tri
     const d = spEl('div'); d.appendChild(spEl('h2', '', o.name)); if (o.sub) d.appendChild(spEl('p', '', o.sub));
     const acts = spEl('div', 'gsp-acts');
     if (o.play) { const b = spEl('button', 'gpa-btn primary'); b.innerHTML = gpxLbl('play', 'Play'); b.addEventListener('click', o.play); acts.appendChild(b); }
-    acts.appendChild(spOut(o.kind, o.id, 'gpa-btn gpx-btn-ghost'));
+    if (APP_MODE) acts.appendChild(spOut(o.kind, o.id, 'gpa-btn gpx-btn-ghost'));
     d.appendChild(acts); h.appendChild(d); sp.main.appendChild(h);
   }
   // "Show more" under a list that Spotify hands out in pages.
@@ -14315,7 +14344,7 @@ function modelSupportsReasoning(id) { return REASONING_MODELS.has((id || '').tri
   panel.querySelectorAll('.gpa-dropdown-item[data-tab="spotify"]').forEach((b) => b.addEventListener('click', spOpen));
   // After start-up: the sign-in state is declared further down this file.
   // Signing out (or in as someone else) lets go of the last person's Spotify.
-  setTimeout(() => onSessionChange(() => { if (sp.user && sp.user !== currentUser) { spStop(); spGate('signin'); if (sp.root.offsetParent && currentUser) spOpen(); } }), 0);
+  setTimeout(() => onSessionChange(() => { refreshTabVisibility(); if (sp.user && sp.user !== currentUser) { spStop(); spGate('signin'); if (sp.root.offsetParent && currentUser) spOpen(); } }), 0);
 
   // ---- Local file player (fully offline — no network, no website involved) --
   // Files are read straight from disk via the browser's File API and played
@@ -26846,7 +26875,10 @@ function modelSupportsReasoning(id) { return REASONING_MODELS.has((id || '').tri
     if (!/^[a-z]+$/.test(p.tab || '')) return;
     if (p.tab === 'admin' && adminDeepLink) { adminDeepLink(p); return; }
     const item = panel.querySelector(`.gpa-dropdown-item[data-tab="${p.tab}"]`);
-    if (!item || item.style.display === 'none') return;
+    if (!item) return;
+    // Spotify shows up once the sign-in is back (coming here from Spotify's page).
+    if (p.tab === 'spotify' && item.style.display === 'none') { whenEl(() => (item.style.display === 'none' ? null : item)).then((i) => { if (i) i.click(); }); return; }
+    if (item.style.display === 'none') return;
     item.click();
     if (p.tab === 'chat' && p.room) openChatRoomFromLink(p.room);
     if (p.tab === 'dms' && p.room && typeof openDmFromLink === 'function') openDmFromLink(p.room);
@@ -26889,7 +26921,7 @@ function modelSupportsReasoning(id) { return REASONING_MODELS.has((id || '').tri
   // tab until the next differing poll happened to arrive.
   function refreshTabVisibility() {
     ['games', 'music', 'spotify', 'browser', 'eaglercraft', 'notes', 'study', 'humanize', 'grammar'].forEach((tab) => {
-      const on = ownerMode || featureOn(tab);
+      const on = (ownerMode || featureOn(tab)) && (tab !== 'spotify' || spMayUse());
       const item = panel.querySelector(`.gpa-dropdown-item[data-tab="${tab}"]`);
       if (item) item.style.display = on ? '' : 'none';
       const pane = panel.querySelector(`.gpa-pane[data-pane="${tab}"]`);

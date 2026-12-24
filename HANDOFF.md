@@ -11,14 +11,21 @@ list (rounds 1–3) was finished and pushed.
 ## 0. Read this first
 
 ### Status right now
-- **Spotify tab (2026-12-24)**: `web/spotify.js` + the `sp*` module and
-  `.gsp` CSS in script.js; sidebar only in the downloaded file (FILE_MODE),
-  feature switch `spotify`. Sign-in per console account in KV `spotify:<name>`
-  (AES-GCM under SPOTIFY_CLIENT_SECRET; dropped on account release/delete).
-  Player = Web Playback SDK in the `/spotify/player` frame, driven by
-  postMessage. **Never run against the real Spotify**: developer.spotify.com
-  and api.spotify.com are blocked in the cloud sandbox, so the tests use a
-  stand-in. Needs the owner's SPOTIFY_CLIENT_ID/SECRET. README → Spotify.
+- **Spotify tab (2026-12-24)**: owner and admins only, in the web app
+  (APP_MODE) and the downloaded file (FILE_MODE); `spMayUse()` in script.js,
+  and in worker.js the `/spotify/` block (role + `fromApp()` or Origin null)
+  and `spotifyMayUse()`. Owner's rules: sign in to Spotify ONLY in the web app
+  (`/spotify/link` refuses anything else), the file picks it up through the
+  Worker, never opens or contacts Spotify. KV `spotify:<name>` (AES-GCM under
+  SPOTIFY_CLIENT_SECRET; dropped on account release/delete). Player = Web
+  Playback SDK in a Worker-served frame, driven by postMessage: the web app
+  uses `/spotify/player` (SDK direct), the file `/spotify/r/<ticket>/player`
+  (`web/spotify-relay.js`: SDK, dealer WebSocket, licences and audio all via
+  the Worker; a shim rewrites addresses, the CSP blocks anything missed).
+  Checked with the REAL SDK code (sdk.scdn.co) up to its "ready" event against
+  stand-ins for Spotify's servers, with protected audio faked. **Not yet run
+  against Spotify's real servers or with real protected audio.** Needs the
+  owner's SPOTIFY_CLIENT_ID/SECRET. README → Spotify.
 - **Nothing is half-done.** All work from this session is on `main` and
   deployed (pushing to `main` deploys; see below). The last commit:
   **Owner renamed to `ivan`** (owner: "locked out my owner acc… make it so

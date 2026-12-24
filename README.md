@@ -1003,9 +1003,15 @@ Playback keeps running while you switch sections — the player stays in the DOM
 
 ### Spotify {#spotify}
 
-The downloaded file has a **Spotify** tab: our own player for your own Spotify account, with Home, Search, Liked Songs, Library, Queue, playlists, albums, artists, a now-playing bar and a device picker. (Elsewhere the console opens it with `/spotify`.) The owner can switch it off for everyone in Admin → Control.
+A **Spotify** tab for **the owner and admins**, in two places: the web app (`/console/`, on your phone) and the downloaded file. It's our own player for your own Spotify account, with Home, Search, Liked Songs, Library, Queue, playlists, albums, artists, a now-playing bar and a device picker. Nobody else sees it, and it isn't in the console on other websites; the Worker checks this on every request. The owner can also switch it off in Admin → Control.
 
-**How it works:** the file asks the Worker for everything (`/spotify/*`, `web/spotify.js`): the Worker keeps your Spotify sign-in (encrypted, never sent to the browser), makes the Spotify Web API calls from a fixed list, and passes the cover art through. Sound comes from Spotify's official **Web Playback SDK**. That can't run in a page opened from disk, so it runs in a small frame the Worker serves (`/spotify/player`) and shows up in Spotify as a device named "Saints Service". The sound itself goes straight from Spotify to the browser, not through the Worker, so a network that blocks Spotify still blocks playing in the tab; you can still control a phone or computer from **Devices**.
+**Connecting:** open the web app on your phone, sign in, open **Spotify** and press **Connect Spotify**. That's the only place where Spotify's own sign-in page opens. Your sign-in is kept on the Worker under your Saints Service account, so the downloaded file you're signed in to with the same name opens your Spotify by itself. The file never opens a Spotify page and has no Spotify links.
+
+**How it works:** the file asks the Worker for everything (`/spotify/*`). The Worker keeps your Spotify sign-in (encrypted, never sent to the browser), makes the Spotify Web API calls from a fixed list, and passes the cover art through (`web/spotify.js`). Sound comes from Spotify's official **Web Playback SDK** in a small frame the Worker serves, which shows up in Spotify as a device named "Saints Service".
+
+- **In the file**, the SDK itself and everything it asks Spotify for (its live connection, licences, the songs) is carried by the Worker too (`web/spotify-relay.js`, `/spotify/r/<ticket>/…`). The frame's security policy allows the Worker and nothing else, so the computer never contacts Spotify. The songs pass through still protected; only the browser's own protected player opens them. The relay reaches Spotify's hosts only (not its websites or sign-in), and only with a ticket made for a signed-in owner or admin; it lasts a day and stops when they disconnect or lose the role.
+- **In the web app**, the SDK runs the usual way, straight from Spotify.
+- If the sound won't start on a computer, pick your phone in **Devices**: the file then controls Spotify there.
 
 **Set it up once (owner):**
 
@@ -1014,11 +1020,11 @@ The downloaded file has a **Spotify** tab: our own player for your own Spotify a
 3. In Cloudflare: Workers & Pages → `donnajbe` → Settings → Variables and Secrets, add the secrets `SPOTIFY_CLIENT_ID` and `SPOTIFY_CLIENT_SECRET`.
 4. For anyone else, add their Spotify email under the app's **User Management**.
 
-**Spotify's limits (2026):** a personal app is for you and up to five people you add, for non-commercial use; playing needs Premium; search gives 10 results at a time; apps no longer get an artist's top songs (the artist page searches instead); a sign-in lasts about six months, then the tab asks to connect again. Spotify's rules don't allow this as part of something people pay for.
+**Spotify's limits (2026):** a personal app is for you and up to five people you add, for non-commercial use; playing needs Premium; search gives 10 results at a time; apps no longer get an artist's top songs (the artist page searches instead); a sign-in lasts about six months, then the tab asks to connect again. Spotify's rules don't allow this as part of something people pay for, and its SDK is meant to be loaded straight from Spotify; carrying it through the Worker is not something Spotify offers or supports, so it could stop working or Spotify could switch the app off.
 
 The same two keys are also used by Music → Playlists, which falls back to Spotify's public page when the API says no.
 
-**Tests:** `tests/spotify.test.mjs`, and `node tests/browser/spotify.mjs` (the file opened from disk against a stand-in Spotify).
+**Tests:** `tests/spotify.test.mjs`, and `node tests/browser/spotify.mjs` (connecting on an emulated iPhone, then the file opened from disk, against a stand-in Spotify; it checks that the file never contacts Spotify itself).
 
 ### Eaglercraft {#eaglercraft}
 

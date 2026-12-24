@@ -1,16 +1,22 @@
-// The Spotify tab in the downloaded file: built pointed at worker.js in
-// workerd, opened as file:// in Chromium, against a stand-in for Spotify
-// (sign-in page, Web API, Web Playback SDK and cover art; the real service
-// can't be reached from tests).
+// The Spotify tab: an admin signs in to Spotify in the web app on an (emulated)
+// iPhone, and the downloaded file, opened as file:// in Chromium, has it too.
+// worker.js runs in workerd against a stand-in for Spotify (sign-in page, Web
+// API, cover art, and the Web Playback SDK in the same two parts as the real
+// one, with its live connection, licence and sound requests). Every connection
+// the file makes is recorded: all of them must go to the Worker.
 //   node tests/browser/spotify.mjs [outDir]
 import fs from 'node:fs';
 import path from 'node:path';
 import http from 'node:http';
 import { execFileSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
-import { launch, ROOT } from './harness.mjs';
+import { launch, serve, ROOT } from './harness.mjs';
+import { createRequire } from 'node:module';
 import { startEnv } from './env.mjs';
+import { pointAtWorker } from '../../web/offline.js';
 
+const { devices } = createRequire(path.join(ROOT, 'package.json'))('playwright');
+const { WebSocketServer } = createRequire(path.join(ROOT, 'package.json'))('ws');
 const OUT = path.resolve(process.argv[2] || 'spotify-out');
 fs.mkdirSync(OUT, { recursive: true });
 const results = [];
@@ -37,13 +43,47 @@ const SDK = `(function(){var ch=new BroadcastChannel('fake-spotify');function P(
   togglePlay:function(){this.s.paused=!this.s.paused;this.push();},pause:function(){this.s.paused=true;this.push();},resume:function(){this.s.paused=false;this.push();return Promise.resolve();},nextTrack:function(){this.i=(this.i+1)%this.q.length;this.load(false);},previousTrack:function(){this.i=Math.max(0,this.i-1);this.load(false);},
   seek:function(ms){this.s.position=ms;this.push();},setVolume:function(v){window.__volume=v;},activateElement:function(){},getCurrentState:function(){return Promise.resolve(this.s);}};
   window.Spotify={Player:P};window.onSpotifyWebPlaybackSDKReady();})();`;
+// The file's player: like the real one, a script that opens a second page on
+// sdk.scdn.co, which talks to Spotify's other hosts. "ready" only comes once
+// all of them answered.
+const SDK_OUTER = SDK.replace("setTimeout(function(){s.emit('ready',{device_id:'tab1'});},50);", `
+  var f=document.createElement('iframe');f.src='https://sdk.scdn.co/embedded/index.html';f.allow='encrypted-media; autoplay';
+  addEventListener('message',function(e){if(e.source!==f.contentWindow)return;window.__inner=e.data;window.__innerOrigin=e.origin==='https://sdk.scdn.co';if(e.data.ok)s.emit('ready',{device_id:'tab1'});});
+  f.onload=function(){f.contentWindow.postMessage({token:t},'https://sdk.scdn.co');};document.body.appendChild(f);`);
+const INNER = `addEventListener('message',async function(e){
+  if(e.origin!=='https://sdk.scdn.co')return;
+  var out={ok:false};
+  try{
+    var ap=await (await fetch('https://apresolve.spotify.com/?type=dealer')).json();
+    out.ws=await new Promise(function(res,rej){var w=new WebSocket('wss://'+ap.dealer[0]+'/?access_token='+e.data.token);w.onmessage=function(m){res(m.data);};w.onopen=function(){w.send('ping');};w.onerror=function(){rej(new Error('ws'));};});
+    out.licence=[].slice.call(new Uint8Array(await (await fetch(new Request('https://gew4-spclient.spotify.com/widevine-license/v1/audio/license',{method:'POST',body:new Uint8Array([1,2,250]),headers:{authorization:'Bearer '+e.data.token}}))).arrayBuffer()));
+    out.sound=await new Promise(function(res,rej){var x=new XMLHttpRequest();x.open('GET','https://audio-ak.spotifycdn.com/audio/abc?__token__=1');x.responseType='arraybuffer';x.setRequestHeader('Range','bytes=0-99');x.onload=function(){res([x.status,x.response.byteLength,x.getResponseHeader('content-range')]);};x.onerror=function(){rej(new Error('xhr'));};x.send();});
+    out.beacon=navigator.sendBeacon('https://gew4-spclient.spotify.com/log','x');
+    out.elsewhere=await fetch('https://tracker.example/x').then(function(){return 'got out';},function(){return 'refused';});
+    out.ok=true;
+  }catch(err){out.error=String(err);}
+  e.source.postMessage(out,'https://sdk.scdn.co');
+});`;
+const upstream = [];   // what Spotify's hosts were asked, by the Worker
 let onPlay = () => {};
 const srv = http.createServer(async (rq, rs) => {
   const u = new URL(rq.url, 'http://x'), q = u.searchParams;
-  let body = ''; for await (const c of rq) body += c;
+  const bits = []; for await (const c of rq) bits.push(c); const raw = Buffer.concat(bits), body = raw.toString();
   const send = (o, status = 200, type = 'application/json') => { rs.writeHead(status, { 'Content-Type': type }); rs.end(o === null ? '' : typeof o === 'string' ? o : JSON.stringify(o)); };
   if (u.pathname === '/authorize') return send(`<h1>Fake Spotify</h1><a id="agree" href="${q.get('redirect_uri')}?code=good&state=${encodeURIComponent(q.get('state'))}">Agree</a>`, 200, 'text/html');
   if (u.pathname === '/api/token') return send({ access_token: 'acc', refresh_token: 'ref', expires_in: 3600 });
+  if (u.pathname.startsWith('/h/')) {
+    const [, , host, ...more] = u.pathname.split('/'), at = '/' + more.join('/');
+    upstream.push({ host, at, m: rq.method, cookie: rq.headers.cookie || '', origin: rq.headers.origin, auth: rq.headers.authorization || '' });
+    if (host === 'sdk' && at === '/spotify-player.js') return send(SDK_OUTER, 200, 'text/javascript');
+    if (host === 'sdk' && at === '/embedded/index.html') return send('<!DOCTYPE html><html><head><title>x</title></head><body><script src="index.js"></script></body></html>', 200, 'text/html');
+    if (host === 'sdk' && at === '/embedded/index.js') return send(INNER, 200, 'text/javascript');
+    if (host === 'ap') return send({ dealer: ['gew4-dealer.spotify.com:443'] });
+    if (host === 'spc' && at.startsWith('/widevine')) { rs.writeHead(200, { 'Content-Type': 'application/octet-stream' }); return rs.end(raw); }
+    if (host === 'spc') return send(null, 204);
+    if (host === 'cdn') { rs.writeHead(206, { 'Content-Type': 'audio/mp4', 'Content-Range': 'bytes 0-99/5000', 'Accept-Ranges': 'bytes' }); return rs.end(Buffer.alloc(100, 7)); }
+    return send(null, 404);
+  }
   if (u.pathname === '/sdk.js') return send(SDK, 200, 'text/javascript');
   if (u.pathname.startsWith('/image/')) { const h = HUES[Number(u.pathname.slice(7)) % 8]; rs.writeHead(200, { 'Content-Type': 'image/png' }); return rs.end(PNG[h]); }
   const p = u.pathname.replace('/v1', '');
@@ -77,6 +117,8 @@ const srv = http.createServer(async (rq, rs) => {
 });
 await new Promise((r) => srv.listen(0, '127.0.0.1', r));
 base = `http://127.0.0.1:${srv.address().port}`;
+const dealer = new WebSocketServer({ noServer: true });
+srv.on('upgrade', (rq, sock, head) => { upstream.push({ host: 'dealer', at: rq.url, cookie: rq.headers.cookie || '', origin: rq.headers.origin }); dealer.handleUpgrade(rq, sock, head, (ws) => ws.on('message', (m) => ws.send('pong:' + m))); });
 makeLists();
 
 // Real PNG covers, drawn once by the browser.
@@ -89,8 +131,11 @@ const browser = await launch();
 }
 
 const TOKEN = 'test-admin-token-0123456789abcdef';
-const extraEnv = { ADMIN_TOKEN: TOKEN, SPOTIFY_CLIENT_ID: 'cid', SPOTIFY_CLIENT_SECRET: 'sec', SPOTIFY_API: base + '/v1', SPOTIFY_ACCOUNTS: base, SPOTIFY_SDK: base + '/sdk.js', SPOTIFY_IMG_TEST: new URL(base).host };
-const env = await startEnv({ extraEnv });
+const extraEnv = { ADMIN_TOKEN: TOKEN, SPOTIFY_CLIENT_ID: 'cid', SPOTIFY_CLIENT_SECRET: 'sec', SPOTIFY_API: base + '/v1', SPOTIFY_ACCOUNTS: base, SPOTIFY_SDK: base + '/sdk.js', SPOTIFY_IMG_TEST: new URL(base).host,
+  SPOTIFY_RELAY_TEST: Object.entries({ 'sdk.scdn.co': 'sdk', 'apresolve.spotify.com': 'ap', 'gew4-dealer.spotify.com': 'dealer', 'gew4-spclient.spotify.com': 'spc', 'audio-ak.spotifycdn.com': 'cdn' }).map(([h, d]) => `${h}=${base}/h/${d}`).join(',') };
+const scriptHost = await serve((rq, rs) => { rs.setHeader('Content-Type', 'text/plain'); rs.end(pointAtWorker(fs.readFileSync(path.join(ROOT, 'script.js'), 'utf8'), env.workerUrl)); });
+extraEnv.CONSOLE_SCRIPT_URL = `http://127.0.0.1:${scriptHost.port}/script.js`;
+const env = await startEnv({ appGate: true, extraEnv });
 const file = path.join(OUT, 'saints-service.html');
 execFileSync(process.execPath, [path.join(ROOT, 'scripts/build-offline.mjs'), '--out', file, '--worker', env.workerUrl], { stdio: 'inherit' });
 const R = (page, fn, arg) => page.evaluate(([f, a]) => (0, eval)(f)(document.getElementById('gpa-root-host').shadowRoot, a), [String(fn), arg]);
@@ -99,41 +144,83 @@ const waitFor = (page, fn, arg, ms = 10000) => page.waitForFunction(([f, a]) => 
 const last = (m, p) => calls.filter((c) => c.m === m && c.p === p).at(-1);
 const until = async (fn, ms = 6000) => { const t = Date.now(); while (Date.now() - t < ms) { if (await fn()) return true; await new Promise((r) => setTimeout(r, 50)); } return false; };
 
+const admin = (p, body) => fetch(env.workerUrl + p, { method: 'POST', headers: { Authorization: 'Bearer ' + TOKEN, 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).then((r) => r.json());
+const NAME = 'spot' + Date.now().toString(36).slice(-4);
+async function signIn(page, user, create) {
+  await page.fill(sr('#gpa-login-user'), user);
+  await page.fill(sr('#gpa-login-pin'), '246810');
+  await page.click(sr(create ? '#gpa-signup-btn' : '#gpa-login-btn'));
+  if (!(await waitFor(page, (r) => r.querySelector('#gpa-login').style.display === 'none', null, 20000))) throw new Error('sign-in: ' + await R(page, (r) => r.querySelector('#gpa-login-msg').textContent));
+  await page.waitForTimeout(1200);
+  await R(page, (r) => { const b = r.querySelector('#gpa-langpick .gpa-langpick-opt[data-lang="en"]'); if (b && b.offsetParent) b.click(); });
+}
+const inNav = (page) => R(page, (r) => getComputedStyle(r.querySelector('.gpa-dropdown-item[data-tab="spotify"]')).display !== 'none');
+const openTab = (page) => R(page, (r) => r.querySelector('.gpa-dropdown-item[data-tab="spotify"]').click());
+
 try {
-  await fetch(env.workerUrl + '/admin/config', { method: 'POST', headers: { Authorization: 'Bearer ' + TOKEN, 'Content-Type': 'application/json' }, body: JSON.stringify({ allowlist: { on: false, users: [] } }) });
+  await admin('/admin/config', { allowlist: { on: false, users: [] } });
   const ctx = await browser.newContext({ viewport: { width: 1200, height: 820 }, deviceScaleFactor: 2 });
   ctx.setDefaultTimeout(8000);
-  const errors = [];
+  const errors = [], went = [];   // went: every connection the file made
   const pg = await ctx.newPage();
   pg.on('pageerror', (e) => errors.push(String(e)));
+  ctx.on('request', (q) => went.push(q.url()));
+  pg.on('websocket', (w) => went.push(w.url()));
   await pg.goto(pathToFileURL(file).href);
   await pg.waitForFunction(() => !!document.getElementById('gpa-root-host'), null, { timeout: 20000 });
   await pg.evaluate((u) => { localStorage.setItem('gpa_admin_tele_endpoint', u); localStorage.setItem('gpa_openai_key_skip', '1'); }, env.workerUrl);
-  await pg.fill(sr('#gpa-login-user'), 'spot' + Date.now().toString(36).slice(-4));
-  await pg.fill(sr('#gpa-login-pin'), '246810');
-  await pg.click(sr('#gpa-signup-btn'));
-  await waitFor(pg, (r) => r.querySelector('#gpa-login').style.display === 'none');
-  await pg.waitForTimeout(1200);
-  await R(pg, (r) => { const b = r.querySelector('#gpa-langpick .gpa-langpick-opt[data-lang="en"]'); if (b && b.offsetParent) b.click(); });
 
-  // ---- 1: connect ----
-  const nav = await R(pg, (r) => { const b = r.querySelector('.gpa-dropdown-item[data-tab="spotify"]'); return getComputedStyle(b).display !== 'none'; });
-  check('Spotify is in the downloaded file’s sidebar', nav && pg.url().startsWith('file://'));
-  await R(pg, (r) => r.querySelector('.gpa-dropdown-item[data-tab="spotify"]').click());
-  check('It asks to connect first', await waitFor(pg, (r) => /Connect your Spotify/.test(r.querySelector('#gsp-gate').innerText)));
-  await pg.screenshot({ path: path.join(OUT, '01-connect.png') });
-  const [popup] = await Promise.all([ctx.waitForEvent('page'), pg.click(sr('#gsp-gate button'))]);
-  await popup.waitForSelector('form button');
-  check('The window names the account being connected', /spot/.test(await popup.innerText('main')));
-  await popup.click('form button');
-  await popup.click('#agree');
+  // ---- 1: who gets it ----
+  await signIn(pg, NAME, true);
+  check('Someone who isn’t an admin has no Spotify tab', !(await inNav(pg)));
+  await admin('/admin/user/action', { u: NAME, action: 'setrole', role: 'admin' });
+  await pg.reload();
+  await waitFor(pg, (r) => r.querySelector('#gpa-login').style.display !== 'none', null, 25000);
+  await signIn(pg, NAME);
+  check('An admin has it in the downloaded file’s sidebar', await inNav(pg) && pg.url().startsWith('file://'));
+
+  // ---- 2: the file sends them to their phone, never to Spotify ----
+  await openTab(pg);
+  check('The file says to connect on the phone', await waitFor(pg, (r) => /Connect Spotify on your phone/.test(r.querySelector('#gsp-gate').innerText)));
+  const gate = await R(pg, (r) => ({ links: r.querySelectorAll('#gsp a').length, buttons: r.querySelectorAll('#gsp-gate button').length, text: r.querySelector('#gsp-gate').innerText }));
+  check('…with the web app’s address, whose account, and no links', gate.links === 0 && gate.buttons === 0 && gate.text.includes('/console/') && gate.text.includes(NAME), JSON.stringify(gate));
+  await pg.screenshot({ path: path.join(OUT, '01-file-waiting.png') });
+
+  const phone = await browser.newContext({ ...(devices['iPhone 15'] || devices['iPhone 14']) });
+  phone.setDefaultTimeout(8000);
+  await phone.addInitScript((u) => { Object.defineProperty(navigator, 'standalone', { value: true, configurable: true }); try { localStorage.setItem('gpa_admin_tele_endpoint', u); localStorage.setItem('gpa_openai_key_skip', '1'); } catch (e) { /* ignore */ } }, env.workerUrl);
+  const ph = await phone.newPage();
+  ph.on('pageerror', (e) => errors.push('phone: ' + e));
+  await ph.goto(env.workerUrl + '/console/');
+  await ph.waitForFunction(() => !!document.getElementById('gpa-root-host'), null, { timeout: 30000 });
+  await signIn(ph, NAME);
+  check('The web app has the Spotify tab too', await waitFor(ph, (r) => getComputedStyle(r.querySelector('.gpa-dropdown-item[data-tab="spotify"]')).display !== 'none'));
+  await openTab(ph);
+  await waitFor(ph, (r) => /Connect your Spotify/.test(r.querySelector('#gsp-gate').innerText));
+  await ph.screenshot({ path: path.join(OUT, '02-phone-connect.png') });
+  await ph.click(sr('#gsp-gate button'));
+  await ph.waitForSelector('form button');
+  check('On the phone, a page names the account being connected', (await ph.innerText('main')).includes(NAME));
+  await ph.click('form button');
+  await ph.click('#agree');
+  check('After Spotify, the phone is back in the web app with the player open', await ph.waitForURL('**/console/**', { timeout: 10000 }).then(() => ph.waitForFunction(() => !!document.getElementById('gpa-root-host'), null, { timeout: 20000 })).then(() => waitFor(ph, (r) => !r.querySelector('#gsp-app').hidden && /Your top songs/.test(r.querySelector('#gsp-main').innerText), null, 15000), () => false), ph.url());
+  await ph.waitForTimeout(900);
+  await ph.screenshot({ path: path.join(OUT, '03-phone-home.png') });
   check('The file notices and opens the player by itself', await waitFor(pg, (r) => !r.querySelector('#gsp-app').hidden && /Your top songs/.test(r.querySelector('#gsp-main').innerText), null, 15000));
-  const player = () => pg.frames().find((f) => f.url().includes('/spotify/player'));
+  await phone.close();
+
+  // ---- 3: the file's player, carried by the Worker ----
+  const player = () => pg.frames().find((f) => /\/spotify\/r\/[^/]+\/player$/.test(f.url()));
+  check('The file’s player starts', await until(async () => player() && await player().evaluate(() => !!(window.__inner && window.__inner.ok)).catch(() => false), 10000), JSON.stringify(player() ? await player().evaluate(() => window.__inner || null).catch(String) : 'no frame'));
+  const inner = await player().evaluate(() => ({ ...window.__inner, origin: window.__innerOrigin }));
+  check('Its live connection, licence and sound all came through the Worker', inner.ws === 'pong:ping' && String(inner.licence) === '1,2,250' && String(inner.sound) === '206,100,bytes 0-99/5000' && inner.beacon === true, JSON.stringify(inner));
+  check('Anything that isn’t Spotify is refused inside the player', inner.elsewhere === 'refused');
+  check('Spotify’s hosts got the player’s requests from the Worker, without our cookies', ['sdk', 'ap', 'dealer', 'spc', 'cdn'].every((h) => upstream.some((x) => x.host === h)) && upstream.every((x) => !x.cookie && x.origin === 'https://sdk.scdn.co'), upstream.length + ' requests');
   onPlay = async (d) => { await player().evaluate((x) => { new BroadcastChannel('fake-spotify').postMessage(x); }, d); };
   const info = await player().evaluate(async () => ({ secure: isSecureContext, eme: typeof navigator.requestMediaKeySystemAccess, autoplay: document.featurePolicy ? document.featurePolicy.allowsFeature('autoplay') && document.featurePolicy.allowsFeature('encrypted-media') : null, key: await navigator.requestMediaKeySystemAccess('org.w3.clearkey', [{ initDataTypes: ['cenc'], audioCapabilities: [{ contentType: 'audio/webm; codecs="opus"' }] }]).then(() => 'ok', (e) => e.name) }));
   check('Inside the file, the player frame may use protected audio (secure, EME, autoplay)', info.secure && info.eme === 'function' && info.autoplay !== false && info.key === 'ok', JSON.stringify(info));
   await pg.waitForTimeout(900);
-  await pg.screenshot({ path: path.join(OUT, '02-home.png') });
+  await pg.screenshot({ path: path.join(OUT, '04-home.png') });
   const arts = await R(pg, (r) => [...r.querySelectorAll('#gsp-main img')].filter((i) => i.complete).map((i) => [i.naturalWidth, i.src.includes('/spotify/img?u=')]));
   check('Cover art loads through the Worker', arts.length >= 9 && arts.every(([w, via]) => w === 300 && via), arts.length + ' covers');
   check('Playlist names are shown as text, never run', await pg.evaluate(() => !window.__xss) && await R(pg, (r) => /<img/.test(r.querySelector('#gsp-pls').innerText)));
@@ -177,6 +264,7 @@ try {
   await pg.screenshot({ path: path.join(OUT, '04-playlist.png') });
   await pg.click(sr('.gsp-row .gsp-ib >> nth=2'));
   await pg.screenshot({ path: path.join(OUT, '05-song-menu.png') });
+  check('No links to Spotify anywhere in the file’s tab', await R(pg, (r) => r.querySelectorAll('#gsp a').length === 0));
   await pg.click(sr('#gsp-pop >> text=Add to a playlist…'));
   const offered = await R(pg, (r) => [...r.querySelectorAll('#gsp-pop button')].map((b) => b.textContent));
   await pg.click(sr('#gsp-pop button >> nth=1'));
@@ -223,11 +311,14 @@ try {
   await R(pg, (r) => r.querySelector('.gpa-dropdown-item[data-tab="spotify"]').click());
   pg.once('dialog', (d) => d.accept());
   await pg.click(sr('#gsp-off'));
-  check('Disconnect forgets the sign-in and stops the player', await waitFor(pg, (r) => /Connect your Spotify/.test(r.querySelector('#gsp-gate').innerText)) && await until(() => !player()));
+  check('Disconnect forgets the sign-in and stops the player', await waitFor(pg, (r) => /Connect Spotify on your phone/.test(r.querySelector('#gsp-gate').innerText)) && await until(() => !player()));
   check('Every Spotify call used the account’s own token', calls.every((c) => c.auth === 'Bearer acc'), calls.length + ' calls');
+  // The console's own fonts and weather come from elsewhere; Spotify never does.
+  const direct = went.filter((u) => /^(?:https?|wss?):/.test(u) && /spotify|scdn|akamaized/.test(new URL(u).host)), carried = went.filter((u) => /\/spotify\//.test(new URL(u).pathname));
+  check('The file never contacted Spotify itself: all of it went through the Worker', carried.length > 50 && direct.length === 0 && carried.every((u) => new URL(u).host === new URL(env.workerUrl).host), carried.length + ' Spotify requests through the Worker, ' + direct.length + ' direct');
   check('No page errors', errors.length === 0, errors.slice(0, 3).join(' | '));
 } catch (e) { check('Ran to the end', false, String(e.stack || e).slice(0, 600)); }
-finally { await browser.close(); await env.close(); srv.close(); srv.closeAllConnections?.(); }
+finally { await browser.close(); await env.close(); scriptHost.close?.(); dealer.close(); srv.close(); srv.closeAllConnections?.(); }
 const passed = results.filter((x) => x.ok).length;
 console.log(`\n${passed}/${results.length} checks passed`);
 process.exit(passed === results.length ? 0 : 1);
