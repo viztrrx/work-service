@@ -29,6 +29,7 @@
 // SPOTIFY_SDK, SPOTIFY_IMG_TEST (one extra image host), SPOTIFY_RELAY_TEST.
 
 import { RELAY, RELAY_CSP, relay, relayShim } from './spotify-relay.js';
+import { connectPage, coverArt, esc, randomId, readCookie, ticketChecker, vault } from './vault.js';
 
 export const SCOPES = [
   'streaming', 'user-read-email', 'user-read-private',                       // the playback SDK
@@ -49,39 +50,7 @@ const err = (message, status, extra) => Object.assign(new Error(message), { stat
 export const spotifyReady = (env) => !!(env && env.SPOTIFY_CLIENT_ID && env.SPOTIFY_CLIENT_SECRET);
 export const userKey = (who) => 'spotify:' + String(who).trim().toLowerCase().slice(0, 40);
 
-// ---- Small crypto helpers ----------------------------------------------------
-// Both keys come from the app's secret: a new secret makes every saved sign-in
-// useless at Spotify anyway, so there is nothing to migrate.
-const utf8 = (s) => new TextEncoder().encode(s);
-const toB64 = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
-const fromB64 = (s) => Uint8Array.from(atob(String(s).replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0));
-const rawKey = (env, use) => crypto.subtle.digest('SHA-256', utf8('saints-spotify|' + use + '|' + env.SPOTIFY_CLIENT_SECRET));
-async function seal(env, value) {
-  const key = await crypto.subtle.importKey('raw', await rawKey(env, 'store'), 'AES-GCM', false, ['encrypt']);
-  const iv = crypto.getRandomValues(new Uint8Array(12));
-  return toB64(iv) + '.' + toB64(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, utf8(JSON.stringify(value))));
-}
-async function unseal(env, text) {
-  try {
-    const [iv, data] = String(text).split('.');
-    const key = await crypto.subtle.importKey('raw', await rawKey(env, 'store'), 'AES-GCM', false, ['decrypt']);
-    return JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: fromB64(iv) }, key, fromB64(data))));
-  } catch (e) { return null; }
-}
-const macKey = async (env) => crypto.subtle.importKey('raw', await rawKey(env, 'link'), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign', 'verify']);
-async function signLink(env, payload) {
-  const body = toB64(utf8(JSON.stringify(payload)));
-  return body + '.' + toB64(await crypto.subtle.sign('HMAC', await macKey(env), utf8(body)));
-}
-// `kind` keeps the two uses apart: a player ticket is no connect link.
-async function readLink(env, text, kind = 'link') {
-  try {
-    const [body, mac] = String(text || '').split('.');
-    if (!(await crypto.subtle.verify('HMAC', await macKey(env), fromB64(mac), utf8(body)))) return null;
-    const p = JSON.parse(new TextDecoder().decode(fromB64(body)));
-    return p && p.u && p.n && (p.k || 'link') === kind && p.x > Date.now() ? p : null;
-  } catch (e) { return null; }
-}
+const { seal, unseal, signLink, readLink } = vault('spotify', (env) => env.SPOTIFY_CLIENT_SECRET);
 
 // ---- Spotify sign-in -----------------------------------------------------------
 async function tokenCall(env, form) {
@@ -191,7 +160,7 @@ export async function spotifyApi(req, env, url, { who, inApp, json }) {
     if (!spotifyReady(env)) return json({ ok: false, setup: true, redirect, error: 'Spotify isn’t set up on the Worker yet.' }, 503);
     if (path === '/spotify/link' && req.method === 'POST') {
       if (!inApp) return json({ ok: false, useApp: true, error: 'Connect Spotify in the Saints Service web app on your phone.' }, 403);
-      const t = await signLink(env, { u: who, n: toB64(crypto.getRandomValues(new Uint8Array(18))), x: Date.now() + LINK_MS });
+      const t = await signLink(env, { u: who, n: randomId(18), x: Date.now() + LINK_MS });
       return json({ ok: true, url: url.origin + '/spotify/start?t=' + encodeURIComponent(t) });
     }
     if (path === '/spotify/disconnect' && req.method === 'POST') {
@@ -203,9 +172,10 @@ export async function spotifyApi(req, env, url, { who, inApp, json }) {
       return json({ ok: true, token: a.access, until: a.until });
     }
     if (path === '/spotify/player-link' && req.method === 'GET') {
-      if (!(await readAccount(env, kv, who))) throw err('Connect your Spotify account first.', 401, { connect: true });
+      const a = await readAccount(env, kv, who);
+      if (!a) throw err('Connect your Spotify account first.', 401, { connect: true });
       const until = Date.now() + TICKET_MS;
-      const t = await signLink(env, { u: who, n: toB64(crypto.getRandomValues(new Uint8Array(12))), x: until, k: 'player' });
+      const t = await signLink(env, { u: who, n: randomId(12), x: until, k: 'player', at: a.at || 1 });
       return json({ ok: true, url: url.origin + RELAY + t + '/player', until });
     }
     if (path === '/spotify/api' && req.method === 'POST') {
@@ -221,48 +191,22 @@ export async function spotifyApi(req, env, url, { who, inApp, json }) {
 }
 
 // ---- Routes a browser opens by itself (no session headers) ----------------------------
-const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-function page(env, title, inner, { status = 200, headers = {} } = {}) {
-  return new Response(`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="dark"><title>${esc(title)}</title>
-<style>html,body{margin:0;height:100%;background:#0b0c0f;color:#e8eaed;font:15px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif}
-main{min-height:100%;box-sizing:border-box;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:24px;text-align:center}
-h1{margin:0;font-size:22px;font-weight:650;letter-spacing:-.02em}p{margin:0;color:#9aa3ad;max-width:46ch}b{color:#e8eaed}a{color:#2dd4bf}
-button{margin-top:8px;padding:11px 20px;border-radius:12px;border:0;background:#2dd4bf;color:#06201d;font:inherit;font-weight:650;cursor:pointer}
-button:focus-visible{outline:2px solid #e8eaed;outline-offset:2px}</style></head><body><main>${inner}</main></body></html>`, { status, headers: {
-    'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer', 'X-Frame-Options': 'DENY',
-    'Content-Security-Policy': `default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'; form-action 'self' ${env.SPOTIFY_ACCOUNTS || 'https://accounts.spotify.com https://*.spotify.com'}`,
-    ...headers
-  } });
-}
-const readCookie = (req, name) => { const m = new RegExp('(?:^|;\\s*)' + name + '=([^;]*)').exec(req.headers.get('Cookie') || ''); return m ? m[1] : ''; };
+const page = (env, title, inner, o = {}) => connectPage(title, inner, { ...o, csp: `default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'; form-action 'self' ${env.SPOTIFY_ACCOUNTS || 'https://accounts.spotify.com https://*.spotify.com'}` });
 const cookie = (value, age) => `${COOKIE}=${value}; Path=/spotify; HttpOnly; Secure; SameSite=Lax; Max-Age=${age}`;
 
-// The player ticket's owner still has to be allowed in and connected. Asked for
-// every piece of a song, so the answer is kept for a minute.
-const ticketMemo = new Map();
-async function ticketGood(env, text, mayUse) {
-  if (!spotifyReady(env) || !env.TELEMETRY) return false;
-  const hit = ticketMemo.get(text);
-  if (hit && hit.until > Date.now()) return hit.ok;
-  const t = await readLink(env, text, 'player');
-  if (!t) return false;
-  const ok = !!(await env.TELEMETRY.get(userKey(t.u))) && !!(await mayUse(t.u));
-  if (ticketMemo.size > 200) ticketMemo.clear();
-  ticketMemo.set(text, { ok, until: Math.min(Date.now() + 60e3, t.x) });
-  return ok;
-}
+const ticketGood = ticketChecker({ readLink }, async (env, who) => { const a = await env.TELEMETRY.get(userKey(who), 'json'); return a ? a.at || 1 : 0; });
 
 // mayUse(name): may this account use Spotify right now? (worker.js)
 export async function spotifyPages(req, env, url, { mayUse }) {
   const path = url.pathname;
   if (path.startsWith(RELAY)) {
     const [, ticket, rest] = /^([\w.-]+)\/(.*)$/.exec(path.slice(RELAY.length)) || [];
-    if (!ticket || !(await ticketGood(env, ticket, mayUse))) return new Response('This player link has ended.', { status: 403, headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' } });
+    if (!ticket || !spotifyReady(env) || !env.TELEMETRY || !(await ticketGood(env, ticket, mayUse))) return new Response('This player link has ended.', { status: 403, headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' } });
     if (rest === 'player' && req.method === 'GET') return playerPage(env, { origin: url.origin, ticket });
     return relay(req, env, url, ticket, rest);
   }
   if (path === '/spotify/player' && req.method === 'GET') return playerPage(env);
-  if (path === '/spotify/img' && req.method === 'GET') return image(env, url);
+  if (path === '/spotify/img' && req.method === 'GET') return coverArt(url, /(?:^|\.)(?:scdn\.co|spotifycdn\.com)$/, env.SPOTIFY_IMG_TEST);
   if (path !== '/spotify/start' && path !== '/spotify/callback') return null;
   if (!spotifyReady(env) || !env.TELEMETRY) return page(env, 'Spotify', '<h1>Spotify isn’t set up yet</h1><p>The owner needs to add the Spotify app keys to the Worker.</p>', { status: 503 });
 
@@ -286,7 +230,7 @@ export async function spotifyPages(req, env, url, { mayUse }) {
         return new Response(null, { status: 303, headers: { Location: to.href, 'Set-Cookie': cookie(token, LINK_MS / 1000), 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' } });
       }
     }
-    const nonce = toB64(crypto.getRandomValues(new Uint8Array(18)));
+    const nonce = randomId(18);
     return page(env, 'Connect Spotify', `<h1>Connect Spotify</h1><p>Your Spotify will be connected to the Saints Service account <b>${esc(link.u)}</b>.</p><p>Not your account? Close this window.</p><form method="post"><input type="hidden" name="page" value="${nonce}"><button>Continue to Spotify</button></form>`,
       { status: req.method === 'POST' ? 403 : 200, headers: { 'Set-Cookie': `${PAGE_COOKIE}=${nonce}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=${LINK_MS / 1000}` } });
   }
@@ -308,20 +252,6 @@ export async function spotifyPages(req, env, url, { mayUse }) {
   } catch (e) {
     return page(env, 'Spotify', `<h1>Not connected</h1><p>${esc(e.status ? e.message : 'Something went wrong. Try again.')}</p>`, { ...done, status: e.status || 500 });
   }
-}
-
-// Cover art, only from Spotify's own image hosts and only pictures.
-async function image(env, url) {
-  const no = (status) => new Response(null, { status, headers: { 'Access-Control-Allow-Origin': '*', 'Cache-Control': 'no-store' } });
-  let u;
-  try { u = new URL(url.searchParams.get('u') || ''); } catch (e) { return no(400); }
-  const real = u.protocol === 'https:' && !u.port && !u.username && /(?:^|\.)(?:scdn\.co|spotifycdn\.com)$/.test(u.hostname);
-  if (!real && !(env.SPOTIFY_IMG_TEST && u.host === env.SPOTIFY_IMG_TEST)) return no(400);
-  let r;
-  try { r = await fetch(u.href, { redirect: 'manual', cf: { cacheTtl: 86400, cacheEverything: true } }); } catch (e) { return no(502); }
-  const type = r.headers.get('Content-Type') || '';
-  if (!r.ok || !/^image\/(?:jpeg|png|webp|gif|avif)\b/i.test(type)) return no(502);
-  return new Response(r.body, { headers: { 'Content-Type': type, 'Cache-Control': 'public, max-age=86400', 'X-Content-Type-Options': 'nosniff', 'Access-Control-Allow-Origin': '*', 'Cross-Origin-Resource-Policy': 'cross-origin' } });
 }
 
 // The page the console frames for sound. It holds Spotify's Web Playback SDK

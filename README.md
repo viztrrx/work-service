@@ -1026,6 +1026,30 @@ The same two keys are also used by Music → Playlists, which falls back to Spot
 
 **Tests:** `tests/spotify.test.mjs`, and `node tests/browser/spotify.mjs` (connecting on an emulated iPhone, then the file opened from disk, against a stand-in Spotify; it checks that the file never contacts Spotify itself).
 
+### Apple Music {#apple-music}
+
+An **Apple Music** tab that works the same way as Spotify, for **the owner and admins**, in the web app (`/console/`) and the downloaded file: our own player for your own Apple Music, with Home, Search, Songs, Library, Queue, playlists, albums, artists and a now-playing bar. The Worker checks who's asking on every request. The owner can switch it off in Admin → Control.
+
+**Connecting:** open the web app on your phone, sign in, open **Apple Music** and press **Connect Apple Music**. A page names the Saints Service account, and Apple's sign-in opens from its button. The file then opens your Apple Music by itself; it never opens an Apple page. If a home-screen app doesn't hear back from Apple's window, copy the link on that page and open it in Safari.
+
+**How it works:** the Worker keeps your sign-in encrypted and makes the Apple Music API calls from a fixed list (`web/apple.js`). Sound comes from Apple's official player code, **MusicKit**, in a small frame the Worker serves.
+
+- **In the file**, MusicKit and everything it asks Apple for (licences, the songs) is carried by the Worker (`web/apple-relay.js`, `/apple/r/<ticket>/…`). The player there holds no key: it starts with two placeholders, and the Worker puts the real ones in on the way to Apple's own music servers. The songs pass through still protected.
+- **In the web app**, MusicKit runs the usual way, straight from Apple, with a key that lasts 12 hours and is made out to the Worker's address.
+- There's no device picker: Apple has no way for an app to control another device.
+
+**Set it up once (owner).** This takes the paid [Apple Developer Program](https://developer.apple.com/programs/); Apple gives music keys only to members.
+
+1. At [Identifiers](https://developer.apple.com/account/resources/identifiers/list/musicId) add a **Media ID** with **MusicKit** ticked.
+2. Under [Keys](https://developer.apple.com/account/resources/authkeys/list) make a key with **Media Services (MusicKit)** for that Media ID. Note its Key ID and download the `.p8` file (Apple lets you download it once).
+3. In Cloudflare: Workers & Pages → `donnajbe` → Settings → Variables and Secrets, add three secrets: `APPLE_MUSIC_TEAM_ID`, `APPLE_MUSIC_KEY_ID` and `APPLE_MUSIC_PRIVATE_KEY` (everything in the `.p8` file).
+
+**Limits:** playing needs an Apple Music subscription; the library and playlists need **Sync Library** on. A sign-in lasts about six months and Apple has no way to renew it, so the tab then asks to connect again. The browser must be able to play protected audio. Apple means MusicKit to be loaded straight from Apple; carrying it through the Worker is not something Apple offers or supports, so it could stop working or Apple could switch the key off.
+
+**What protects both music tabs** (shared code: `web/vault.js`, `web/relay.js`): the relay reaches the service's own music hosts only, never its websites or sign-in; it answers only the player page itself, not other websites; a file's player link lasts a day and stops within a minute of disconnecting, connecting again, or losing the role; nothing may install itself on the Worker's address.
+
+**Tests:** `tests/apple.test.mjs`, and `node tests/browser/apple.mjs`, which runs Apple's real MusicKit (downloaded when the test starts) against stand-ins for Apple's servers, with the browser's protected audio faked, and checks that the file never contacts Apple itself.
+
 ### Eaglercraft {#eaglercraft}
 
 ![The Eaglercraft tab before fullscreen](docs/screenshots/eaglercraft.png)
@@ -1253,6 +1277,7 @@ acp.js             Proxy build of the console
 web/               Worker modules: offline.js (the offline file, also served at /),
                    proxy/ (the Scramjet proxy at /px, copied from viztrrx/frontend),
                    music.js (My music, shared library), playlists.js, spotify.js,
+                   apple.js (vault.js and relay.js are what those two share),
                    mp3.js (YouTube to MP3 link checks), subscribe.js, policies.js,
                    and the /app and /console/ web apps
 tests/             Worker unit tests (npm test); tests/browser/ holds the
