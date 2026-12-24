@@ -710,6 +710,8 @@ General\-purpose chat, independent of the page. Answers stream in as they're wri
 
 Each step is a request, so it counts toward a person's requests per minute, day and month. Against the big-model limits a question counts once (up to 16 steps).
 
+**It keeps the whole conversation.** Every message of the chat goes back to the AI with each new one, together with what it did with its tools and today's date. When a chat gets long (about 20,000 tokens), the older part is condensed in the background into a summary the AI keeps using, and the newest messages stay word for word; "Earlier messages condensed" in the chat opens the summary. `/compact` does it right away. If condensing fails, nothing is lost, and a chat that is too long for the model is condensed and asked again. In the web app and the downloaded file the chat is still there after a reload (up to 30 days, on that device only, with the text files it made; pictures and PDFs have to be attached again); **New chat** and signing out delete it. On other websites it isn't stored, because the site could read it. Condensing runs on gpt-4.1-mini and counts as one request. (The way it works follows [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness), MIT.) Lasting facts about you are separate: see the Memory settings.
+
 **It plays your music.** Owner and admins, in the web app and the downloaded file: "play Blinding Lights", "put on the album Thriller", "play my gym playlist", "pause", "next". Any model works, even one that can't use tools. It picks the closest match, typos included, and starts it by itself, on [Spotify](#spotify), or on [Apple Music](#apple-music) when that's the only one connected (or the one you name). A song goes on with the rest of its album. The answer is just that: "Now playing Blinding Lights by The Weeknd on Spotify".
 
 - **iPhone, with Saints Service closed:** Apple stops a web app's sound when you close it. So with **Spotify**, the AI plays through the phone's own Spotify app whenever Spotify can see it (open the app once first), and that keeps going. **Apple Music** can't be started from outside, so there the music plays in the web app, and the answer has an **Open in Apple Music** link for its own app.
@@ -736,6 +738,7 @@ Type `/` in the Ask AI box and a command menu opens: keep typing to filter it, â
 | `/theme [name]` | Lists themes, or switches to one |
 | `/config [section]` | Opens Settings, e.g. `/config panel` |
 | `/terminal on\|off` | Switches the layout |
+| `/compact` | Condenses the chat into a short summary the AI keeps using |
 | `/clear` | Starts a new conversation |
 | `/help [command]` | Lists commands, or explains one |
 | `/welcome`, `/insights`, `/chat`, `/messages`, `/music`, `/proxy`, `/games`, `/eaglercraft`, `/study`, `/notes`, `/humanize`, `/grammar`, `/saved`, `/admin` | Open that section |
