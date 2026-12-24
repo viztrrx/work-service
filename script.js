@@ -942,6 +942,8 @@ function modelSupportsReasoning(id) { return REASONING_MODELS.has((id || '').tri
       ask: ['feature', 'The thinking always shows while an answer is made, step by step: what it searches for, the sites it finds and opens with what they say, and pictures. When the answer is complete it folds into a tab you can open again. Ask AI can open web pages itself and show real pictures from the web, with where they’re from and a Save button. Code looks like in VS Code: its font and colors, line numbers, a tab, indent guides and colored brackets'] } },
     { at: '2026-12-25T07:00:00-05:00', commit: '', title: 'Ask AI: pictures from the web load', parts: {
       ask: ['fix', 'When a picture can’t be loaded, Ask AI now tries others: from its search, from the picture libraries and from the sites it found. It no longer draws one when you asked for real ones, and links in the thinking read as words'] } },
+    { at: '2026-12-25T09:00:00-05:00', commit: '', title: 'Ask AI opens at your latest messages', parts: {
+      ask: ['fix', 'Opening Ask AI shows the end of your chat, where the newest question and answer are, instead of the top'] } },
   ];
   const PART_NAMES = {
     console: 'Console shell', selection: 'Selection assistant', welcome: 'Welcome', scan: 'Page Insights', ask: 'Ask AI', chat: 'Chat',
@@ -17733,6 +17735,25 @@ function modelSupportsReasoning(id) { return REASONING_MODELS.has((id || '').tri
     chatEl.appendChild(div);
     chatEl.scrollTop = chatEl.scrollHeight;
     return div;
+  }
+
+  // Opening the tab shows the newest message. (While the tab is hidden the list
+  // has no height: it can't be scrolled, and forgets where it was.) Whoever is
+  // at the end stays there when the list changes size (a phone's keyboard) or
+  // something in it loads late; whoever scrolled up is left alone.
+  let chatShown = false, chatAtEnd = true;
+  const chatToEnd = () => { if (chatAtEnd && chatEl.clientHeight) chatEl.scrollTop = chatEl.scrollHeight; };
+  chatEl.addEventListener('scroll', () => { if (chatEl.clientHeight) chatAtEnd = chatEl.scrollHeight - chatEl.scrollTop - chatEl.clientHeight < 40; }, { passive: true });
+  chatEl.addEventListener('load', chatToEnd, true);
+  if (typeof ResizeObserver !== 'undefined') {
+    const ro = new ResizeObserver(() => {
+      const shown = chatEl.clientHeight > 0;
+      if (shown && !chatShown) chatAtEnd = true;
+      chatShown = shown;
+      chatToEnd();
+    });
+    ro.observe(chatEl);
+    gpaCleanups.push(() => ro.disconnect());
   }
 
   // Condenses the older part of this chat on a small model. Gives back how
