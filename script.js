@@ -936,6 +936,8 @@ function modelSupportsReasoning(id) { return REASONING_MODELS.has((id || '').tri
       ask: ['feature', 'Ask AI can write, read, edit and search files, run JavaScript to test it, keep a checklist, ask you a question and hand over the finished files. Owner and admins, in the web app and the downloaded file: ask it to play a song, album, playlist or artist and it starts the closest match by itself on your Spotify, or on Apple Music if that’s the one you connected. On a phone with the Spotify app open, the app plays, so the music goes on when Saints Service is closed'] } },
     { at: '2026-12-24T22:00:00-05:00', commit: '', title: 'Ask AI remembers the whole chat', parts: {
       ask: ['feature', 'Ask AI keeps the whole conversation instead of the last 12 messages, including what it did with its tools. A long chat is condensed into a summary in the background, or right away with /compact. In the web app and the downloaded file your chat is still there after a reload; New chat and signing out delete it'] } },
+    { at: '2026-12-24T23:55:00-05:00', commit: '', title: 'Ask AI: your queue, shuffle and repeat, and code in color', parts: {
+      ask: ['feature', 'Owner and admins: ask it to add a song to the queue, turn shuffle or repeat on or off, pause, skip or set the volume, on Spotify, or on Apple Music if that’s the one you connected. It does it and answers in one short line. For everyone: code in answers and in file previews is colored like in VS Code'] } },
   ];
   const PART_NAMES = {
     console: 'Console shell', selection: 'Selection assistant', welcome: 'Welcome', scan: 'Page Insights', ask: 'Ask AI', chat: 'Chat',
@@ -1991,6 +1993,12 @@ function modelSupportsReasoning(id) { return REASONING_MODELS.has((id || '').tri
       .gpx-file-act .gpa-btn { min-height: 30px; font-size: 12px; padding: 4px 10px; }
       .gpx-file.is-writing .gpx-file-ic { animation: gpx-dot 1.1s ease-in-out infinite; }
       .gpx-file-pre { margin: -2px 0 8px; max-height: 260px; overflow: auto; padding: 8px 10px; border: 1px solid var(--gpa-border); border-radius: 9px; font: 12px/1.5 ui-monospace, Menlo, Consolas, monospace; white-space: pre-wrap; }
+      /* Code colors: VS Code's Dark+ and Light+ */
+      .gpx-code pre, .gpx-file-pre.is-code { background: #1e1e1e; color: #d4d4d4; tab-size: 4; }
+      .gpx-code pre *, .gpx-file-pre * { font-family: inherit; }
+      .gpx-light .gpx-code pre, .gpx-light .gpx-file-pre.is-code { background: #fff; color: #1f1f1f; }
+      .c-com { color: #6a9955; } .c-str { color: #ce9178; } .c-esc { color: #d7ba7d; } .c-num { color: #b5cea8; } .c-kw { color: #569cd6; } .c-ctl { color: #c586c0; } .c-fn { color: #dcdcaa; } .c-ty { color: #4ec9b0; } .c-var { color: #9cdcfe; } .c-con { color: #4fc1ff; } .c-re { color: #d16969; } .c-tag { color: #569cd6; } .c-att { color: #9cdcfe; } .c-sel { color: #d7ba7d; } .c-pun { color: #808080; } .c-add { color: #81b88b; } .c-del { color: #f07178; }
+      .gpx-light .c-com { color: #008000; } .gpx-light .c-str { color: #a31515; } .gpx-light .c-esc { color: #b7600a; } .gpx-light .c-num { color: #098658; } .gpx-light .c-kw { color: #0000ff; } .gpx-light .c-ctl { color: #af00db; } .gpx-light .c-fn { color: #795e26; } .gpx-light .c-ty { color: #267f99; } .gpx-light .c-var { color: #001080; } .gpx-light .c-con { color: #0070c1; } .gpx-light .c-re { color: #811f3f; } .gpx-light .c-tag { color: #800000; } .gpx-light .c-att { color: #c80000; } .gpx-light .c-sel { color: #800000; } .gpx-light .c-pun { color: #6e6e6e; } .gpx-light .c-add { color: #116329; } .gpx-light .c-del { color: #b31d28; }
       .gpx-extras { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; white-space: normal; }
       .gpx-extras:empty { display: none; }
       .gpx-gen { margin: 0; display: flex; flex-direction: column; gap: 6px; }
@@ -5974,6 +5982,7 @@ function modelSupportsReasoning(id) { return REASONING_MODELS.has((id || '').tri
       themeFadeTimer = setTimeout(() => panel.classList.remove('gpa-theming', 'gpa-theming-fast'), opts.fast ? 240 : 520);
     }
     writeTokens(tokenCss(tk, appearance));
+    panel.classList.toggle('gpx-light', isLightSurface());
     if (typeof applyMiniColorMode === 'function') applyMiniColorMode();
     if (typeof onThemeApplied === 'function') onThemeApplied();
   }
@@ -10529,6 +10538,7 @@ function modelSupportsReasoning(id) { return REASONING_MODELS.has((id || '').tri
   // ---- Ask AI's tools ----
   const toolObj = (properties, required) => ({ type: 'object', properties, required, additionalProperties: false });
   const toolStr = (description) => ({ type: 'string', description });
+  const MUSIC_ACTIONS = ['pause', 'resume', 'next', 'previous', 'shuffle_on', 'shuffle_off', 'repeat_all', 'repeat_one', 'repeat_off', 'volume', 'volume_up', 'volume_down'];
   const ASK_FUNCTIONS = [
     ['write', 'Create or fully replace a text file in the workspace. For Word use .docx (plain text, # headings, - bullets), for Excel .xlsx (comma-separated rows).', toolObj({ file_path: toolStr('For example "index.html" or "src/app.js".'), content: toolStr('The whole file.') }, ['file_path', 'content'])],
     ['read', 'Read a workspace file, with line numbers.', toolObj({ file_path: toolStr('The file.'), offset: { type: 'integer', description: 'First line, from 1.' }, limit: { type: 'integer', description: 'How many lines (up to 2000).' } }, ['file_path'])],
@@ -10540,7 +10550,8 @@ function modelSupportsReasoning(id) { return REASONING_MODELS.has((id || '').tri
     ['ask_user_question', 'Ask the user one short question and wait for the answer. Only when you can’t go on without it.', toolObj({ question: toolStr('The question.'), options: { type: 'array', items: { type: 'string' }, description: 'Up to 4 short answers to pick from.' } }, ['question'])],
     ['present', 'Hand finished workspace files to the user, with Download and Preview. Call it once the files are done.', toolObj({ files: { type: 'array', items: { type: 'string' }, description: 'Paths, the most important first (up to 6).' } }, ['files'])],
     ['play_music', 'Play music on the Spotify or Apple Music account the user has connected. It finds the closest match and starts it. Use it whenever the user asks to play or put on a song, album, playlist or artist.', toolObj({ title: toolStr('The name of the song, album or playlist, or of the artist when kind is artist. Fix obvious typos.'), artist: toolStr('Who it’s by, if the user said so or you’re sure.'), kind: { type: 'string', enum: ['song', 'album', 'playlist', 'artist'], description: 'song unless the user means something else.' }, service: { type: 'string', enum: ['spotify', 'apple_music'], description: 'Only if the user named one.' }, device: toolStr('Only if the user named one, such as "phone" or "computer" (Spotify only).'), more: { type: 'boolean', description: 'true only if the user also asked for something besides music in this message.' } }, ['title', 'kind'])],
-    ['music_control', 'Pause, resume or skip the music that is playing.', toolObj({ action: { type: 'string', enum: ['pause', 'resume', 'next', 'previous'] } }, ['action'])]
+    ['queue_music', 'Add a song or album to the queue of the user’s Spotify or Apple Music, without stopping what is playing. Use it for “add … to the queue”, “queue …”, “play … next” or “play … after this”. Call it once for each song.', toolObj({ title: toolStr('The name of the song or album. Fix obvious typos.'), artist: toolStr('Who it’s by, if the user said so or you’re sure.'), kind: { type: 'string', enum: ['song', 'album'], description: 'song unless the user means an album.' }, next: { type: 'boolean', description: 'true if it should play right after the current song.' }, service: { type: 'string', enum: ['spotify', 'apple_music'], description: 'Only if the user named one.' }, more: { type: 'boolean', description: 'true only if the user also asked for something besides music in this message.' } }, ['title', 'kind'])],
+    ['music_control', 'Control the music: pause, resume, skip, go back, shuffle, repeat, volume.', toolObj({ action: { type: 'string', enum: MUSIC_ACTIONS, description: 'repeat_all for “repeat” or “loop”; repeat_one for “repeat this song”.' }, volume: { type: 'integer', description: '0 to 100, for the action volume.' }, service: { type: 'string', enum: ['spotify', 'apple_music'], description: 'Only if the user named one.' }, more: { type: 'boolean', description: 'true only if the user also asked for something besides music in this message.' } }, ['action'])]
   ].map(([name, description, parameters]) => ({ type: 'function', name, description, parameters, strict: false }));
 
   // ---- The workspace ----
@@ -10677,14 +10688,16 @@ function modelSupportsReasoning(id) { return REASONING_MODELS.has((id || '').tri
     });
     return best;
   }
-  // A model that can't call tools says it in its answer: PLAY_MUSIC: {"title":…}
-  function takePlayLine(text) {
-    let play = null;
-    const rest = String(text || '').replace(/^[ \t>*`-]*PLAY_MUSIC:[ \t]*(.*)$/gim, (all, json) => {
-      try { const v = JSON.parse(json.replace(/[`*\s]+$/, '')); if (!play && v && typeof v.title === 'string' && v.title.trim()) play = v; } catch (e) { /* not something to play */ }
+  // A model that can't call tools says it in its answer: PLAY_MUSIC: {"title":…},
+  // QUEUE_MUSIC: {"title":…} or MUSIC_CONTROL: {"action":…}, one to a line.
+  function takeMusicLines(text) {
+    const calls = [];
+    const rest = String(text || '').replace(/^[ \t>*`-]*(PLAY_MUSIC|QUEUE_MUSIC|MUSIC_CONTROL):[ \t]*(.*)$/gim, (all, tool, json) => {
+      const name = tool.toLowerCase();
+      try { const v = JSON.parse(json.replace(/[`*\s]+$/, '')), x = v && (name === 'music_control' ? v.action : v.title); if (calls.length < 10 && typeof x === 'string' && x.trim()) calls.push({ name, args: v }); } catch (e) { /* not something to do */ }
       return '';
     });
-    return { play, text: play ? rest.replace(/\n{3,}/g, '\n\n').trim() : String(text || '') };
+    return { calls, text: calls.length ? rest.replace(/\n{3,}/g, '\n\n').trim() : String(text || '') };
   }
   // ---- end ask-tools ----
 
@@ -10791,6 +10804,181 @@ function modelSupportsReasoning(id) { return REASONING_MODELS.has((id || '').tri
   // OpenAI's ways of saying "that's more than the model can read".
   const tooLongError = (e) => /context.{0,3}(length|window)|maximum context|too many tokens|string_above_max|input.{0,20}too (long|large)|reduce the length/i.test(String((e && e.message) || e));
   // ---- end ask-context ----
+
+  // ---- code-colors (copy of web/code-colors.js; tests/code-colors.test.mjs keeps them the same) ----
+  // ---- Code colors ----
+  // Kinds: com comment, str string, esc escape, num number, kw keyword, ctl control
+  // flow, fn function, ty type, var name, con CONSTANT, re regular expression,
+  // tag / att markup, sel CSS selector, pun quiet punctuation, add / del diff lines,
+  // '' plain.
+  const CODE_LANGS = { javascript: 'js', mjs: 'js', cjs: 'js', node: 'js', jsx: 'js', typescript: 'js', ts: 'js', tsx: 'js', python: 'py', python3: 'py', pyw: 'py', htm: 'html', xml: 'html', svg: 'html', vue: 'html', svelte: 'html', xhtml: 'html',
+    scss: 'css', less: 'css', jsonc: 'json', json5: 'json', webmanifest: 'json', sh: 'sh', bash: 'sh', shell: 'sh', zsh: 'sh', console: 'sh', yml: 'yaml', toml: 'yaml', ini: 'yaml', cfg: 'yaml', conf: 'yaml', env: 'yaml',
+    'c++': 'cpp', cc: 'cpp', cxx: 'cpp', h: 'cpp', hpp: 'cpp', c: 'cpp', arduino: 'cpp', ino: 'cpp', 'c#': 'cs', csharp: 'cs', golang: 'go', rs: 'rust', kt: 'kotlin', kts: 'kotlin', rb: 'ruby', patch: 'diff', markdown: 'md', mysql: 'sql', postgresql: 'sql', postgres: 'sql', sqlite: 'sql', ps1: 'sh', powershell: 'sh', r: 'py' };
+  const codeSet = (s) => new Set(s.split(' '));
+  const CTL = 'if else for while do switch case default break continue return try catch finally throw goto';
+  const CODE_WORDS = {
+    js: [CTL + ' import export from as await yield with', 'const let var function class extends new this super typeof instanceof in of void delete async static get set null undefined true false NaN Infinity interface type enum implements private public protected readonly abstract declare namespace keyof satisfies is infer debugger', 'string number boolean any unknown never object symbol bigint'],
+    py: ['if elif else for while break continue return try except finally raise with as import from pass yield await assert match case del', 'def class lambda and or not in is None True False global nonlocal async self cls', 'int str float bool list dict set tuple bytes object type range Exception'],
+    java: [CTL + ' import package assert yield', 'class interface enum extends implements new this super instanceof null true false public private protected static final abstract synchronized volatile transient native throws record sealed permits var void int long short byte char float double boolean', ''],
+    cpp: [CTL + ' co_await co_return co_yield', 'class struct union enum namespace using template typename new delete this nullptr NULL true false public private protected virtual override final static const constexpr inline extern volatile mutable explicit friend operator sizeof typedef auto register signed unsigned void int long short char float double bool wchar_t noexcept static_cast dynamic_cast const_cast reinterpret_cast', 'string vector map set size_t uint8_t uint16_t uint32_t uint64_t int8_t int16_t int32_t int64_t'],
+    cs: [CTL + ' foreach using yield await', 'class struct interface enum namespace new this base null true false public private protected internal static readonly const abstract virtual override sealed partial async in out ref is as typeof var void int long short byte char float double decimal bool string object get set init record where params delegate event', ''],
+    go: ['if else for switch case default break continue return goto fallthrough select defer go range import package', 'func var const type struct interface map chan nil true false iota', 'string int int8 int16 int32 int64 uint uint8 uint16 uint32 uint64 float32 float64 bool byte rune error any'],
+    rust: ['if else for while loop match break continue return await use in', 'fn let mut const static struct enum trait impl type pub mod crate self super where as ref move async dyn unsafe extern true false', 'i8 i16 i32 i64 i128 isize u8 u16 u32 u64 u128 usize f32 f64 bool char str'],
+    swift: [CTL + ' guard import defer repeat where await', 'func let var class struct enum protocol extension init deinit self super nil true false static public private fileprivate internal open override mutating lazy weak in is as inout async throws some any', ''],
+    kotlin: [CTL + ' when import package', 'fun val var class object interface data sealed enum override open abstract private public internal protected companion init this super null true false is as in out by lazy suspend inline const constructor', ''],
+    php: [CTL + ' foreach endif endforeach endwhile elseif include require include_once require_once use yield match', 'function fn class interface trait extends implements new public private protected static final abstract const echo print array null true false namespace as instanceof isset unset empty global var int string bool float void', ''],
+    ruby: ['if elsif else unless case when while until for break next return begin rescue ensure raise end do then yield require require_relative in redo retry', 'def class module self super nil true false and or not attr_accessor attr_reader attr_writer include extend new lambda proc alias', ''],
+    sh: ['if then elif else fi for while until do done case esac in return break continue exit', 'function local export declare readonly unset set source alias true false', ''],
+    sql: ['', 'select from where and or not in is null insert into values update set delete create table drop alter add column primary key foreign references unique index view join left right inner outer full cross on as group by order having limit offset union all distinct case when then else end exists between like default constraint check if begin commit rollback with returning asc desc true false cascade', 'int integer bigint smallint text varchar char boolean date timestamp datetime decimal numeric real float double serial uuid json jsonb blob']
+  };
+  const CODE_END = '(?![\\s\\S])';
+  const Q2 = '"(?:\\\\[\\s\\S]|[^"\\\\\\n])*"?', Q1 = "'(?:\\\\[\\s\\S]|[^'\\\\\\n])*'?";
+  const BLOCK_COM = '/\\*[\\s\\S]*?(?:\\*/|' + CODE_END + ')', NUM = '(?:0[xX][\\da-fA-F_]+|0[bB][01_]+|0[oO][0-7_]+|(?:\\d[\\d_]*)?\\.?\\d[\\d_]*(?:[eE][+-]?\\d+)?)[a-zA-Z%]{0,4}\\b';
+  const WORD = '[A-Za-z_$\\u00a1-\\uffff][\\w$\\u00a1-\\uffff]*';
+  const codeRules = (list) => ({ kinds: list.map((r) => r[0]), re: new RegExp(list.map((r) => '(' + r[1] + ')').join('|'), 'gm') });
+  const slashes = [['com', '//.*'], ['com', BLOCK_COM]], hash = [['com', '#.*']], rest = [['num', NUM], ['word', WORD]];
+  const CODE_RULES = {
+    js: codeRules([...slashes, ['tpl', '`'], ['str', Q2], ['str', Q1], ['jsx', '</?(?:[A-Za-z][\\w.-]*)?(?=[\\s/>])'], ['re', '/(?![/*])(?:\\\\.|\\[(?:\\\\.|[^\\]\\\\\\n])*\\]|[^/\\\\\\n[])+/[a-z]*'], ['ty', '@' + WORD], ...rest]),
+    py: codeRules([...hash, ['str', '[rbfuRBFU]{0,2}(?:"""[\\s\\S]*?(?:"""|' + CODE_END + ")|'''[\\s\\S]*?(?:'''|" + CODE_END + '))'], ['str', '[rbfuRBFU]{0,2}(?:' + Q2 + '|' + Q1 + ')'], ['fn', '^[ \\t]*@[\\w.]+'], ...rest]),
+    cpp: codeRules([...slashes, ['ctl', '^[ \\t]*#[ \\t]*\\w+'], ['str', '<[\\w./+-]+\\.?\\w*>(?=[ \\t]*$)'], ['str', Q2], ['str', Q1], ...rest]),
+    rust: codeRules([...slashes, ['ctl', '#!?\\[[^\\]\\n]*\\]'], ['str', 'b?' + Q2], ['str', "'(?:\\\\[^\\n']+|[^'\\\\\\n])'"], ['ty', "'\\w+"], ['fn', WORD + '!(?=[\\s([{])'], ...rest]),
+    go: codeRules([...slashes, ['str', '`[^`]*`?'], ['str', Q2], ['str', Q1], ...rest]),
+    php: codeRules([...slashes, ['com', '#(?!\\[).*'], ['kw', '<\\?(?:php|=)?|\\?>'], ['str', Q2], ['str', Q1], ['var', '\\$\\w+'], ...rest]),
+    ruby: codeRules([...hash, ['str', Q2], ['str', Q1], ['var', '[@$]{1,2}\\w+'], ['con', ':[A-Za-z_]\\w*'], ...rest]),
+    c: codeRules([...slashes, ['ty', '@' + WORD], ['str', '"""[\\s\\S]*?(?:"""|' + CODE_END + ')'], ['str', '[$@]{0,2}' + Q2], ['str', Q1], ...rest]),
+    sh: codeRules([['com', '(?:^|[ \\t])#.*'], ['str', '"(?:\\\\[\\s\\S]|[^"\\\\])*"?'], ['str', "'[^']*'?"], ['var', '\\$(?:\\{[^}\\n]*\\}?|\\w+|[@*#?$!-])'], ['att', '(?:^|[ \\t])--?[A-Za-z][\\w-]*'], ['cmd', '(?:^|[|;&(]|\\$\\()[ \\t]*[A-Za-z_][\\w./-]*(?![\\w./=-])'], ['num', '\\b\\d+\\b'], ['word', '[A-Za-z_][\\w./-]*']]),
+    sql: codeRules([['com', '--.*'], ['com', BLOCK_COM], ['str', "'(?:''|[^'])*'?"], ['var', '"[^"\\n]*"?|`[^`\\n]*`?'], ...rest]),
+    json: codeRules([...slashes, ['var', '"(?:\\\\.|[^"\\\\\\n])*"(?=\\s*:)'], ['str', Q2], ['num', '-?\\d[\\d.]*(?:[eE][+-]?\\d+)?'], ['kw', '\\b(?:true|false|null)\\b']]),
+    yaml: codeRules([['com', '(?:^|[ \\t])[#;].*'], ['ty', '^[ \\t]*\\[[^\\]\\n]*\\]+[ \\t]*$'], ['var', '^[ \\t]*(?:- +)*[\\w"\'][\\w."\'/ -]{0,80}(?=[ \\t]*(?::(?:[ \\t]|$)|=))'], ['str', Q2], ['str', Q1], ['kw', '\\b(?:true|false|null|yes|no|on|off)\\b'], ['num', '\\b\\d[\\d.]*\\b'], ['ctl', '^---$|^\\.\\.\\.$']]),
+    css: codeRules([['com', BLOCK_COM], ['com', '(?:^|[ \\t])//.*'], ['ctl', '@[\\w-]+'], ['sel', '[^\\s{};@/,][^{};@]{0,300}(?=\\{)'], ['att', '(?:--|\\$)?[A-Za-z][\\w-]*(?=\\s*:[^{};\\n]{0,400}(?:[;}\\n]|' + CODE_END + '))|--[\\w-]+'], ['str', Q2], ['str', Q1], ['str', '#[\\da-fA-F]{3,8}\\b'], ['num', '[+-]?(?:\\d+\\.?\\d*|\\.\\d+)(?:%|[a-z]+)?'], ['kw', '!important'], ['fn', '[A-Za-z][\\w-]*(?=\\()'], ['str', '[A-Za-z][\\w-]*']]),
+    diff: codeRules([['ty', '^(?:diff |index |---|\\+\\+\\+).*'], ['kw', '^@@.*'], ['add', '^\\+.*'], ['del', '^-.*']]),
+    md: codeRules([['str', '^[ \\t]*```[\\s\\S]*?(?:^[ \\t]*```|' + CODE_END + ')'], ['kw', '^#{1,6} .*'], ['str', '`[^`\\n]+`'], ['ctl', '^[ \\t]*(?:[-*+]|\\d+\\.) '], ['com', '^> .*'], ['ty', '\\*\\*[^*\\n]+\\*\\*'], ['fn', '\\[[^\\]\\n]{0,200}\\]\\([^)\\n]{0,500}\\)']])
+  };
+  const CODE_FAMILY = { java: 'c', cs: 'c', swift: 'c', kotlin: 'c' };
+  const codeWords = {};
+  // Which language: what the block says, or a guess when it says nothing.
+  function codeLang(lang, text) {
+    const l = String(lang || '').toLowerCase();
+    const id = CODE_LANGS[l] || l;
+    if (id === 'html' || CODE_RULES[CODE_FAMILY[id] || id]) return id;
+    if (l && l !== 'code') return '';
+    const t = String(text || '').slice(0, 3000);
+    if (/^\s*<(?:!doctype|html|\?xml|svg|div|head|body|[a-z][\w-]*[\s>][\s\S]*<\/)/i.test(t)) return 'html';
+    if (/^\s*[[{]\s*(?:"[^"\n]*"\s*[:,\]]|[[{\d])/.test(t)) return 'json';
+    if (/^\s*#include\b/m.test(t)) return 'cpp';
+    if (/^\s*(?:def \w+\(.*|class \w+.*|from \w+ import .*|(?:if|for|while) .*:)\s*$/m.test(t)) return 'py';
+    if (/^\s*(?:const|let|var) \w+ =|^\s*(?:async )?function\b|=> *[{(]|console\.log\(/m.test(t)) return 'js';
+    if (/^\s*(?:SELECT\b[\s\S]*\bFROM|CREATE TABLE|INSERT INTO)\b/i.test(t)) return 'sql';
+    if (/^\s*(?:\$ |#!\/bin\/|npm |git |cd |sudo |curl )/m.test(t)) return 'sh';
+    return '';
+  }
+  function codeParts(text, lang) {
+    const src = String(text === undefined || text === null ? '' : text), out = [];
+    const put = (k, v) => { if (!v) return; const l = out[out.length - 1]; if (l && l[0] === k) l[1] += v; else out.push([k, v]); };
+    const id = codeLang(lang, src);
+    if (!id) { put('', src); return out; }
+    if (id === 'html') markup(src, put); else scan(src, id, put);
+    return out;
+  }
+  // Strings, with their escapes in another color.
+  function quoted(v, put) {
+    let last = 0;
+    for (const m of v.matchAll(/\\(?:u\{[\da-fA-F]+\}|u[\da-fA-F]{4}|x[\da-fA-F]{2}|[\s\S])/g)) { put('str', v.slice(last, m.index)); put('esc', m[0]); last = m.index + m[0].length; }
+    put('str', v.slice(last));
+  }
+  // `text ${code} text`: from the backtick at i. Gives back where it ends.
+  function template(src, i, put, deep) {
+    let from = i, k = i + 1;
+    while (k < src.length) {
+      const c = src[k];
+      if (c === '\\') { k += 2; continue; }
+      if (c === '`') { quoted(src.slice(from, k + 1), put); return k + 1; }
+      if (c === '$' && src[k + 1] === '{') {
+        const end = codeEnd(src, k + 2);
+        quoted(src.slice(from, k), put); put('kw', '${');
+        scan(src.slice(k + 2, end), 'js', put, deep + 1);
+        if (end < src.length) put('kw', '}');
+        from = k = Math.min(end + 1, src.length); continue;
+      }
+      k++;
+    }
+    quoted(src.slice(from), put);
+    return src.length;
+  }
+  // The "}" that closes a ${ whose code starts at k (or the end of the text).
+  function codeEnd(src, k) {
+    const inside = ['{'];   // open braces and templates
+    for (; k < src.length; k++) {
+      const c = src[k], top = inside[inside.length - 1];
+      if (c === '\\') k++;
+      else if (top === '`') { if (c === '`') inside.pop(); else if (c === '$' && src[k + 1] === '{') { inside.push('{'); k++; } }
+      else if (c === '`' || c === '{') inside.push(c);
+      else if (c === '}') { inside.pop(); if (!inside.length) return k; }
+      else if (c === '"' || c === "'") { let e = k + 1; while (e < src.length && src[e] !== c && src[e] !== '\n') e += src[e] === '\\' ? 2 : 1; if (src[e] === c) k = e; }
+    }
+    return src.length;
+  }
+  function scan(src, id, put, deep = 0) {
+    if (deep > 8) { put('', src); return; }
+    const { kinds, re: rule } = CODE_RULES[CODE_FAMILY[id] || id], re = new RegExp(rule.source, rule.flags);
+    if (!codeWords[id] && CODE_WORDS[id]) codeWords[id] = CODE_WORDS[id].map(codeSet);
+    const words = codeWords[id] || [new Set(), new Set(), new Set()], low = id === 'sql';
+    let last = 0, before = '', m;   // before: the last thing that wasn't a space or comment
+    const gap = (v) => { put('', v); const t = v.trim(); if (t) before = t; };
+    // After a name, a number or a closing bracket, "/" divides and "<" compares.
+    const value = (t) => /[\w$)\]"'`]$/.test(t) && !/^(?:return|case|typeof|in|of|do|else|await|yield|default|export)$/.test(t);
+    while ((m = re.exec(src))) {
+      const v = m[0], kind = kinds[m.findIndex((x, i) => i && x !== undefined) - 1];
+      if (!v) { re.lastIndex++; continue; }
+      if ((kind === 're' || kind === 'jsx') && value(src.slice(last, m.index).trim() || before)) { re.lastIndex = m.index + 1; continue; }
+      gap(src.slice(last, m.index));
+      last = m.index + v.length;
+      if (kind === 'tpl') { last = re.lastIndex = template(src, m.index, put, deep); before = '`'; continue; }
+      if (kind === 'com') { put('com', v); continue; }
+      if (kind === 'str') quoted(v, put);
+      else if (kind === 'jsx') { const n = /^<\/?/.exec(v)[0]; put('pun', n); put(/^[A-Z]/.test(v.slice(n.length)) ? 'ty' : 'tag', v.slice(n.length)); }
+      else if (kind === 'cmd') { const w = /[A-Za-z_][\w./-]*$/.exec(v)[0]; put('', v.slice(0, -w.length)); put(words[0].has(w) ? 'ctl' : words[1].has(w) ? 'kw' : 'fn', w); before = w; continue; }
+      else if (kind === 'word') {
+        const w = low ? v.toLowerCase() : v, called = /^\s*\(/.test(src.slice(last, last + 20)), member = /(?:\.|->|::)$/.test(before) && id !== 'sh';
+        const plain = id === 'sh' || low;
+        put(id === 'sh' && /^(?:if|then|elif|else|while|until|do|sudo|exec|time|xargs)$/.test(before) && !words[0].has(w) ? 'fn' : !member && words[0].has(w) ? 'ctl' : !member && words[1].has(w) ? 'kw' : !member && words[2].has(w) ? 'ty' : /^(?:def|fn|func|function|fun)$/.test(before) ? 'fn'
+          : /^(?:class|struct|interface|enum|trait|type|extends|implements|new)$/.test(before) && !plain ? 'ty' : called ? (/^[A-Z]/.test(v) && !low && id !== 'go' && id !== 'cs' ? 'ty' : 'fn') : plain ? '' : /^[A-Z][A-Z\d_]+$/.test(v) ? 'con' : /^[A-Z]/.test(v) ? 'ty' : 'var', v);
+      } else put(kind, v);
+      before = v.trim() || before;
+    }
+    gap(src.slice(last));
+  }
+  // HTML and XML, with the script and style in them.
+  function markup(src, put) {
+    const re = /<!--[\s\S]*?(?:-->|(?![\s\S]))|<![^>]*>?|<\?[\s\S]*?(?:\?>|(?![\s\S]))|<\/?[A-Za-z][\w:.-]*|&(?:#x?[\da-fA-F]+|\w+);/g;
+    let last = 0, m;
+    while ((m = re.exec(src))) {
+      put('', src.slice(last, m.index)); last = re.lastIndex;
+      const v = m[0];
+      if (v.startsWith('<!--')) { put('com', v); continue; }
+      if (v[0] === '&') { put('kw', v); continue; }
+      if (v[1] === '!' || v[1] === '?') { put('pun', v); continue; }
+      const n = v[1] === '/' ? 2 : 1, name = v.slice(n);
+      put('pun', v.slice(0, n)); put('tag', name);
+      const at = /("[^"]*"?|'[^']*'?)|(\/?>)|([^\s"'=<>/]+)|([\s=/]+|<)/g; at.lastIndex = last;
+      let a, value = false;
+      while ((a = at.exec(src)) && a.index === last) {
+        if (a[0] === '<') break;
+        last = at.lastIndex;
+        if (a[2]) { put('pun', a[2]); break; }
+        put(a[1] ? 'str' : a[3] ? (value ? 'str' : 'att') : '', a[0]);
+        value = a[4] ? /=\s*$/.test(a[0]) : false;
+      }
+      if (n === 1 && /^(?:script|style)$/i.test(name) && src[last - 1] === '>' && src[last - 2] !== '/') {
+        const end = src.slice(last).search(new RegExp('</' + name, 'i')), inside = end < 0 ? src.slice(last) : src.slice(last, last + end);
+        scan(inside, /style/i.test(name) ? 'css' : /^\s*[{[]\s*["[{]/.test(inside) ? 'json' : 'js', put);
+        last += inside.length;
+      }
+      re.lastIndex = last;
+    }
+    put('', src.slice(last));
+  }
+  // ---- end code-colors ----
 
   // ---- Streaming answers with live thinking ----------------------------------
   // The Ask AI tab streams its answer from the Responses API, with the model's
@@ -14591,10 +14779,12 @@ function modelSupportsReasoning(id) { return REASONING_MODELS.has((id || '').tri
   });
 
   // Another device's state has to be asked for; this tab's is pushed to us.
-  let spPolling = false;
-  async function spPoll() {
-    if (!sp.on || spPolling || (sp.now && sp.now.local && !sp.now.paused)) return;
-    spPolling = true;
+  let spPolling = null;
+  function spPoll() {
+    if (!sp.on || (spHere() && !sp.now.paused)) return Promise.resolve();
+    return spPolling || (spPolling = spAskState().finally(() => { spPolling = null; }));
+  }
+  async function spAskState() {
     try {
       const d = await spApi('/me/player');
       if (d && d.item && d.device && d.device.id !== sp.localId) {
@@ -14607,7 +14797,6 @@ function modelSupportsReasoning(id) { return REASONING_MODELS.has((id || '').tri
         }
       } else if (!d && sp.now && !sp.now.local) { sp.now = null; spRenderNow(); }
     } catch (e) { if (e.status !== 429 && sp.on && !sp.now) spSay(e.message); }
-    finally { spPolling = false; }
   }
   setInterval(() => { if (sp.on && spActive()) spPoll(); }, 6000);
 
@@ -14644,7 +14833,9 @@ function modelSupportsReasoning(id) { return REASONING_MODELS.has((id || '').tri
     if (sp.device) setTimeout(spPoll, 700);
     return '';
   }
-  const spDevice = () => (sp.now && sp.now.local ? sp.localId : (sp.now && sp.now.deviceId) || (sp.device && sp.device.id) || sp.localId);
+  // (sp.device with this tab's song still showing: it was just moved there.)
+  const spHere = () => !!sp.now && sp.now.local && !sp.device;
+  const spDevice = () => (spHere() ? sp.localId : (sp.now && sp.now.deviceId) || (sp.device && sp.device.id) || sp.localId);
   async function spDo(verb, method, query, after) {
     try { await spApi('/me/player/' + verb, { ...query, device_id: spDevice() }, method); if (after) after(); if (!sp.now || !sp.now.local) setTimeout(spPoll, 600); }
     catch (e) { spSay(e.message); }
@@ -14849,9 +15040,11 @@ function modelSupportsReasoning(id) { return REASONING_MODELS.has((id || '').tri
     drm: 'This browser can’t play Apple Music (protected audio is off or missing).',
     subscription: 'Playing needs an Apple Music subscription. You can still look around.'
   };
+  const amAdding = new Map();   // adding to the queue: number → what waits for the player's answer
   amHeard(async (type, data) => {
     if (type === 'token') { try { const d = await amCall('/token'); amPost('token', { developer: d.developer, user: d.user, store: d.store }); } catch (err) { amSay(err.message); } }
     else if (type === 'ready') amIsReady('here');
+    else if (type === 'added') { const f = amAdding.get(data.n); if (f) f(data.ok); }
     else if (type === 'queue') { am.queue = data.items; am.at = data.at; am.from = data.from; if (am.view && am.view[0] === 'queue' && am.on) amGo('queue', undefined, true); }
     else if (type === 'error') { if (data.fatal) amCantPlay(AM_FAIL[data.kind] || 'Playing here isn’t working.'); else amSay(AM_FAIL[data.kind] || 'Apple Music couldn’t play that one.'); }
     else if (type === 'state') {
@@ -15001,7 +15194,7 @@ function modelSupportsReasoning(id) { return REASONING_MODELS.has((id || '').tri
     if (live() && !n) amNote(album ? 'No songs here.' : 'This playlist is empty.');
   }
 
-  // ---- Ask AI's play_music and music_control ----------------------------------
+  // ---- Ask AI's play_music, queue_music and music_control ----------------------------------
   // On the account the person has connected: Spotify, or Apple Music when that's
   // the only one (or the one they named). It starts by itself, without asking.
   const [spKit, amKit] = streams;
@@ -15011,10 +15204,11 @@ function modelSupportsReasoning(id) { return REASONING_MODELS.has((id || '').tri
   async function spLookup(title, artist, kind) {
     const mine = kind === 'playlist' ? (sp.playlists.length ? sp.playlists : (((await spApi('/me/playlists', { limit: 50 })) || {}).items || [])).filter(Boolean) : [];
     const as = {
-      song: (t) => ({ name: t.name, by: spNames(t.artists), kind: 'song', images: t.album && t.album.images, link: ['track', t.id],
+      song: (t) => ({ name: t.name, by: spNames(t.artists), kind: 'song', images: t.album && t.album.images, link: ['track', t.id], songs: () => [t.uri],
         // The song, then the rest of its album.
         play: () => spPlay(t.album && t.album.uri ? { context_uri: t.album.uri, offset: { uri: t.uri } } : { uris: [t.uri] }) }),
-      album: (a) => ({ name: a.name, by: spNames(a.artists), kind: 'album', images: a.images, link: ['album', a.id], play: () => spPlay({ context_uri: a.uri }) }),
+      album: (a) => ({ name: a.name, by: spNames(a.artists), kind: 'album', images: a.images, link: ['album', a.id], play: () => spPlay({ context_uri: a.uri }),
+        songs: async () => ((((await spApi('/albums/' + a.id)) || {}).tracks || {}).items || []).filter((t) => t && t.uri).map((t) => t.uri) }),
       playlist: (p) => ({ name: p.name, by: (p.owner && p.owner.display_name) || '', kind: 'playlist', images: p.images, link: ['playlist', p.id], play: () => spPlay({ context_uri: p.uri }) }),
       artist: (a) => ({ name: a.name, by: '', kind: 'artist', images: a.images, link: ['artist', a.id], play: () => spPlay({ context_uri: a.uri }) })
     };
@@ -15027,9 +15221,10 @@ function modelSupportsReasoning(id) { return REASONING_MODELS.has((id || '').tri
   }
   async function amLookup(title, artist, kind) {
     const mine = kind === 'playlist' ? (am.playlists.length ? am.playlists : amData(await amApi('/me/library/playlists', { limit: 100 })).map(amCol)) : [];
-    const col = (k) => (c) => ({ name: c.name, by: c.by, kind: k, images: c.images, link: [k, c.id], play: () => amPlay({ [k]: c.id }) });
+    const col = (k) => (c) => ({ name: c.name, by: c.by, kind: k, images: c.images, link: [k, c.id], play: () => amPlay({ [k]: c.id }),
+      songs: async () => amData(await amApi((amIsLib(c.id) ? '/me/library/' : '/catalog/') + k + 's/' + c.id + '/tracks', { limit: 100 })).map(amSong).filter((t) => t.uri).map((t) => t.id) });
     const as = {
-      song: (r) => { const t = amSong(r); return { name: t.name, by: spNames(t.artists), kind: 'song', images: t.album.images, link: ['song', t.id], ok: !!t.uri, play: () => amPlay(t.album.id ? { album: t.album.id, start: t.id } : { songs: [t.id], start: 0 }) }; },
+      song: (r) => { const t = amSong(r); return { name: t.name, by: spNames(t.artists), kind: 'song', images: t.album.images, link: ['song', t.id], ok: !!t.uri, songs: () => [t.id], play: () => amPlay(t.album.id ? { album: t.album.id, start: t.id } : { songs: [t.id], start: 0 }) }; },
       album: (r) => col('album')(amCol(r)), playlist: (r) => col('playlist')(amCol(r)),
       artist: (r) => { const c = amCol(r); return { name: c.name, by: '', kind: 'artist', images: c.images, link: ['artist', c.id], play: async () => { const songs = amData(await amApi('/catalog/artists/' + c.id + '/view/top-songs', { limit: 20 })).map(amSong).filter((t) => t.uri); return songs.length ? amPlay({ songs: songs.map((t) => t.id), start: 0 }) : 'Apple Music has no songs to play by ' + c.name + '.'; } }; }
     };
@@ -15040,8 +15235,8 @@ function modelSupportsReasoning(id) { return REASONING_MODELS.has((id || '').tri
     };
     return { mine: mine.map(col('playlist')), look };
   }
-  // The closest thing to what was asked for, or null.
-  async function streamFind(kit, title, artist, kind) {
+  // The closest thing to what was asked for, or null. only: of that kind.
+  async function streamFind(kit, title, artist, kind, only) {
     const { mine, look } = await (kit === spKit ? spLookup : amLookup)(title, artist, kind);
     const own = closestMatch(mine, title, artist);   // "my gym playlist" is theirs, not a stranger's
     if (own && own.score >= 0.6) return own;
@@ -15050,7 +15245,7 @@ function modelSupportsReasoning(id) { return REASONING_MODELS.has((id || '').tri
       const found = await look(q);
       const here = closestMatch(found[kind], title, artist);
       if (here && (!best || here.score > best.score)) best = here;
-      if (best && best.score >= 0.5) break;
+      if (only || (best && best.score >= 0.5)) { if (best && best.score >= 0.5) break; continue; }
       // Asked for a song, but it's an album (or the other way around).
       for (const k of ['song', 'album', 'playlist', 'artist']) { const x = k !== kind && closestMatch(found[k], title, artist); if (x && x.score > (best ? best.score : 0) + 0.25) best = x; }
       if (best && best.score >= 0.5) break;
@@ -15098,26 +15293,37 @@ function modelSupportsReasoning(id) { return REASONING_MODELS.has((id || '').tri
     streams.forEach((k) => { k.ensure().then((why) => { if (!why) k.ensureFrame(); }, () => { /* play_music says why */ }); });
   }
   const musicWake = () => streams.forEach((k) => k.wake());
-  // → { say: for the AI, card: what to show under the answer }
-  async function playMusic(a) {
-    const title = String(a.title || '').trim().slice(0, 200), artist = String(a.artist || '').trim().slice(0, 120), kind = KIND_WORD[a.kind] || 'song';
-    if (!title) throw new Error('Say what to play.');
-    const wanted = streamOf(a.service);
+  // The account to use: the one they named, then Spotify, then Apple Music.
+  // → { kit, kits: all that are connected, wanted } or { no: what to answer }
+  async function musicOn(service, none) {
+    const wanted = streamOf(service);
     const rank = (k) => (k === wanted ? 0 : k === spKit ? 1 : 2);
     const why = new Map();
     await Promise.all(streams.map(async (k) => { try { why.set(k, await k.ensure()); } catch (e) { why.set(k, e.message); } }));
-    const kit = streams.filter((k) => !why.get(k)).sort((x, y) => rank(x) - rank(y))[0];
-    if (!kit) {
-      const all = [...why.values()];
-      if (all.includes('signin')) return { say: 'Nothing is playing: the user isn’t signed in to Saints Service. Ask them to sign in first.' };
-      if (all.includes('where')) return { say: 'Nothing is playing. Playing from Ask AI uses the user’s own Spotify or Apple Music, which is for the owner and admins, in the Saints Service web app and the downloaded file. The Music tab has free songs for everyone.' };
-      const can = (wanted && why.get(wanted) === 'connect' ? [wanted] : streams.filter((k) => why.get(k) === 'connect'));
-      if (can.length) return { say: 'Nothing is playing: no music account is connected yet. ' + (APP_MODE ? 'The user can open the ' + can.map((k) => k.name).join(' or ') + ' tab and press Connect.' : 'The user connects ' + can.map((k) => k.name).join(' or ') + ' once in the Saints Service web app on their phone; this page then has it too.'), card: { connect: can } };
-      if (all.every((x) => x === 'setup')) return { say: 'Nothing is playing: neither Spotify nor Apple Music is set up on the Worker yet. The Spotify and Apple Music tabs show the owner the steps.', card: { connect: streams.slice() } };
-      return { say: 'Nothing is playing. ' + (all.find((x) => x && x !== 'setup') || 'The music service can’t be reached.') };
-    }
-    const found = await streamFind(kit, title, artist, kind);
-    if (!found || found.score < 0.2) return { say: 'Nothing is playing: ' + kit.name + ' has nothing like “' + title + (artist ? '” by ' + artist : '”') + '. Check the name with the user.' };
+    const kits = streams.filter((k) => !why.get(k)).sort((x, y) => rank(x) - rank(y));
+    if (kits.length) return { kit: kits[0], kits, wanted };
+    const all = [...why.values()];
+    if (all.includes('signin')) return { no: { say: none + ': the user isn’t signed in to Saints Service. Ask them to sign in first.' } };
+    if (all.includes('where')) return { no: { say: none + '. Playing from Ask AI uses the user’s own Spotify or Apple Music, which is for the owner and admins, in the Saints Service web app and the downloaded file. The Music tab has free songs for everyone.' } };
+    const can = (wanted && why.get(wanted) === 'connect' ? [wanted] : streams.filter((k) => why.get(k) === 'connect'));
+    if (can.length) return { no: { say: none + ': no music account is connected yet. ' + (APP_MODE ? 'The user can open the ' + can.map((k) => k.name).join(' or ') + ' tab and press Connect.' : 'The user connects ' + can.map((k) => k.name).join(' or ') + ' once in the Saints Service web app on their phone; this page then has it too.'), card: { connect: can } } };
+    if (all.every((x) => x === 'setup')) return { no: { say: none + ': neither Spotify nor Apple Music is set up on the Worker yet. The Spotify and Apple Music tabs show the owner the steps.', card: { connect: streams.slice() } } };
+    return { no: { say: none + '. ' + (all.find((x) => x && x !== 'setup') || 'The music service can’t be reached.') } };
+  }
+  const songTitle = (a) => String(a.title || '').trim().slice(0, 200), songArtist = (a) => String(a.artist || '').trim().slice(0, 120);
+  const nothingLike = (kit, title, artist, none) => ({ say: none + ': ' + kit.name + ' has nothing like “' + title + (artist ? '” by ' + artist : '”') + '. Check the name with the user.' });
+  // Each gives back { say: for the AI, line: the whole answer in one line, card:
+  // what to show under it }. The line is only there when it really happened.
+  async function playMusic(a) {
+    const title = songTitle(a), artist = songArtist(a), kind = KIND_WORD[a.kind] || 'song', none = 'Nothing is playing';
+    if (!title) throw new Error('Say what to play.');
+    const on = await musicOn(a.service, none);
+    if (on.no) return on.no;
+    const found = await streamFind(on.kit, title, artist, kind);
+    if (!found || found.score < 0.2) return nothingLike(on.kit, title, artist, none);
+    return startFound(on.kit, found, on.wanted, a);
+  }
+  async function startFound(kit, found, wanted, a) {
     const x = found.item;
     // A device they named ("on my phone").
     let note = '';
@@ -15148,18 +15354,127 @@ function modelSupportsReasoning(id) { return REASONING_MODELS.has((id || '').tri
     if (ON_PHONE && !away && kit === spKit) note += ' It plays in this web app. To keep music going after closing Saints Service, they can open the Spotify app once and ask again.';
     return { say: (state === 'touch' ? 'Ready: ' + what + ' on ' + where + '. This browser holds sound back until the screen is touched, so it starts by itself at the user’s next touch, anywhere. Say that in a few words.' : 'Now playing ' + what + ' on ' + where + '.') + note, card, line };
   }
-  function musicControl(a) {
-    const k = streams.find((x) => x.st.now && !x.st.now.paused) || streams.find((x) => x.st.now), act = a.action;
-    if (!['pause', 'resume', 'next', 'previous'].includes(act)) throw new Error('action is pause, resume, next or previous.');
-    if (!k) {
-      if (!np.audio.getAttribute('src')) return 'No music is playing.';
-      if (act === 'pause') np.audio.pause(); else if (act === 'resume') np.audio.play().catch(() => {}); else step(act === 'next' ? 1 : -1);
-      return 'Done.';
+  // Waits until something is so, asking Spotify how another device is doing.
+  async function streamUntil(kit, test, ms = 4000) {
+    for (let i = 1; ; i++) {
+      if (kit.st.now && test(kit.st.now)) return true;
+      if (i * 100 > ms) return false;
+      await new Promise((r) => setTimeout(r, 100));
+      if (kit === spKit && !spHere() && i % 6 === 0) await spPoll();
     }
-    if (act === 'next') k.find('next').click(); else if (act === 'previous') k.find('prev').click();
-    else if (k.st.now.paused !== (act === 'pause')) k.find('pp').click();
-    else return act === 'pause' ? 'It’s already paused.' : 'It’s already playing.';
-    return 'Done, on ' + k.name + '.';
+  }
+  const byOf = (x) => x.name + (x.by ? ' by ' + x.by : '');
+  // Puts songs in line behind the current one. → '', 'idle' (there is no
+  // music to put them behind) or what went wrong.
+  async function spQueue(uris) {
+    for (const uri of uris) {
+      for (let i = 0; ; i++) {
+        try { await spApi('/me/player/queue', { uri, device_id: spDevice() }, 'POST'); break; }
+        catch (e) {
+          if (e.status !== 404) return e.message;
+          if (i > 1) return uri === uris[0] ? 'idle' : 'Spotify only took some of the songs.';
+          await new Promise((r) => setTimeout(r, 700));   // it may only just have started
+        }
+      }
+    }
+    return '';
+  }
+  let adding = 0;
+  function amQueue(songs, next) {
+    if (!am.frame || !am.localId) return Promise.resolve('idle');
+    const n = ++adding;
+    return new Promise((res) => {
+      const end = (ok) => { clearTimeout(t); amAdding.delete(n); res(ok ? '' : 'Apple Music couldn’t add it.'); }, t = setTimeout(() => end(false), 12000);
+      amAdding.set(n, end);
+      amPost('add', { songs, next: !!next, soon: !next, n });
+    });
+  }
+  async function queueMusic(a) {
+    const title = songTitle(a), artist = songArtist(a), none = 'Nothing was added to the queue';
+    if (!title) throw new Error('Say what to add.');
+    const on = await musicOn(a.service, none);
+    if (on.no) return on.no;
+    if (on.kits.includes(spKit)) await spPoll();
+    // The queue of what is playing now, unless they named a service.
+    const kit = on.wanted ? on.kit : on.kits.find((k) => k.st.now && !k.st.now.paused) || on.kit;
+    const found = await streamFind(kit, title, artist, a.kind === 'album' ? 'album' : 'song', true);
+    if (!found || found.score < 0.2) return nothingLike(kit, title, artist, none);
+    const x = found.item;
+    let bad = 'idle';
+    if (kit.st.now || (kit === spKit && sp.device)) {
+      const songs = (await x.songs()).slice(0, 50);
+      if (!songs.length) return { say: none + ': ' + kit.name + ' has no songs to play for “' + x.name + '”.' };
+      bad = await (kit === spKit ? spQueue(songs) : amQueue(songs, a.next));
+    }
+    if (bad === 'idle') return startFound(kit, found, on.wanted, {});   // nothing to put it behind: it plays
+    if (bad) return { say: none + ': ' + bad };
+    const line = a.next && kit === amKit ? byOf(x) + ' plays next on ' + kit.name : 'Added ' + byOf(x) + ' to the queue on ' + kit.name;
+    return { say: line + '.', line, shows: 'Added “' + x.name + '” to the queue' };
+  }
+  const SKIPS = ['next', 'previous'], REPEATS = { repeat_all: 'context', repeat_one: 'track', repeat_off: 'off' };
+  async function musicControl(a) {
+    const act = a.action, tell = (line) => ({ say: line + '.', line });
+    if (!MUSIC_ACTIONS.includes(act)) throw new Error('action is one of ' + MUSIC_ACTIONS.join(', ') + '.');
+    if (act === 'volume' && !(Number(a.volume) >= 0 && Number(a.volume) <= 100)) throw new Error('volume is a number from 0 to 100.');
+    const level = (was) => Math.round(act === 'volume' ? Number(a.volume) : Math.max(0, Math.min(100, was + (act === 'volume_up' ? 15 : -15))));
+    const on = await musicOn(a.service, 'Nothing is playing'), kits = on.kits || [];
+    if (kits.includes(spKit)) await spPoll();
+    const free = np.audio.getAttribute('src') && !on.wanted, going = (k) => k.st.now && !k.st.now.paused;
+    const kit = on.wanted && on.kit === on.wanted ? on.kit : kits.find(going) || (free && !np.audio.paused ? null : kits.find((k) => k.st.now));
+    if (!kit && free) {
+      // The Music tab's own player.
+      const t = np.queue[np.index] || {}, name = byOf({ name: t.title || 'the music', by: t.artist });
+      if (act === 'pause') { np.audio.pause(); return tell('Paused ' + name); }
+      if (act === 'resume') { await np.audio.play().catch(() => {}); return np.audio.paused ? { say: 'It isn’t playing: this browser wants the user to press play in the Music tab.' } : tell('Now playing ' + name); }
+      if (SKIPS.includes(act)) { step(act === 'next' ? 1 : -1); const n = np.queue[np.index] || {}; return tell('Now playing ' + byOf({ name: n.title || 'the next song', by: n.artist })); }
+      if (/^volume/.test(act)) { const v = level(np.audio.volume * 100); np.audio.volume = v / 100; return tell('Volume is ' + v + '%'); }
+      return tell('The Music tab’s player has no shuffle or repeat');
+    }
+    if (!kit && on.no) return on.no;
+    if (!kit || !kit.st.now) return tell('Nothing is playing' + (kit ? ' on ' + kit.name : '') + ' right now');
+    const { st, name } = kit, mine = kit === spKit ? spHere() : true, was = st.now.uri, song = () => byOf({ name: st.now.name, by: st.now.artists });
+    // Sent to the player here, or through Spotify to wherever it plays.
+    const failed = (why) => ({ say: 'That didn’t work: ' + (why || name + ' didn’t answer.') });
+    const viaSpotify = async (verb, method, query) => {
+      try { await spApi('/me/player/' + verb, { ...query, device_id: spDevice() }, method); return ''; }
+      catch (e) { return e.status === 404 ? 'nothing is playing on Spotify right now.' : e.message; }
+    };
+    const set = (k, v) => { if (st.now) { st.now[k] = v; kit.renderNow(); } };
+    if (act === 'pause' || act === 'resume') {
+      const stop = act === 'pause';
+      if (st.now.paused !== stop) {
+        if (mine) kit.post('toggle'); else { const bad = await viaSpotify(stop ? 'pause' : 'play', 'PUT', {}); if (bad) return failed(bad); set('paused', stop); }
+        if (mine && !(await streamUntil(kit, (n) => n.paused === stop))) {
+          if (stop) return failed();
+          return (await streamInsist(kit)) === 'playing' ? tell('Now playing ' + song() + ' on ' + name) : tell(song() + ' on ' + name + ' starts at your next touch');
+        }
+      }
+      return tell((stop ? 'Paused ' : 'Now playing ') + song() + ' on ' + name);
+    }
+    if (SKIPS.includes(act)) {
+      if (mine) kit.post(act); else { const bad = await viaSpotify(act, 'POST', {}); if (bad) return failed(bad); }
+      const moved = await streamUntil(kit, (n) => n.uri !== was && !n.paused, act === 'next' ? 5000 : 2500);
+      if (!st.now) return tell('That was the last song on ' + name);
+      return moved || act === 'previous' ? tell('Now playing ' + song() + ' on ' + name) : tell('Skipped ahead on ' + name);
+    }
+    if (/^shuffle/.test(act)) {
+      const v = act === 'shuffle_on';
+      if (kit === spKit) { const bad = await viaSpotify('shuffle', 'PUT', { state: v }); if (bad) return failed(bad); set('shuffle', v); }
+      else { kit.post('shuffle', { value: v }); if (!(await streamUntil(kit, (n) => !!n.shuffle === v))) return failed(); }
+      return tell('Shuffle is ' + (v ? 'on' : 'off') + ' in ' + name);
+    }
+    if (REPEATS[act]) {
+      const v = REPEATS[act];
+      if (kit === spKit) { const bad = await viaSpotify('repeat', 'PUT', { state: v }); if (bad) return failed(bad); set('repeat', v); }
+      else { kit.post('repeat', { value: v }); if (!(await streamUntil(kit, (n) => n.repeat === v))) return failed(); }
+      return tell(v === 'track' ? 'Repeating ' + song() + ' on ' + name : 'Repeat is ' + (v === 'off' ? 'off' : 'on') + ' in ' + name);
+    }
+    if (mine && ENV.os === 'ios') return tell('Use the volume buttons: an iPhone doesn’t let a web app change its volume');
+    const v = level(Number(kit.find('vol').value));
+    if (!mine) { const bad = await viaSpotify('volume', 'PUT', { volume_percent: v }); if (bad) return failed(bad); }
+    kit.find('vol').value = v;
+    if (mine) kit.post('volume', { value: v / 100 });
+    return tell(name + ' volume is ' + v + '%');
   }
 
   // ---- Local file player (fully offline — no network, no website involved) --
@@ -17121,7 +17436,7 @@ function modelSupportsReasoning(id) { return REASONING_MODELS.has((id || '').tri
   askMore.addEventListener('click', () => setAskTools(!askTools.classList.contains('is-open')));
   setAskTools((() => { try { return localStorage.getItem(ASK_TOOLS_KEY) === '1'; } catch (e) { return false; } })());
   askInput.addEventListener('input', growAsk);
-  askInput.addEventListener('input', () => { if (/\b(play|put on|listen|music|song|album|spotify|apple music)\b/i.test(askInput.value)) musicWarm(); });
+  askInput.addEventListener('input', () => { if (/\b(play|put on|listen|music|song|album|queue|shuffle|repeat|skip|pause|resume|volume|spotify|apple music)\b/i.test(askInput.value)) musicWarm(); });
 
   // ---- Ask AI: study settings (per user, saved on this device) ----
   const ASK_KEYS = { subject: 'gpa_ask_subject', level: 'gpa_ask_level', context: 'gpa_ask_context' };
@@ -17304,6 +17619,20 @@ function modelSupportsReasoning(id) { return REASONING_MODELS.has((id || '').tri
     panel.appendChild(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 60000);
   }
+  // Code in color (web/code-colors.js). A finished block is worked out once,
+  // as the answer around it is drawn again with every word that comes in.
+  const codeDrawn = new Map();
+  function paintCode(el, text, lang, done) {
+    if (text.length > 150000) { el.textContent = text; return; }
+    const key = lang + '\n' + text;
+    let f = codeDrawn.get(key);
+    if (!f) {
+      f = document.createDocumentFragment();
+      for (const [k, v] of codeParts(text, lang)) f.appendChild(k ? Object.assign(document.createElement('span'), { className: 'c-' + k, textContent: v }) : document.createTextNode(v));
+      if (done) { if (codeDrawn.size > 30) codeDrawn.delete(codeDrawn.keys().next().value); codeDrawn.set(key, f); }
+    }
+    el.appendChild(done ? f.cloneNode(true) : f);
+  }
   function fileCard(b) {
     const ext = b.name.toLowerCase().split('.').pop();
     const card = document.createElement('div');
@@ -17321,7 +17650,7 @@ function modelSupportsReasoning(id) { return REASONING_MODELS.has((id || '').tri
     btn('Download', () => saveBytes(b.name, f.bytes, f.type), true).dataset.act = 'download';
     let pre = null;
     btn('Preview', (e) => {
-      if (!pre) { pre = document.createElement('pre'); pre.className = 'gpx-file-pre'; pre.textContent = b.v; card.after(pre); }
+      if (!pre) { pre = document.createElement('pre'); pre.className = 'gpx-file-pre'; if (codeLang(ext, '')) { pre.classList.add('is-code'); paintCode(pre, b.v, ext, true); } else pre.textContent = b.v; card.after(pre); }
       else { pre.hidden = !pre.hidden; }
       e.currentTarget.textContent = pre && !pre.hidden ? 'Hide' : 'Preview';
     }).dataset.act = 'preview';
@@ -17335,7 +17664,7 @@ function modelSupportsReasoning(id) { return REASONING_MODELS.has((id || '').tri
     const copy = Object.assign(document.createElement('button'), { type: 'button', textContent: 'Copy' });
     copy.addEventListener('click', async () => { try { await navigator.clipboard.writeText(b.v); copy.textContent = 'Copied'; setTimeout(() => { copy.textContent = 'Copy'; }, 1500); } catch (e) { /* blocked */ } });
     head.appendChild(copy);
-    const pre = document.createElement('pre'); const code = document.createElement('code'); code.textContent = b.v; pre.appendChild(code);
+    const pre = document.createElement('pre'); const code = document.createElement('code'); paintCode(code, b.v, b.lang, b.done); pre.appendChild(code);
     box.append(head, pre);
     return box;
   }
@@ -17438,7 +17767,7 @@ function modelSupportsReasoning(id) { return REASONING_MODELS.has((id || '').tri
   // ---- What the AI can do on its own in Ask AI ----
   const ASK_TOOLS = [{ type: 'web_search' }, { type: 'image_generation', partial_images: 2, size: 'auto', quality: 'auto' }, ...ASK_FUNCTIONS];
   // For a model that can't call tools.
-  const ASK_PLAIN = 'You can’t call tools in this conversation, with one exception, music: when the user asks you to play a song, album, playlist or artist, write one line exactly like this and the app plays the closest match on their Spotify or Apple Music: PLAY_MUSIC: {"title":"…","artist":"…","kind":"song"} (kind: song, album, playlist or artist; add "more":true only if they also asked for something else). Don’t say it’s playing; the app shows that.';
+  const ASK_PLAIN = 'You can’t call tools in this conversation, with one exception, music on the user’s Spotify or Apple Music. For each thing they ask, write one line exactly like one of these, and the app does it. To play (the closest match): PLAY_MUSIC: {"title":"…","artist":"…","kind":"song"} (kind: song, album, playlist or artist). To add to the queue: QUEUE_MUSIC: {"title":"…","artist":"…","kind":"song"} (add "next":true to play it right after this song). For the player: MUSIC_CONTROL: {"action":"shuffle_on"} (' + MUSIC_ACTIONS.join(', ') + '; for volume add "volume":40). Add "more":true only if they also asked for something besides music. Don’t say it’s done; the app shows that.';
   let askFs = makeWorkspace();   // this conversation's files
 
   // Code the AI wrote runs in a Web Worker inside a sandboxed frame: its own
@@ -17544,11 +17873,19 @@ function modelSupportsReasoning(id) { return REASONING_MODELS.has((id || '').tri
     ask_user_question: () => ['ask', 'Asking you…', 'Asked you a question'],
     present: () => ['files', 'Getting the files ready…', 'Handed over the files'],
     play_music: (a) => ['music', a.title ? 'Finding “' + String(a.title).slice(0, 60) + '”…' : 'Finding the music…', 'Found the music'],
-    music_control: (a) => ['music', 'Using the player…', { pause: 'Paused the music', resume: 'Resumed the music', next: 'Skipped ahead', previous: 'Went back' }[a.action] || 'Used the player']
+    queue_music: (a) => ['music', a.title ? 'Adding “' + String(a.title).slice(0, 60) + '” to the queue…' : 'Adding to the queue…', 'Added it to the queue'],
+    music_control: () => ['music', 'Using the player…', 'Used the player']
   };
   // The tools themselves, for one question. Results are text for the AI.
   function askRunner({ think, extras, fs, bubble, live }) {
-    const repeated = repeatGuard(), done = []; let used = false, final = '';
+    const repeated = repeatGuard(), done = []; let used = false, lines = [];
+    // A music tool: what it did in one line, which can be the whole answer.
+    const music = (fn) => async (a) => {
+      const r = await fn(a);
+      if (r.line && !a.more) lines.push(r.line);
+      if (r.card && live()) extras.add(musicCard(r.card));
+      return r;
+    };
     const tools = {
       write: (a) => fs.write(a), read: (a) => fs.read(a), edit: (a) => fs.edit(a), glob: (a) => fs.glob(a), grep: (a) => fs.grep(a),
       async run_code(a) {
@@ -17577,24 +17914,23 @@ function modelSupportsReasoning(id) { return REASONING_MODELS.has((id || '').tri
         list.forEach((x) => extras.add(fileCard(x)));
         return 'The user now has ' + list.map((x) => x.name).join(', ') + ' under your answer, with Download and Preview. Don’t repeat the contents.';
       },
-      async play_music(a) {
+      play_music: music(async (a) => {
         const r = await playMusic(a);
-        final = a.more ? '' : r.line || '';
-        if (r.card && live()) extras.add(musicCard(r.card));
         const ok = r.card && r.card.item && (r.card.state === 'playing' || r.card.state === 'touch');
-        return ok ? { say: r.say, shows: (r.card.state === 'touch' ? 'Ready to play “' : 'Playing “') + r.card.item.name + '” on ' + r.card.where } : { say: r.say, failed: 'Couldn’t play it' };
-      },
-      music_control: (a) => musicControl(a)
+        return ok ? { ...r, shows: (r.card.state === 'touch' ? 'Ready to play “' : 'Playing “') + r.card.item.name + '” on ' + r.card.where } : { ...r, failed: 'Couldn’t play it' };
+      }),
+      queue_music: music(async (a) => { const r = await queueMusic(a); return r.line ? r : { ...r, failed: 'Couldn’t add it to the queue' }; }),
+      music_control: music(async (a) => { const r = await musicControl(a); return r.line ? { ...r, shows: r.line } : { ...r, failed: 'That didn’t work' }; })
     };
     const shows = (name, a) => (TOOL_SHOWS[name] || (() => ['files', 'Working…', 'Done']))(a);
     return {
       seen: (name, id) => { const s = shows(name, {}); think.step({ kind: s[0], id, status: 'start', text: s[1] }); },
       used: () => used,
       done,
-      // What to answer without asking the AI again: only after music on its own.
-      final: (calls) => (calls === 1 ? final : ''),
+      // What to answer without asking the AI again: only when all it did was music.
+      final: (calls) => { const l = lines.length === calls ? lines.join('\n') : ''; lines = []; return l; },
       async run(name, json, id) {
-        used = true; final = '';
+        used = true;
         let a = null;
         try { a = JSON.parse(json || '{}'); } catch (e) { /* below */ }
         const s = shows(name, a || {});
@@ -17658,11 +17994,11 @@ function modelSupportsReasoning(id) { return REASONING_MODELS.has((id || '').tri
       + 'Format every reply like this: the FIRST line is the direct answer or key takeaway in one short sentence, then a blank line, then the explanation or working. '
       + 'Write in plain text (no markdown headings, no asterisks), except: '
       + 'MATH — write every formula in LaTeX, \\( … \\) inline and \\[ … \\] on its own line, with real notation (\\frac, exponents, \\sqrt, Greek letters, \\le, \\ge, \\pm, \\cdot, \\times); never write math as plain words or ASCII like x^2 outside the delimiters. '
-      + 'CODE — in ``` blocks. '
+      + 'CODE — in ``` blocks, with the language right after the first ``` (```python). '
       + 'FILES — when the user wants something to keep or hand in (a document, notes, a study guide, an essay, a worksheet, a spreadsheet, a code file…), make the file: a line ```file name="name.ext", the file’s content, then a line ```. '
       + 'Use .docx for documents (plain text, # for headings, - for bullets, LaTeX allowed), .xlsx or .csv for tables (comma-separated rows, header first), or any text format (.txt .md .html .py …). You can make several files. Never say you can’t make files. '
       + 'TOOLS — you can search the web yourself for anything current or anything you aren’t sure of (cite the pages), and create a picture when the user asks you to draw, design or show something visual. Do it yourself; the user doesn’t need to switch tools. '
-      + 'MUSIC — you can play music on the user’s own Spotify or Apple Music. When they ask to play or put on something, call play_music right away: it finds the closest match and starts it by itself. Don’t ask whether it’s the right one, which service, or whether to play it, and don’t tell them to press play. If you still have to answer after that, name what is playing in one short line, nothing more: Now playing (song) by (artist) on (Spotify or Apple Music). Never say you can’t play music, and never say something is playing unless the result says so. '
+      + 'MUSIC — you control the user’s own Spotify or Apple Music. When they ask to play or put on something, call play_music right away: it finds the closest match and starts it by itself. To add to the queue, call queue_music; for pause, skip, shuffle, repeat or volume, music_control. For several of these at once, make all the calls together. Don’t ask whether it’s the right one, which service, or whether to go ahead, and don’t tell them to press play. If you still have to answer after that, say what happened in one short line, nothing more, like: Now playing (song) by (artist) on (Spotify or Apple Music), Added (song) by (artist) to the queue on (service), Shuffle is on in (service). If it didn’t work, say why in one short sentence. Never say you can’t play music, and never say something is playing, added or changed unless the result says so. '
       + 'CODING — for a program, a web page, or anything you should check or change step by step: write the files with write, change them with edit, test JavaScript with run_code (also good for exact calculations), then hand them over with present. The files stay for the rest of this conversation. For a simple document the ```file block above is enough. '
       + (files.length ? 'The user attached files (included below): read them carefully and answer from them. ' : '')
       + 'Then, on its own final line, write exactly "CONFIDENCE: NN" where NN (0-100) is your confidence that the answer is accurate.';
@@ -17744,14 +18080,16 @@ function modelSupportsReasoning(id) { return REASONING_MODELS.has((id || '').tri
       }
       thinking.hidden = false;
       if (plain) {
-        const p = takePlayLine(out);
+        const p = takeMusicLines(out);
         out = p.text;
-        if (p.play) {
-          let r; try { r = await playMusic(p.play); } catch (e) { r = { say: e.message }; }
+        const said = [];
+        for (const c of p.calls) {
+          let r; try { r = await { play_music: playMusic, queue_music: queueMusic, music_control: musicControl }[c.name](c.args); } catch (e) { r = { say: e.message }; }
           if (r.card) extras.add(musicCard(r.card));
-          const more = p.play.more ? '\n\n' + out : '';
-          out = (r.line || (r.card && r.card.item ? r.card.item.name + ' isn’t playing: ' + r.card.state : r.card && r.card.connect ? 'Connect Spotify or Apple Music first, then ask again.' : 'I couldn’t play that. ' + r.say.replace(/^Nothing is playing[.:]\s*/, ''))) + more;
+          said.push(r.line || (r.card && r.card.item ? r.card.item.name + ' isn’t playing: ' + r.card.state : r.card && r.card.connect ? 'Connect Spotify or Apple Music first, then ask again.'
+            : c.name === 'play_music' ? 'I couldn’t play that. ' + r.say.replace(/^Nothing is playing[.:]\s*/, '') : r.say));
         }
+        if (said.length) out = [...new Set(said)].join('\n') + (p.calls.some((c) => c.args.more) ? '\n\n' + out : '');
       }
       const { text: cleanText, confidence } = extractConfidenceLine(out);
     const did = keepTools(agent.done);

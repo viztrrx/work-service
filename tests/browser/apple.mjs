@@ -193,7 +193,7 @@ const askFor = async (page, words, tap) => {
 };
 const ONLY = (a, line) => a.text.split('\n')[0] === line && !/RESULT/.test(a.text);   // the whole answer; under it the card and the model's name
 let playArgs = {};
-const musicAI = (context) => fakeAI(context, env.workerUrl, (body) => { const got = toolResults(body); return got.length ? { say: 'RESULT ' + got.at(-1) } : { calls: [['play_music', playArgs]] }; });
+const musicAI = (context) => fakeAI(context, env.workerUrl, (body) => { const got = toolResults(body); return got.length ? { say: 'RESULT ' + got.at(-1) } : { calls: Array.isArray(playArgs) ? playArgs : [['play_music', playArgs]] }; });
 
 try {
   await admin('/admin/config', { allowlist: { on: false, users: [] } });
@@ -412,6 +412,37 @@ try {
   playArgs = { title: 'Paper Boats', kind: 'song', service: 'spotify' };
   f = await askFor(pg, 'play paper boats on spotify');
   check('Asked for Spotify, which isn’t set up: Apple Music, and the answer names Apple Music', f.state === 'playing' && ONLY(f, 'Now playing Paper Boats by The Lanterns on Apple Music'), f.text);
+  // The queue and the buttons, asked for in words, on Apple's real player.
+  const asked = async (words, ...calls_) => { playArgs = calls_; const r = await askFor(pg, words); return r.text.split('\ngpt-')[0].trim(); };
+  const upNext = () => player().evaluate(() => { const m = MusicKit.getInstance(); return m.queue.items.slice(m.nowPlayingItemIndex, m.nowPlayingItemIndex + 5).map((i) => i.attributes.name); });
+  const Q = (title, more) => ['queue_music', { title, kind: 'song', ...more }];
+  const was = await upNext();
+  let line = await asked('queue porch light', Q('Porch Light'));
+  let up = await upNext();
+  check('“Add … to the queue” on Apple Music: after this song, one line', up[0] === was[0] && up[1] === 'Porch Light' && up[2] === was[1] && line === 'Added Porch Light by Nova to the queue on Apple Music' && await sounding(player), JSON.stringify([was, up, line]));
+  line = await asked('queue static and northbound', Q('Static'), Q('Northbound'));
+  up = await upNext();
+  check('More of them line up behind it, in order', up.slice(1, 4).join() === 'Porch Light,Static,Northbound' && up[4] === was[1] && /^Added Static .*\s+Added Northbound .* on Apple Music$/.test(line), JSON.stringify([up, line]));
+  line = await asked('play long weekend next', Q('Long Weekend', { next: true }));
+  up = await upNext();
+  check('“Play … next” goes in front of them', up[1] === 'Long Weekend' && up[2] === 'Porch Light' && line === 'Long Weekend by Harbor Line plays next on Apple Music', JSON.stringify([up, line]));
+  line = await asked('skip', ['music_control', { action: 'next' }]);
+  check('Skip goes to it, and names it', line === 'Now playing Long Weekend by Harbor Line on Apple Music', line);
+  line = await asked('queue night buses', Q('Night Buses'));
+  up = await upNext();
+  check('The line-up is still in order after a skip', up.slice(1, 5).join() === 'Porch Light,Static,Northbound,Night Buses', JSON.stringify([up, line]));
+  line = await asked('queue glasshouse', Q('Glasshouse'));
+  check('A song Apple no longer has: it says nothing was added', /Nothing was added to the queue: Apple Music couldn’t add it/.test(line) && !/^Added/.test(line), line);
+  line = await asked('shuffle on', ['music_control', { action: 'shuffle_on' }]);
+  check('Shuffle on', line === 'Shuffle is on in Apple Music' && await player().evaluate(() => MusicKit.getInstance().shuffleMode === 1), line);
+  line = await asked('shuffle off, repeat this one', ['music_control', { action: 'shuffle_off' }], ['music_control', { action: 'repeat_one' }]);
+  check('Shuffle off and repeat this song', /^Shuffle is off in Apple Music\s+Repeating Long Weekend by Harbor Line on Apple Music$/.test(line) && await player().evaluate(() => { const m = MusicKit.getInstance(); return m.shuffleMode === 0 && m.repeatMode === 1; }), line);
+  line = await asked('repeat off', ['music_control', { action: 'repeat_off' }]);
+  check('Repeat off', line === 'Repeat is off in Apple Music' && await player().evaluate(() => MusicKit.getInstance().repeatMode === 0), line);
+  line = await asked('pause', ['music_control', { action: 'pause' }]);
+  check('Pause', line === 'Paused Long Weekend by Harbor Line on Apple Music' && !(await sounding(player)), line);
+  line = await asked('resume', ['music_control', { action: 'resume' }]);
+  check('Resume', line === 'Now playing Long Weekend by Harbor Line on Apple Music' && await sounding(player), line);
   await openTab(pg);
 
   // ---- 8: what the file knows and where it went ----

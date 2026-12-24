@@ -11,6 +11,16 @@ list (rounds 1–3) was finished and pushed.
 ## 0. Read this first
 
 ### Status right now
+- **Ask AI: queue, shuffle, repeat and code colors (2026-12-24)**: tools
+  `queue_music` and `music_control` (`web/ask-tools.js`), done by `queueMusic`
+  and `musicControl` in script.js; `musicOn` picks the account for all three
+  music tools. Each gives back one `line`; when every call of a round has one,
+  those lines are the whole answer (`askRunner.final`). Models without tools
+  write `PLAY_MUSIC:` / `QUEUE_MUSIC:` / `MUSIC_CONTROL:` lines
+  (`takeMusicLines`). Apple's framed player adds after the current song and
+  what was added before (`soon`), and answers `added`. Code colors: pure part
+  in `web/code-colors.js`, copied into script.js between `code-colors` markers
+  (test keeps them identical); `paintCode` draws them with text nodes only.
 - **Ask AI keeps the whole chat (2026-12-24)**: compaction after DeepSeek
   Harness (MIT, credited). Pure parts in `web/ask-context.js`, copied into
   script.js between `ask-context` markers (test keeps them identical). The

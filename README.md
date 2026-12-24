@@ -712,7 +712,21 @@ Each step is a request, so it counts toward a person's requests per minute, day 
 
 **It keeps the whole conversation.** Every message of the chat goes back to the AI with each new one, together with what it did with its tools and today's date. When a chat gets long (about 20,000 tokens), the older part is condensed in the background into a summary the AI keeps using, and the newest messages stay word for word; "Earlier messages condensed" in the chat opens the summary. `/compact` does it right away. If condensing fails, nothing is lost, and a chat that is too long for the model is condensed and asked again. In the web app and the downloaded file the chat is still there after a reload (up to 30 days, on that device only, with the text files it made; pictures and PDFs have to be attached again); **New chat** and signing out delete it. On other websites it isn't stored, because the site could read it. Condensing runs on gpt-4.1-mini and counts as one request. (The way it works follows [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness), MIT.) Lasting facts about you are separate: see the Memory settings.
 
-**It plays your music.** Owner and admins, in the web app and the downloaded file: "play Blinding Lights", "put on the album Thriller", "play my gym playlist", "pause", "next". Any model works, even one that can't use tools. It picks the closest match, typos included, and starts it by itself, on [Spotify](#spotify), or on [Apple Music](#apple-music) when that's the only one connected (or the one you name). A song goes on with the rest of its album. The answer is just that: "Now playing Blinding Lights by The Weeknd on Spotify".
+**Code is in color**, as in VS Code: its dark colors, and its light ones on the White and Light Blue themes. That goes for code in an answer and for the preview of a code file (JavaScript, TypeScript, Python, HTML, CSS, JSON, SQL, shell, YAML, Java, C, C++, C#, Go, Rust, PHP, Ruby, Swift, Kotlin, Markdown and diffs). Copy and Download give the plain code.
+
+**It plays your music.** Owner and admins, in the web app and the downloaded file: "play Blinding Lights", "put on the album Thriller", "play my gym playlist". Any model works, even one that can't use tools. It picks the closest match, typos included, and starts it by itself, on [Spotify](#spotify), or on [Apple Music](#apple-music) when that's the only one connected (or the one you name). A song goes on with the rest of its album. The answer is just that: "Now playing Blinding Lights by The Weeknd on Spotify".
+
+**The queue and the buttons work the same way**, each with one short line back:
+
+| You ask | It answers |
+| --- | --- |
+| "add Halo to the queue" | Added Halo by Beyoncé to the queue on Spotify |
+| "turn on shuffle", "shuffle off" | Shuffle is on in Spotify |
+| "repeat", "repeat this song", "repeat off" | Repeat is on in Spotify |
+| "pause", "resume", "skip", "go back" | Now playing (the song) by (artist) on Spotify |
+| "volume 40", "louder" | Spotify volume is 40% |
+
+Songs go to the queue of whatever is playing now; when nothing is, to Spotify, or Apple Music if that's the only one connected, and the song simply starts. On Apple Music you can also say "play … next"; Spotify only has the one queue. It only says something was added or changed when the player confirmed it. On an iPhone the volume of music in the web app is set with the phone's own buttons, as Apple allows nothing else.
 
 - **iPhone, with Saints Service closed:** Apple stops a web app's sound when you close it. So with **Spotify**, the AI plays through the phone's own Spotify app whenever Spotify can see it (open the app once first), and that keeps going. **Apple Music** can't be started from outside, so there the music plays in the web app, and the answer has an **Open in Apple Music** link for its own app.
 - **The downloaded file** plays by itself; the phone's web app can be closed.

@@ -130,8 +130,32 @@ try {
   check('A model that refuses only OpenAI’s tools keeps ours', a.sent.length === 2 && a.sent[1].tools.every((t) => t.type === 'function') && /^Hello/.test(a.text), a.sent.map((s) => (s.tools || []).length).join());
   a = await ask('play halo', [() => ({ status: 400, error: 'This model does not support tools.' }), () => ({ say: 'Sure.\nPLAY_MUSIC: {"title":"Halo","kind":"song"}' })]);
   check('A model without any tools still asks for music, in words', a.sent.length === 2 && !a.sent[1].tools && /PLAY_MUSIC/.test(a.sent[1].instructions) && /couldn’t play that/.test(a.text) && !/PLAY_MUSIC/.test(a.text), a.text);
+  a = await ask('queue halo and shuffle', [() => ({ say: 'QUEUE_MUSIC: {"title":"Halo","kind":"song"}\nMUSIC_CONTROL: {"action":"shuffle_on"}' })]);
+  check('…and for the queue and the buttons, without pretending', !a.sent[0].tools && /QUEUE_MUSIC/.test(a.sent[0].instructions) && /Nothing was added to the queue/.test(a.text) && !/QUEUE_MUSIC|MUSIC_CONTROL|Shuffle is on/.test(a.text), a.text);
   a = await ask('play halo again', [(b, chat) => (chat ? { say: 'PLAY_MUSIC: {"title":"Halo"}' } : { status: 404, error: 'no such route' })]);
   check('…also when answers can’t stream', a.sent.at(-1).chat && /couldn’t play that/.test(a.text), a.text);
+
+  // ---- 7: code in color ----
+  const PY = '# Works out the tip\ndef tip(total, rate=0.2):\n    """Rounded."""\n    if total <= 0:\n        return None\n    return round(total * rate, 2)\n\nprint(f"Tip: {tip(50)}\\n")';
+  const EVIL = '<img src=x onerror="window.__pwned = 1">\n<script>window.__pwned = 2</scr' + 'ipt>';
+  a = await ask('write a tip function', [() => ({ say: 'Here it is:\n\n```python\n' + PY + '\n```\n\nAs a page:\n\n```html\n' + EVIL + '\n```\n\nPlain:\n\n```text\ndef not code\n```' })]);
+  const look = () => R(pg, (r) => { const m = [...r.querySelectorAll('#gpa-chat .gpa-msg.ai')].at(-1); return [...m.querySelectorAll('.gpx-code pre')].map((p) => ({ text: p.textContent, bg: getComputedStyle(p).backgroundColor, kids: [...p.querySelectorAll('*')].map((x) => x.tagName).filter((t) => !/^(CODE|SPAN)$/.test(t)), c: Object.fromEntries([...p.querySelectorAll('span')].map((x) => [x.textContent, getComputedStyle(x).color]).reverse()) })); });
+  let code = await look();
+  check('Code is colored like VS Code', code.length === 3 && code[0].bg === 'rgb(30, 30, 30)' && code[0].c.def === 'rgb(86, 156, 214)' && code[0].c.tip === 'rgb(220, 220, 170)' && code[0].c.return === 'rgb(197, 134, 192)' && code[0].c['0.2'] === 'rgb(181, 206, 168)' && code[0].c['# Works out the tip'] === 'rgb(106, 153, 85)' && code[0].c['"""Rounded."""'] === 'rgb(206, 145, 120)', JSON.stringify(code[0]));
+  check('…in a fixed-width font', await R(pg, (r) => [...r.querySelectorAll('.gpx-code pre code, .gpx-code pre span')].every((x) => /monospace/.test(getComputedStyle(x).fontFamily))));
+  check('The code itself is untouched, and never runs', code[0].text.trim() === PY && code[1].text.trim() === EVIL && code.every((c) => !c.kids.length) && await pg.evaluate(() => window.__pwned === undefined), JSON.stringify(code[1]));
+  check('Plain text stays plain', !Object.keys(code[2].c).length && code[2].text.trim() === 'def not code');
+  await R(pg, (r) => [...r.querySelectorAll('.gpx-code')].at(-3).scrollIntoView({ block: 'start' }));
+  await pg.screenshot({ path: path.join(OUT, '03-code-dark.png') });
+  await R(pg, (r) => r.querySelector('[data-theme="white"]').click());
+  await pg.waitForTimeout(800);
+  code = await look();
+  check('On a light theme, VS Code’s light colors', code[0].bg === 'rgb(255, 255, 255)' && code[0].c.def === 'rgb(0, 0, 255)' && code[0].c['# Works out the tip'] === 'rgb(0, 128, 0)', JSON.stringify([code[0].bg, code[0].c.def]));
+  await pg.screenshot({ path: path.join(OUT, '04-code-light.png') });
+  a = await ask('make it a file', [call(['write', { file_path: 'tip.py', content: PY }], ['present', { files: ['tip.py'] }]), () => ({ say: 'Done.' })]);
+  await R(pg, (r) => [...[...r.querySelectorAll('.gpx-file')].at(-1).querySelectorAll('button')].find((b) => /Preview/.test(b.textContent)).click());
+  const filePre = await R(pg, (r) => { const p = [...r.querySelectorAll('.gpx-file-pre')].at(-1); return { text: p.textContent, n: p.querySelectorAll('.c-kw').length }; });
+  check('A code file’s preview is colored too', filePre.text === PY && filePre.n > 1, JSON.stringify(filePre));
   check('No page errors', errors.length === 0, errors.slice(0, 3).join(' | '));
 } catch (e) { check('Ran to the end', false, String(e.stack || e).slice(0, 700)); }
 finally { await browser.close(); await env.close(); site.close?.(); spy.close?.(); }

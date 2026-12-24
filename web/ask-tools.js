@@ -13,6 +13,7 @@
 // ---- Ask AI's tools ----
 const toolObj = (properties, required) => ({ type: 'object', properties, required, additionalProperties: false });
 const toolStr = (description) => ({ type: 'string', description });
+const MUSIC_ACTIONS = ['pause', 'resume', 'next', 'previous', 'shuffle_on', 'shuffle_off', 'repeat_all', 'repeat_one', 'repeat_off', 'volume', 'volume_up', 'volume_down'];
 const ASK_FUNCTIONS = [
   ['write', 'Create or fully replace a text file in the workspace. For Word use .docx (plain text, # headings, - bullets), for Excel .xlsx (comma-separated rows).', toolObj({ file_path: toolStr('For example "index.html" or "src/app.js".'), content: toolStr('The whole file.') }, ['file_path', 'content'])],
   ['read', 'Read a workspace file, with line numbers.', toolObj({ file_path: toolStr('The file.'), offset: { type: 'integer', description: 'First line, from 1.' }, limit: { type: 'integer', description: 'How many lines (up to 2000).' } }, ['file_path'])],
@@ -24,7 +25,8 @@ const ASK_FUNCTIONS = [
   ['ask_user_question', 'Ask the user one short question and wait for the answer. Only when you can’t go on without it.', toolObj({ question: toolStr('The question.'), options: { type: 'array', items: { type: 'string' }, description: 'Up to 4 short answers to pick from.' } }, ['question'])],
   ['present', 'Hand finished workspace files to the user, with Download and Preview. Call it once the files are done.', toolObj({ files: { type: 'array', items: { type: 'string' }, description: 'Paths, the most important first (up to 6).' } }, ['files'])],
   ['play_music', 'Play music on the Spotify or Apple Music account the user has connected. It finds the closest match and starts it. Use it whenever the user asks to play or put on a song, album, playlist or artist.', toolObj({ title: toolStr('The name of the song, album or playlist, or of the artist when kind is artist. Fix obvious typos.'), artist: toolStr('Who it’s by, if the user said so or you’re sure.'), kind: { type: 'string', enum: ['song', 'album', 'playlist', 'artist'], description: 'song unless the user means something else.' }, service: { type: 'string', enum: ['spotify', 'apple_music'], description: 'Only if the user named one.' }, device: toolStr('Only if the user named one, such as "phone" or "computer" (Spotify only).'), more: { type: 'boolean', description: 'true only if the user also asked for something besides music in this message.' } }, ['title', 'kind'])],
-  ['music_control', 'Pause, resume or skip the music that is playing.', toolObj({ action: { type: 'string', enum: ['pause', 'resume', 'next', 'previous'] } }, ['action'])]
+  ['queue_music', 'Add a song or album to the queue of the user’s Spotify or Apple Music, without stopping what is playing. Use it for “add … to the queue”, “queue …”, “play … next” or “play … after this”. Call it once for each song.', toolObj({ title: toolStr('The name of the song or album. Fix obvious typos.'), artist: toolStr('Who it’s by, if the user said so or you’re sure.'), kind: { type: 'string', enum: ['song', 'album'], description: 'song unless the user means an album.' }, next: { type: 'boolean', description: 'true if it should play right after the current song.' }, service: { type: 'string', enum: ['spotify', 'apple_music'], description: 'Only if the user named one.' }, more: { type: 'boolean', description: 'true only if the user also asked for something besides music in this message.' } }, ['title', 'kind'])],
+  ['music_control', 'Control the music: pause, resume, skip, go back, shuffle, repeat, volume.', toolObj({ action: { type: 'string', enum: MUSIC_ACTIONS, description: 'repeat_all for “repeat” or “loop”; repeat_one for “repeat this song”.' }, volume: { type: 'integer', description: '0 to 100, for the action volume.' }, service: { type: 'string', enum: ['spotify', 'apple_music'], description: 'Only if the user named one.' }, more: { type: 'boolean', description: 'true only if the user also asked for something besides music in this message.' } }, ['action'])]
 ].map(([name, description, parameters]) => ({ type: 'function', name, description, parameters, strict: false }));
 
 // ---- The workspace ----
@@ -161,14 +163,16 @@ function closestMatch(list, title, artist) {
   });
   return best;
 }
-// A model that can't call tools says it in its answer: PLAY_MUSIC: {"title":…}
-function takePlayLine(text) {
-  let play = null;
-  const rest = String(text || '').replace(/^[ \t>*`-]*PLAY_MUSIC:[ \t]*(.*)$/gim, (all, json) => {
-    try { const v = JSON.parse(json.replace(/[`*\s]+$/, '')); if (!play && v && typeof v.title === 'string' && v.title.trim()) play = v; } catch (e) { /* not something to play */ }
+// A model that can't call tools says it in its answer: PLAY_MUSIC: {"title":…},
+// QUEUE_MUSIC: {"title":…} or MUSIC_CONTROL: {"action":…}, one to a line.
+function takeMusicLines(text) {
+  const calls = [];
+  const rest = String(text || '').replace(/^[ \t>*`-]*(PLAY_MUSIC|QUEUE_MUSIC|MUSIC_CONTROL):[ \t]*(.*)$/gim, (all, tool, json) => {
+    const name = tool.toLowerCase();
+    try { const v = JSON.parse(json.replace(/[`*\s]+$/, '')), x = v && (name === 'music_control' ? v.action : v.title); if (calls.length < 10 && typeof x === 'string' && x.trim()) calls.push({ name, args: v }); } catch (e) { /* not something to do */ }
     return '';
   });
-  return { play, text: play ? rest.replace(/\n{3,}/g, '\n\n').trim() : String(text || '') };
+  return { calls, text: calls.length ? rest.replace(/\n{3,}/g, '\n\n').trim() : String(text || '') };
 }
 // ---- end of the copied block ----
-export { ASK_FUNCTIONS, makeWorkspace, repeatGuard, closeness, closestMatch, takePlayLine };
+export { ASK_FUNCTIONS, makeWorkspace, repeatGuard, closeness, closestMatch, takeMusicLines, MUSIC_ACTIONS };
