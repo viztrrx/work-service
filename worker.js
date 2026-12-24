@@ -7,6 +7,7 @@ import { subscribePage, subscribeReady, priceCents, displayCents, stripe, checko
 import { schoolMs, addSchoolMs, SCHOOL_CALENDARS } from './web/school-days.js';
 import { parseYouTubeLink, videoDetails, rightsNote } from './web/mp3.js';
 import { smsReady, normPhone, prettyPhone, sendSms, telnyxSignatureOk, smsKeyword, namesList } from './web/sms.js';
+import { appleApi, applePages, userKey as appleKey } from './web/apple.js';
 import { spotifyApi, spotifyPages, userKey as spotifyKey } from './web/spotify.js';
 import { readPlaylist, readLists, writeLists, newList, listSummary, publicList, searchYouTube, matchCacheKey, LISTS_MAX, MATCH_BATCH, MATCH_SCAN } from './web/playlists.js';
 import { audiusSearch, audiusStream, listLibrary, addToLibrary, removeFromLibrary, serveLibraryFile, audioKind, listMine, mineUsage, addToMine, removeFromMine, editMine, editLibrary, MINE_DAILY_UPLOADS } from './web/music.js';
@@ -1162,9 +1163,10 @@ async function proxyRoute(req, env, ctx) {
   return frontendFetch(req, proxyEnv(env, ctx, url.origin), { base: PROXY_BASE });
 }
 
-// Spotify is for the owner and admins. The downloaded file's player asks this
-// again while it plays, so losing the role (or the account) stops it.
-async function spotifyMayUse(env, user) {
+// Spotify and Apple Music are for the owner and admins. The downloaded file's
+// player asks this again while it plays, so losing the role (or the account)
+// stops it.
+async function streamMayUse(env, user) {
   const kv = env && env.TELEMETRY, key = String(user || '').trim().toLowerCase().slice(0, 40);
   if (!kv || !key) return false;
   if (key === String(env.OWNER || DEFAULT_OWNER).toLowerCase()) return true;   // never blocked
@@ -1182,11 +1184,13 @@ async function handleRequest(req, env, ctx, operationReserved = false) {
     if (consoleShell) return consoleShell;
     const offline = await offlineRoute(req, env);
     if (offline) return offline;
-    // Spotify tab: the pages a browser opens by itself (connect, the player
-    // frame, cover art). The rest of /spotify/* needs a sign-in, further down.
-    if (reqPath(req).startsWith('/spotify/') && req.method !== 'OPTIONS') {
-      const sp = await spotifyPages(req, env, new URL(req.url), { mayUse: (u) => spotifyMayUse(env, u) });
-      if (sp) return sp;
+    // Spotify and Apple Music tabs: the pages a browser opens by itself
+    // (connect, the player frame, cover art). The rest of /spotify/* and
+    // /apple/* needs a sign-in, further down.
+    const streamPages = { spotify: spotifyPages, apple: applePages }[(/^\/(spotify|apple)\//.exec(reqPath(req)) || [])[1]];
+    if (streamPages && req.method !== 'OPTIONS') {
+      const page = await streamPages(req, env, new URL(req.url), { mayUse: (u) => streamMayUse(env, u) });
+      if (page) return page;
     }
     const cors = CORS_HEADERS;
     const json = jsonResponse;
@@ -3912,7 +3916,7 @@ async function handleRequest(req, env, ctx, operationReserved = false) {
         // The Scramjet proxy served here (see proxyRoute); ready once built.
         proxy: { base: PROXY_BASE, ready: await proxyReady(env) },
         routes: [
-          '/spotify/*',
+          '/spotify/*', '/apple/*',
           '/v1/*', '/read', '/track', '/proxy/log', '/status', '/active-count', '/health',
           '/chat/poll', '/chat/send', '/chat/react', '/chat/unsend', '/chat/report', '/chat/extras', '/games/score', '/games/leaderboard', '/unlock',
           '/dm/list', '/dm/people', '/dm/start', '/dm/group', '/dm/manage', '/dm/review', '/stats/public', '/notify/claim',
@@ -5078,23 +5082,25 @@ async function handleRequest(req, env, ctx, operationReserved = false) {
       }
     }
 
-    // ---- Spotify tab (web/spotify.js): the person's own Spotify account ------
+    // ---- Spotify and Apple Music tabs: the person's own account (web/spotify.js, web/apple.js)
     // Tied to a Saints Service account, so it always takes a verified sign-in.
     // For the owner and admins, in the web app (/console/) and the downloaded
     // file (its requests say Origin: null). Connecting only starts in the app.
-    if (url.pathname.startsWith('/spotify/')) {
+    const stream = { '/spotify/': ['Spotify', spotifyApi], '/apple/': ['Apple Music', appleApi] }[(/^\/(?:spotify|apple)\//.exec(url.pathname) || [])[0]];
+    if (stream) {
+      const [name, api] = stream;
       const kv = env && env.TELEMETRY;
       if (!kv) return json({ ok: false, error: 'storage not configured' }, 503);
       const who = await effectiveUser(url.searchParams.get('user'));
       const me = String(who.user || '').trim();
-      if (!who.verified || !me) return json({ ok: false, signIn: true, error: 'Sign in to use Spotify.' }, 401);
+      if (!who.verified || !me) return json({ ok: false, signIn: true, error: 'Sign in to use ' + name + '.' }, 401);
       if (!allowedUser(await getConfig(kv), me)) return json({ ok: false, error: ACCESS_DENIED }, 403);
       if ((await resolve(kv, me)).state === 'blocked') return json({ ok: false, error: 'blocked by the owner' }, 403);
       // Verified without a session = the owner's own token or code.
       const session = await resolveSession();
-      if (!appStaffRole(session ? session.role : 'owner')) return json({ ok: false, staffOnly: true, error: 'Spotify is only for the owner and admins.' }, 403);
-      if (!fromApp() && req.headers.get('Origin') !== 'null') return json({ ok: false, error: 'Spotify works in the Saints Service web app and the downloaded file.' }, 403);
-      return spotifyApi(req, env, url, { who: me, inApp: fromApp(), json });
+      if (!appStaffRole(session ? session.role : 'owner')) return json({ ok: false, staffOnly: true, error: name + ' is only for the owner and admins.' }, 403);
+      if (!fromApp() && req.headers.get('Origin') !== 'null') return json({ ok: false, error: name + ' works in the Saints Service web app and the downloaded file.' }, 403);
+      return api(req, env, url, { who: me, inApp: fromApp(), json });
     }
 
     // ---- Music (Music tab): Audius search/streams and the shared library ----
@@ -6593,13 +6599,13 @@ async function handleRequest(req, env, ctx, operationReserved = false) {
         if (action === 'release') {
           if (!a) return json({ error: 'no account' }, 404);
           await kv.delete(acctKey(u));
-          await kv.delete(spotifyKey(u));   // the next person with this name must not get their Spotify
+          for (const k of [spotifyKey(u), appleKey(u)]) await kv.delete(k);   // the next person with this name must not get their music
           await logAudit(kv, { route: url.pathname, action: 'release', target: u });
           return json({ ok: true });
         }
         if (action === 'delete') {
           if (String(body.confirm || '') !== u) return json({ error: `type the username (${u}) to confirm` }, 400);
-          for (const k of [acctKey(u), 'mem:u:' + u, 'mod:' + u, 'user:' + u, 'key:openai:' + u, 'proxylog:' + u, spotifyKey(u)]) await kv.delete(k);
+          for (const k of [acctKey(u), 'mem:u:' + u, 'mod:' + u, 'user:' + u, 'key:openai:' + u, 'proxylog:' + u, spotifyKey(u), appleKey(u)]) await kv.delete(k);
           await logAudit(kv, { route: url.pathname, action: 'delete', target: u });
           return json({ ok: true });
         }

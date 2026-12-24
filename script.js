@@ -158,6 +158,7 @@ function modelSupportsReasoning(id) { return REASONING_MODELS.has((id || '').tri
     'MUSIC — plays songs via YouTube search, SoundCloud links, or a local audio library.',
     'PROXY — browses the web through the Scramjet proxy, launched in the tab (while the console is fullscreen) or in an about:blank window. In the downloaded offline file it runs on the user\'s own computer (built-in engine over the Wisp server); there, server-rendered sites work best and big web apps may not load.',
     'SPOTIFY — for the owner and admins, in the web app and the downloaded file: their own Spotify (Premium) with search, playlists, liked songs, queue and device picker. They sign in to Spotify once in the web app on their phone; the downloaded file then has it too.',
+    'APPLE MUSIC — the same for their own Apple Music (subscription): search, playlists, library songs, favorites and queue, connected once in the web app on their phone.',
     'EAGLERCRAFT — Minecraft 1.8 (EaglercraftX) in the console: singleplayer, servers and Shared Worlds with friends, launched in the tab or in an about:blank window. The console has to be fullscreen to play.',
     'STUDY — generates flashcard decks from the current page with spaced practice.',
     'NOTES — the user pastes a passage; the AI reads it, researches it across the web, writes organized study notes, and then remembers the passage, notes and research so follow-up questions about the text are answered with full context.',
@@ -1101,6 +1102,7 @@ function modelSupportsReasoning(id) { return REASONING_MODELS.has((id || '').tri
     stop: gpsSvg('<rect x="6.5" y="6.5" width="11" height="11" rx="2"/>'),
     save: gpsSvg('<path d="M5 4.5h11l3.5 3.5v11.5H5z"/><path d="M8 4.5v5h7v-5M8 19.5v-6h8v6"/>'),
     mute: gpsSvg('<path d="M4.5 9.5h3.5L13 5.5v13l-5-4H4.5z"/><path d="M16.5 9.5l4 5M20.5 9.5l-4 5"/>'),
+    headphones: gpsSvg('<path d="M4 14.5V12a8 8 0 0 1 16 0v2.5"/><rect x="3.5" y="14" width="4" height="6" rx="1.8"/><rect x="16.5" y="14" width="4" height="6" rx="1.8"/>'),
     disc: gpsSvg('<circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="2.2"/><path d="M12 6.5a5.5 5.5 0 0 1 5.5 5.5"/>'),
     heart: gpsSvg('<path d="M12 19.5l-6.9-6.7a4.4 4.4 0 0 1 6.2-6.2l.7.7.7-.7a4.4 4.4 0 0 1 6.2 6.2z"/>'),
     heartFill: gpsSvg('<path d="M12 19.5l-6.9-6.7a4.4 4.4 0 0 1 6.2-6.2l.7.7.7-.7a4.4 4.4 0 0 1 6.2 6.2z" fill="currentColor"/>'),
@@ -2605,8 +2607,8 @@ function modelSupportsReasoning(id) { return REASONING_MODELS.has((id || '').tri
       .gpa-ann-title svg { width: 18px; height: 18px; }
       .gpa-ann-text { font-size: 13px; }
 
-      /* ---- Spotify: our own player, drawn from Spotify's Web API ---- */
-      .gpa-pane.active[data-pane="spotify"] { max-width: none; }
+      /* ---- Spotify and Apple Music: our own player (streamPane) ---- */
+      .gpa-pane.active:is([data-pane="spotify"], [data-pane="applemusic"]) { max-width: none; }
       .gsp { container: gsp / inline-size; position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 12px; }
       .gsp [hidden] { display: none !important; }
       .gsp button { font: inherit; color: inherit; touch-action: manipulation; }
@@ -2696,8 +2698,8 @@ function modelSupportsReasoning(id) { return REASONING_MODELS.has((id || '').tri
       .gsp-where { flex-basis: 100%; }
       .gsp-acts a { text-decoration: none; }
       /* Short notices sit above the player's buttons, not on them. */
-      .gpa-panel:has(.gpa-pane.active[data-pane="spotify"]) .gpa-toast-wrap { bottom: 124px; }
-      .gpa-panel.gpa-narrow:has(.gpa-pane.active[data-pane="spotify"]) .gpa-toast-wrap { bottom: 172px; }
+      .gpa-panel:has(.gpa-pane.active .gsp) .gpa-toast-wrap { bottom: 124px; }
+      .gpa-panel.gpa-narrow:has(.gpa-pane.active .gsp) .gpa-toast-wrap { bottom: 172px; }
       .gsp-status { flex: none; margin: 0; font-size: 12px; color: var(--gpa-sub); text-align: center; }
       .gsp-status:empty { display: none; }
       .gsp-frame { position: absolute; width: 1px; height: 1px; border: 0; opacity: 0; pointer-events: none; bottom: 0; right: 0; }
@@ -3850,6 +3852,47 @@ function modelSupportsReasoning(id) { return REASONING_MODELS.has((id || '').tri
     try { localStorage.setItem(HERO_FOLD_KEY, JSON.stringify(all)); } catch (err) { /* ignore */ }
   });
 
+  // The Spotify and Apple Music tabs: the same page, driven by streamKit().
+  // `mine`: the view behind the heart; `devices`: can other devices be picked?
+  const streamPane = (id, name, mine, mineName, heart, devices) => `<div class="gsp" id="${id}">
+            <div class="gsp-gate" id="${id}-gate"><p>Checking your ${name} connection…</p></div>
+            <div class="gsp-app" id="${id}-app" hidden>
+              <nav class="gsp-side" aria-label="${name}">
+                <button type="button" class="gsp-nav" data-sp="home">${GPS_ICONS.home}<span>Home</span></button>
+                <button type="button" class="gsp-nav" data-sp="search">${GPS_ICONS.search}<span>Search</span></button>
+                <button type="button" class="gsp-nav" data-sp="${mine}">${GPS_ICONS.heart}<span>${mineName}</span></button>
+                <button type="button" class="gsp-nav" data-sp="library">${GPS_ICONS.book}<span>Library</span></button>
+                <button type="button" class="gsp-nav" data-sp="queue">${GPS_ICONS.queue}<span>Queue</span></button>
+                <div class="gsp-pls" id="${id}-pls"></div>
+                <div class="gsp-me"><span id="${id}-name"></span><button type="button" id="${id}-off">Disconnect</button></div>
+              </nav>
+              <section class="gsp-main" id="${id}-main" aria-live="off"></section>
+            </div>
+            <p class="gsp-status" id="${id}-status" role="status"></p>
+            <footer class="gsp-bar" id="${id}-bar" aria-label="Now playing" hidden>
+              <div class="gsp-now">
+                <div class="gsp-art" id="${id}-art" aria-hidden="true">${GPS_ICONS.music}</div>
+                <div class="gsp-tx"><b id="${id}-title">Nothing playing</b><small id="${id}-artist">Pick a song</small></div>
+                <button type="button" class="gsp-ib" id="${id}-like" aria-label="${heart}" aria-pressed="false" hidden>${GPS_ICONS.heart}</button>
+              </div>
+              <div class="gsp-ctl">
+                <div class="gsp-btns">
+                  <button type="button" class="gsp-ib" id="${id}-shuffle" aria-label="Shuffle" aria-pressed="false">${GPS_ICONS.shuffle}</button>
+                  <button type="button" class="gsp-ib" id="${id}-prev" aria-label="Previous song">${GPS_ICONS.prev}</button>
+                  <button type="button" class="gsp-ib gsp-pp" id="${id}-pp" aria-label="Play">${GPS_ICONS.play}</button>
+                  <button type="button" class="gsp-ib" id="${id}-next" aria-label="Next song">${GPS_ICONS.next}</button>
+                  <button type="button" class="gsp-ib" id="${id}-repeat" aria-label="Repeat: off">${GPS_ICONS.repeat}</button>
+                </div>
+                <div class="gsp-seek"><span id="${id}-cur">0:00</span><input type="range" class="gpa-range" id="${id}-seek" min="0" max="1000" value="0" aria-label="Seek" /><span id="${id}-dur">0:00</span></div>
+              </div>
+              <div class="gsp-end">
+                ${devices ? `<button type="button" class="gsp-ib" id="${id}-dev" aria-label="Devices" aria-haspopup="true" title="Devices">${GPS_ICONS.speaker}</button>` : ''}
+                <input type="range" class="gpa-range" id="${id}-vol" min="0" max="100" value="60" aria-label="Volume" />
+              </div>
+            </footer>
+            <div class="gsp-pop" id="${id}-pop" hidden></div>
+          </div>`;
+
   panel.innerHTML = `
     <div class="gpa-header" id="gpa-drag">
       <button id="gpa-sidebar-toggle" title="Show/hide the sidebar" aria-label="Show or hide the sidebar">${GPS_ICONS.menu}</button>
@@ -4001,6 +4044,7 @@ function modelSupportsReasoning(id) { return REASONING_MODELS.has((id || '').tri
           <div class="gpa-nav-group" role="presentation" data-group="Play">Play</div>
           <button class="gpa-dropdown-item" data-tab="music" data-nav-hidden><span class="gpa-nav-ic">${GPS_ICONS.music}</span><span class="gpa-nav-label">Music</span></button>
           <button class="gpa-dropdown-item" data-tab="spotify"${SHELL_MODE ? '' : ' data-nav-hidden'} style="display:none"><span class="gpa-nav-ic">${GPS_ICONS.disc}</span><span class="gpa-nav-label">Spotify</span></button>
+          <button class="gpa-dropdown-item" data-tab="applemusic"${SHELL_MODE ? '' : ' data-nav-hidden'} style="display:none"><span class="gpa-nav-ic">${GPS_ICONS.headphones}</span><span class="gpa-nav-label">Apple Music</span></button>
           <button class="gpa-dropdown-item" data-tab="browser"${LOCAL_PX ? '' : ' data-nav-hidden'}><span class="gpa-nav-ic">${GPS_ICONS.globe}</span><span class="gpa-nav-label">Proxy</span></button>
           <button class="gpa-dropdown-item" data-tab="eaglercraft" data-nav-hidden><span class="gpa-nav-ic">${GPS_ICONS.cube}</span><span class="gpa-nav-label">Eaglercraft</span></button>
           <button class="gpa-dropdown-item" data-tab="games"><span class="gpa-nav-ic">${GPS_ICONS.game}</span><span class="gpa-nav-label">Games</span></button>
@@ -4521,44 +4565,11 @@ function modelSupportsReasoning(id) { return REASONING_MODELS.has((id || '').tri
       </div>
 
       <div class="gpa-pane" data-pane="spotify">
-        <div class="gsp" id="gsp">
-          <div class="gsp-gate" id="gsp-gate"><p>Checking your Spotify connection…</p></div>
-          <div class="gsp-app" id="gsp-app" hidden>
-            <nav class="gsp-side" aria-label="Spotify">
-              <button type="button" class="gsp-nav" data-sp="home">${GPS_ICONS.home}<span>Home</span></button>
-              <button type="button" class="gsp-nav" data-sp="search">${GPS_ICONS.search}<span>Search</span></button>
-              <button type="button" class="gsp-nav" data-sp="liked">${GPS_ICONS.heart}<span>Liked Songs</span></button>
-              <button type="button" class="gsp-nav" data-sp="library">${GPS_ICONS.book}<span>Library</span></button>
-              <button type="button" class="gsp-nav" data-sp="queue">${GPS_ICONS.queue}<span>Queue</span></button>
-              <div class="gsp-pls" id="gsp-pls"></div>
-              <div class="gsp-me"><span id="gsp-name"></span><button type="button" id="gsp-off">Disconnect</button></div>
-            </nav>
-            <section class="gsp-main" id="gsp-main" aria-live="off"></section>
-          </div>
-          <p class="gsp-status" id="gsp-status" role="status"></p>
-          <footer class="gsp-bar" id="gsp-bar" aria-label="Now playing" hidden>
-            <div class="gsp-now">
-              <div class="gsp-art" id="gsp-art" aria-hidden="true">${GPS_ICONS.music}</div>
-              <div class="gsp-tx"><b id="gsp-title">Nothing playing</b><small id="gsp-artist">Pick a song</small></div>
-              <button type="button" class="gsp-ib" id="gsp-like" aria-label="Save to Liked Songs" aria-pressed="false" hidden>${GPS_ICONS.heart}</button>
-            </div>
-            <div class="gsp-ctl">
-              <div class="gsp-btns">
-                <button type="button" class="gsp-ib" id="gsp-shuffle" aria-label="Shuffle" aria-pressed="false">${GPS_ICONS.shuffle}</button>
-                <button type="button" class="gsp-ib" id="gsp-prev" aria-label="Previous song">${GPS_ICONS.prev}</button>
-                <button type="button" class="gsp-ib gsp-pp" id="gsp-pp" aria-label="Play">${GPS_ICONS.play}</button>
-                <button type="button" class="gsp-ib" id="gsp-next" aria-label="Next song">${GPS_ICONS.next}</button>
-                <button type="button" class="gsp-ib" id="gsp-repeat" aria-label="Repeat: off">${GPS_ICONS.repeat}</button>
-              </div>
-              <div class="gsp-seek"><span id="gsp-cur">0:00</span><input type="range" class="gpa-range" id="gsp-seek" min="0" max="1000" value="0" aria-label="Seek" /><span id="gsp-dur">0:00</span></div>
-            </div>
-            <div class="gsp-end">
-              <button type="button" class="gsp-ib" id="gsp-dev" aria-label="Devices" aria-haspopup="true" title="Devices">${GPS_ICONS.speaker}</button>
-              <input type="range" class="gpa-range" id="gsp-vol" min="0" max="100" value="60" aria-label="Volume" />
-            </div>
-          </footer>
-          <div class="gsp-pop" id="gsp-pop" hidden></div>
-        </div>
+        ${streamPane('gsp', 'Spotify', 'liked', 'Liked Songs', 'Save to Liked Songs', true)}
+      </div>
+
+      <div class="gpa-pane" data-pane="applemusic">
+        ${streamPane('gam', 'Apple Music', 'songs', 'Songs', 'Favorite', false)}
       </div>
 
       <div class="gpa-pane" data-pane="browser">
@@ -9026,7 +9037,7 @@ function modelSupportsReasoning(id) { return REASONING_MODELS.has((id || '').tri
   // and the admin console is a much larger job than this covers today.
   const LANG_KEY = 'gpa_language';
   const NAV_LABELS_EN = {
-    welcome: 'Welcome', scan: 'Page Insights', ask: 'Ask AI', chat: 'Chat', music: 'Music', spotify: 'Spotify',
+    welcome: 'Welcome', scan: 'Page Insights', ask: 'Ask AI', chat: 'Chat', music: 'Music', spotify: 'Spotify', applemusic: 'Apple Music',
     browser: 'Proxy', eaglercraft: 'Eaglercraft', games: 'Games', study: 'Study', notes: 'Notes',
     humanize: 'Humanize', grammar: 'Grammar', saved: 'Saved', theme: 'Settings'
   };
@@ -13788,201 +13799,397 @@ function modelSupportsReasoning(id) { return REASONING_MODELS.has((id || '').tri
     if (active && active.dataset.src === 'lists') loadLists();
   }));
 
-  // ---- Spotify: our own interface on Spotify's official tools -----------------
-  // web/spotify.js on the Worker holds the person's sign-in and makes every
-  // Web API call (POST /spotify/api). It's for the owner and admins, in two
-  // places: the web app (/console/), where they sign in to Spotify, and the
-  // downloaded file, which gets that sign-in through the Worker and never
-  // opens or contacts Spotify itself. Sound comes from Spotify's Web Playback
-  // SDK in a small frame served by the Worker, driven by postMessage; in the
-  // file everything the SDK needs is carried by the Worker too (see
-  // web/spotify-relay.js). That frame shows up in Spotify as a device named
-  // "Saints Service"; any other device (a phone) can be picked too.
-  const sp = {
-    root: panel.querySelector('#gsp'), gate: panel.querySelector('#gsp-gate'), app: panel.querySelector('#gsp-app'), main: panel.querySelector('#gsp-main'),
-    bar: panel.querySelector('#gsp-bar'), pop: panel.querySelector('#gsp-pop'), status: panel.querySelector('#gsp-status'), pls: panel.querySelector('#gsp-pls'),
-    user: '', on: false, me: null, playlists: [], stack: [], view: null, gen: 0, linkTimer: 0,
-    frame: null, frameUntil: 0, localId: '', localWait: [], localFail: '', freshToken: false,
-    device: null,        // a picked device other than this tab: { id, name }
-    now: null, seeking: false, liked: false, likedFor: '', query: ''
-  };
-  const spq = (id) => panel.querySelector('#gsp-' + id);
-  // Who gets the tab, and where. The Worker checks the same on every request.
+  // ---- Spotify and Apple Music: one interface, two services -------------------
+  // Both tabs are for the owner and admins, in two places: the web app
+  // (/console/), where they sign in to the service, and the downloaded file,
+  // which gets that sign-in through the Worker and never opens or contacts the
+  // service itself. Sound comes from the service's own web player in a small
+  // frame served by the Worker, driven by postMessage; in the file, everything
+  // that player needs is carried by the Worker too (web/relay.js).
+  //
+  // streamKit is what the two share: the page before the player, talking to the
+  // Worker, the player frame, lists, cards, menus and the now-playing bar.
+  // Songs are { id, uri, name, artists, album: { id, images }, duration_ms }.
+
+  // Who gets the tabs, and where. The Worker checks the same on every request.
   function spMayUse() {
     try { return SHELL_MODE && !!currentUser && (ownerMode || sessionRole() === 'owner' || sessionRole() === 'admin' || !!admGet(ADMIN_KEYS.TELE_TOKEN) || !!admGet(ADMIN_KEYS.OWNER_CODE)); } catch (e) { return false; }   // still starting up
   }
-  const spActive = () => !!sp.root.offsetParent && !document.hidden;
   const spEl = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; if (tag === 'button') e.type = 'button'; return e; };
-  const spSay = (text) => { sp.status.textContent = text || ''; };
   const spNames = (list) => (list || []).map((a) => a && a.name).filter(Boolean).join(', ');
   const spMs = (ms) => fmtDur((ms || 0) / 1000);
-  // Cover art comes through the Worker too. The smallest one that's big enough.
-  function spArt(images, want, icon) {
-    const box = spEl('div', 'gsp-art'); box.innerHTML = GPS_ICONS[icon || 'music']; box.setAttribute('aria-hidden', 'true');
-    const list = (images || []).filter((i) => i && i.url);
-    const pick = list.filter((i) => !i.width || i.width >= want).sort((a, b) => (a.width || 9999) - (b.width || 9999))[0] || list[0];
-    if (pick) { const img = new Image(); img.alt = ''; img.loading = 'lazy'; img.onerror = () => img.remove(); img.src = AUTH_BASE() + '/spotify/img?u=' + encodeURIComponent(pick.url); box.appendChild(img); }
-    return box;
+  const streams = [];   // both tabs, so starting one pauses the other
+
+  // o: name, id (its elements' prefix), path (its Worker routes), tab, msg (its
+  // frame's message name), needs (what playing takes), setup(add, gate, status),
+  // start(status), views, menu(button, song), checkLiked(uri), open(kind, id)
+  // (a link to the service, web app only), dropped().
+  function streamKit(o) {
+    const find = (id) => panel.querySelector('#' + o.id + '-' + id);
+    const st = {
+      root: panel.querySelector('#' + o.id), gate: find('gate'), app: find('app'), main: find('main'), bar: find('bar'), pop: find('pop'), status: find('status'), pls: find('pls'),
+      user: '', on: false, me: null, playlists: [], stack: [], view: null, gen: 0, linkTimer: 0,
+      frame: null, frameUntil: 0, localId: '', localWait: [], localFail: '',
+      now: null, seeking: false, liked: false, likedFor: '', query: ''
+    };
+    const active = () => !!st.root.offsetParent && !document.hidden;
+    const say = (text) => { st.status.textContent = text || ''; };
+    // Cover art comes through the Worker too. The smallest one that's big enough.
+    function art(images, want, icon) {
+      const box = spEl('div', 'gsp-art'); box.innerHTML = GPS_ICONS[icon || 'music']; box.setAttribute('aria-hidden', 'true');
+      const list = (images || []).filter((i) => i && i.url);
+      const pick = list.filter((i) => !i.width || i.width >= want).sort((a, b) => (a.width || 9999) - (b.width || 9999))[0] || list[0];
+      if (pick) { const img = new Image(); img.alt = ''; img.loading = 'lazy'; img.onerror = () => img.remove(); img.src = AUTH_BASE() + o.path + '/img?u=' + encodeURIComponent(pick.url); box.appendChild(img); }
+      return box;
+    }
+
+    // ---- Talking to the Worker ----
+    async function call(path, body) {
+      let r;
+      const who = o.path + path + (path.includes('?') ? '&' : '?') + 'user=' + encodeURIComponent(currentUser || '');
+      try { r = await fetch(AUTH_BASE() + who, { method: body ? 'POST' : 'GET', cache: 'no-store', headers: { ...musicStaffHeaders(), ...(body ? { 'Content-Type': 'application/json' } : {}) }, body: body ? JSON.stringify(body) : undefined }); }
+      catch (e) { throw new Error('Couldn’t reach the Worker. Check your connection.'); }
+      const d = await r.json().catch(() => ({}));
+      if (r.ok && d.ok) return d;
+      const e = Object.assign(new Error(d.error || o.name + ' is unavailable (' + r.status + ').'), { status: r.status, reason: d.reason || '' });
+      if (d.connect && st.on) gate('connect', e.message);
+      throw e;
+    }
+    const api = async (path, query, method, body) => (await call('/api', { method: method || 'GET', path, query, body })).data;
+
+    // ---- Before the player: sign in, set up, connect ----
+    function gate(kind, note, status) {
+      clearInterval(st.linkTimer); st.linkTimer = 0;
+      st.on = false; st.app.hidden = true; st.bar.hidden = true; st.gate.hidden = false; popClose(); say('');
+      dropFrame();
+      const g = st.gate; g.innerHTML = '';
+      const add = (tag, text, cls) => { const e = spEl(tag, cls, text); g.appendChild(e); return e; };
+      if (kind === 'signin') { add('h2', 'Sign in to use ' + o.name); add('p', 'Your ' + o.name + ' is kept with your Saints Service account.'); return; }
+      if (kind === 'where') { add('h2', o.name + ' isn’t available here'); add('p', 'It’s for the owner and admins, in the Saints Service web app and the downloaded file.'); return; }
+      if (kind === 'error') { add('h2', o.name + ' didn’t load'); add('p', note); add('button', 'Try again', 'gpa-btn primary').addEventListener('click', open); return; }
+      if (kind === 'setup') {
+        const boss = ownerMode || sessionRole() === 'owner' || !!admGet(ADMIN_KEYS.TELE_TOKEN);
+        add('h2', o.name + ' isn’t set up yet');
+        if (!boss) { add('p', 'The owner needs to add the ' + o.name + ' app keys first.'); return; }
+        if (!APP_MODE) add('p', 'Open ' + o.name + ' in the Saints Service web app on your phone. It shows the steps.');
+        else o.setup(add, (html, ol) => { const e = document.createElement('li'); e.innerHTML = html; ol.appendChild(e); return e; }, status);
+        add('button', 'Check again', 'gpa-btn primary').addEventListener('click', open);
+        return;
+      }
+      if (!APP_MODE) {
+        // The downloaded file: sign in on the phone, and this page picks it up.
+        add('h2', 'Connect ' + o.name + ' on your phone');
+        if (note) add('p', note);
+        const ol = add('ol');
+        const li = (...parts) => { const e = spEl('li'); e.append(...parts); ol.appendChild(e); };
+        li('Open the Saints Service web app: ', spEl('b', '', AUTH_BASE().replace(/^https?:\/\//, '') + '/console/'));
+        li('Sign in as ', spEl('b', '', currentUser), '.');
+        li('Open ' + o.name + ' in the menu and press Connect ' + o.name + '.');
+        const w = add('p', 'Waiting for your phone. This page opens your ' + o.name + ' by itself.', 'gsp-wait'); w.setAttribute('role', 'status');
+        wait();
+        return;
+      }
+      add('h2', 'Connect your ' + o.name);
+      add('p', note || 'Sign in once here. Your ' + o.name + ' then also opens in the downloaded file on your computer. ' + o.needs);
+      const go = add('button', 'Connect ' + o.name, 'gpa-btn primary');
+      const msg = add('p', ''); msg.setAttribute('role', 'status');
+      go.addEventListener('click', async () => {
+        go.disabled = true; msg.textContent = '';
+        // In this same window: a home-screen app can't be relied on for a second
+        // one. The connect page leads back to this tab.
+        try { location.assign((await call('/link', {})).url); } catch (e) { msg.textContent = e.message; }
+        go.disabled = false;
+      });
+    }
+    function wait() {
+      clearInterval(st.linkTimer);
+      st.linkTimer = setInterval(async () => {
+        if (!active()) return;
+        try { const s = await call('/status'); if (s.connected && st.linkTimer) { clearInterval(st.linkTimer); st.linkTimer = 0; start(s); } } catch (e) { /* next try */ }
+      }, 4000);
+    }
+    async function open() {
+      if (!sessionToken() && !admGet(ADMIN_KEYS.TELE_TOKEN) && !admGet(ADMIN_KEYS.OWNER_CODE)) { gate('signin'); return; }
+      if (!spMayUse()) { gate('where'); return; }
+      if (st.on && st.user === currentUser) { if (o.reopened) o.reopened(); return; }
+      st.user = currentUser;
+      try {
+        const s = await call('/status');
+        if (!s.ready) gate('setup', '', s);
+        else if (!s.connected) gate('connect');
+        else start(s);
+      } catch (e) { gate('error', e.message); }
+    }
+    function start(s) {
+      st.on = true; st.me = s; st.stack = []; st.now = null; st.localFail = ''; st.likedFor = '';
+      if (o.starting) o.starting();
+      st.gate.hidden = true; st.app.hidden = false; st.bar.hidden = false;
+      find('name').textContent = s.name || o.name;
+      renderNow();
+      go('home');
+      o.start(s);
+    }
+    function showPlaylists(list) {
+      st.playlists = list; st.pls.innerHTML = '';
+      list.forEach((p) => { const b = spEl('button', 'gsp-pl', p.name); b.title = p.name; b.addEventListener('click', () => go('playlist', p.id)); st.pls.appendChild(b); });
+    }
+
+    // ---- The player frame ----
+    const post = (what, more) => { if (st.frame && st.frame.contentWindow) st.frame.contentWindow.postMessage({ [o.msg + 'Do']: what, ...(more || {}) }, new URL(AUTH_BASE()).origin); };
+    function dropFrame() {
+      if (st.frame) st.frame.remove();
+      st.frame = null; st.localId = '';
+      st.localWait.splice(0).forEach((f) => f(''));
+    }
+    // The player's address lasts a while; a page left open longer gets a new one.
+    let framing = null;
+    function ensureFrame() {
+      if (st.frame && Date.now() > st.frameUntil && !(st.now && st.now.local && !st.now.paused)) dropFrame();
+      if (st.frame || framing) return;
+      if (APP_MODE) { putFrame(AUTH_BASE() + o.path + '/player', o.appLasts ? Date.now() + o.appLasts : Infinity); return; }
+      const who = st.user;
+      framing = call('/player-link')
+        .then((d) => { if (st.on && st.user === who && !st.frame) putFrame(d.url, d.until - 60e3); }, (e) => { if (st.on) say(e.message); })
+        .finally(() => { framing = null; });
+    }
+    function putFrame(url, until) {
+      const f = document.createElement('iframe');
+      f.className = 'gsp-frame'; f.title = o.name + ' sound'; f.allow = 'autoplay; encrypted-media'; f.tabIndex = -1;
+      f.addEventListener('load', () => post('volume', { value: Number(find('vol').value) / 100 }));
+      f.src = url;
+      st.frameUntil = until; st.frame = f; st.root.appendChild(f);
+    }
+    // This tab's own player, once it's ready ('' if it can't be).
+    function localReady() {
+      ensureFrame();
+      if (st.localId || st.localFail) return Promise.resolve(st.localId);
+      return new Promise((res) => { const t = setTimeout(() => res(''), 12000); st.localWait.push((id) => { clearTimeout(t); res(id); }); });
+    }
+    const isReady = (id) => { st.localId = id; st.localFail = ''; st.localWait.splice(0).forEach((f) => f(id)); };
+    const cantPlay = (why) => { st.localFail = why; say(why); st.localWait.splice(0).forEach((f) => f('')); };
+    const heard = (fn) => onWin('message', (e) => {
+      if (!st.frame || e.source !== st.frame.contentWindow || !e.data || e.data[o.msg] !== 1) return;
+      const { type, data } = e.data;
+      if (type === 'blocked') { st.frame.classList.add('ask'); say('Your browser is holding the sound back. Tap the button to start it.'); }
+      else if (type === 'unblocked') { st.frame.classList.remove('ask'); say(''); }
+      else fn(type, data);
+    });
+
+    // ---- What's playing ----
+    function setNow(n) {
+      const was = st.now && st.now.uri;
+      st.now = { ...n, at: Date.now() };
+      if (n.uri && !n.paused) {
+        try { if (!np.audio.paused) np.audio.pause(); if (!localAudio.paused) localAudio.pause(); } catch (e) { /* not started */ }
+        streams.forEach((k) => { if (k.st !== st && k.st.now && k.st.now.local && !k.st.now.paused) k.post('pause'); });
+      }
+      renderNow();
+      if (n.uri && n.uri !== was && n.uri !== st.likedFor) o.checkLiked(n.uri);
+    }
+    const pos = () => (st.now ? Math.min(st.now.dur || 0, st.now.pos + (st.now.paused ? 0 : Date.now() - st.now.at)) : 0);
+    let artUrl = null;
+    function renderNow() {
+      const n = st.now;
+      find('title').textContent = n ? n.name : 'Nothing playing';
+      find('artist').textContent = n ? n.artists + (n.local ? '' : ' · on ' + (n.where || 'another device')) : 'Pick a song';
+      const url = n && n.images && n.images[0] ? n.images[0].url : '';
+      if (url !== artUrl) { artUrl = url; const a = art(n && n.images, 100); a.id = o.id + '-art'; find('art').replaceWith(a); }
+      const pp = find('pp'), playing = !!n && !n.paused;
+      if (pp.dataset.on !== String(playing)) { pp.dataset.on = String(playing); pp.innerHTML = playing ? GPS_ICONS.pause : GPS_ICONS.play; pp.setAttribute('aria-label', playing ? 'Pause' : 'Play'); }
+      ['pp', 'prev', 'next', 'shuffle', 'repeat', 'seek'].forEach((k) => { find(k).disabled = !n; });
+      const sh = !!n && !!n.shuffle; find('shuffle').classList.toggle('on', sh); find('shuffle').setAttribute('aria-pressed', String(sh));
+      const rp = (n && n.repeat) || 'off'; find('repeat').classList.toggle('on', rp !== 'off'); find('repeat').setAttribute('aria-label', 'Repeat: ' + (rp === 'track' ? 'this song' : rp === 'context' ? 'all' : 'off')); find('repeat').title = find('repeat').getAttribute('aria-label');
+      const known = !!n && st.likedFor === n.uri;
+      find('like').hidden = !known; find('like').innerHTML = GPS_ICONS[st.liked ? 'heartFill' : 'heart']; find('like').classList.toggle('on', st.liked); find('like').setAttribute('aria-pressed', String(st.liked));
+      if (o.rendered) o.rendered();
+      tick(); mark();
+    }
+    function tick() {
+      const n = st.now, at = pos();
+      if (st.seeking) return;
+      find('cur').textContent = spMs(at); find('dur').textContent = spMs(n && n.dur);
+      find('seek').value = n && n.dur ? Math.round((at / n.dur) * 1000) : 0;
+    }
+    const mark = () => st.main.querySelectorAll('.gsp-row').forEach((r) => r.classList.toggle('now', !!st.now && !!r.dataset.id && (r.dataset.id === st.now.id || r.dataset.id === st.now.altId)));
+    const isLiked = (uri, on) => { if (st.now && st.now.uri === uri) { st.liked = on; st.likedFor = uri; renderNow(); } };
+    setInterval(() => { if (st.on && active()) tick(); }, 500);
+    const seekMs = () => Math.round((find('seek').value / 1000) * st.now.dur);
+    find('seek').addEventListener('input', () => { st.seeking = true; if (st.now) find('cur').textContent = spMs(seekMs()); });
+    find('seek').addEventListener('change', () => { st.seeking = false; if (!st.now) return; const ms = seekMs(); st.now.pos = ms; st.now.at = Date.now(); o.seek(ms); });
+
+    // ---- Small menus (devices, a song's ⋯) ----
+    let popFor = null;
+    function popClose(focus) { if (st.pop.hidden) return; st.pop.hidden = true; if (focus && popFor && popFor.isConnected) popFor.focus(); popFor = null; }
+    function popOpen(anchor, fill) {
+      if (popFor === anchor) { popClose(); return; }
+      popFor = anchor; st.pop.innerHTML = ''; st.pop.hidden = false;
+      fill();
+      const place = () => {
+        const a = anchor.getBoundingClientRect(), r = st.root.getBoundingClientRect(), h = st.pop.offsetHeight;
+        const below = a.bottom - r.top + 4;
+        st.pop.style.top = Math.max(4, below + h > r.height ? a.top - r.top - h - 4 : below) + 'px';
+        st.pop.style.left = Math.max(4, Math.min(a.right - r.left - 248, r.width - 252)) + 'px';
+      };
+      place(); st.pop.replaced = place;
+      const first = st.pop.querySelector('button, a'); if (first) first.focus();
+    }
+    const popIs = (anchor) => popFor === anchor;
+    const popItem = (text, fn, on) => { const b = spEl('button', on ? 'on' : '', text); b.addEventListener('click', fn); st.pop.appendChild(b); return b; };
+    st.pop.addEventListener('click', (e) => e.stopPropagation());   // a menu that swaps its items is still a click inside
+    root.addEventListener('click', (e) => { if (!st.pop.hidden && !st.pop.contains(e.target) && !(popFor && popFor.contains(e.target))) popClose(); });
+    st.root.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !st.pop.hidden) { e.stopPropagation(); popClose(true); } });
+    // Links to the service only in the web app: the file never opens it.
+    const out = (kind, id, cls) => { const a = spEl('a', cls || '', 'Open in ' + o.name); a.href = o.link(kind, id); a.target = '_blank'; a.rel = 'noopener'; return a; };
+
+    // ---- Views ----
+    // Songs as a list. play(i) says what pressing the i-th one starts.
+    function rows(ul, tracks, play, opt) {
+      const from = ul.children.length;
+      tracks.forEach((t, k) => {
+        const i = from + k, li = spEl('li', 'gsp-row');
+        li.dataset.id = (t && t.id) || '';
+        const b = spEl('button', 'gsp-play');
+        b.appendChild(spEl('span', 'gsp-n', String(i + 1)));
+        if (!opt || opt.art !== false) b.appendChild(art(t.album && t.album.images, 80));
+        const tx = spEl('span', 'gsp-tx'); tx.appendChild(spEl('b', '', t.name || 'Unavailable')); tx.appendChild(spEl('small', '', (t.explicit ? 'E · ' : '') + (spNames(t.artists) || (t.show && t.show.name) || ''))); b.appendChild(tx);
+        b.appendChild(spEl('span', 'gsp-d', spMs(t.duration_ms)));
+        b.disabled = !t.uri || t.is_playable === false;
+        b.addEventListener('click', () => play(i));
+        li.appendChild(b);
+        if (t.uri && !(opt && opt.menu === false)) { const m = spEl('button', 'gsp-ib'); m.innerHTML = GPS_ICONS.dotsV; m.setAttribute('aria-label', 'More for ' + t.name); m.setAttribute('aria-haspopup', 'true'); m.addEventListener('click', () => popOpen(m, () => o.menu(t))); li.appendChild(m); }
+        ul.appendChild(li);
+      });
+      mark();
+    }
+    const list = () => { const ul = spEl('ul', 'gsp-list'); st.main.appendChild(ul); return ul; };
+    const title = (text, tag) => st.main.appendChild(spEl(tag || 'h3', '', text));
+    function cards(heading, items, make) {
+      const ok = (items || []).filter(Boolean);
+      if (!ok.length) return false;
+      if (heading) title(heading);
+      const g = spEl('div', 'gsp-cards');
+      ok.forEach((x) => { const c = make(x), b = spEl('button', 'gsp-card' + (c.round ? ' round' : '')); b.appendChild(art(c.images, 200, c.icon)); b.appendChild(spEl('b', '', c.name)); b.appendChild(spEl('small', '', c.sub || '')); b.addEventListener('click', c.open); g.appendChild(b); });
+      st.main.appendChild(g);
+      return true;
+    }
+    const note = (text) => { const p = spEl('p', 'gsp-note', text); st.main.appendChild(p); return p; };
+    function head(h) {
+      const el = spEl('header', 'gsp-head' + (h.round ? ' round' : '')); el.appendChild(art(h.images, 300, h.icon));
+      const d = spEl('div'); d.appendChild(spEl('h2', '', h.name)); if (h.sub) d.appendChild(spEl('p', '', h.sub));
+      const acts = spEl('div', 'gsp-acts');
+      if (h.play) { const b = spEl('button', 'gpa-btn primary'); b.innerHTML = gpxLbl('play', 'Play'); b.addEventListener('click', h.play); acts.appendChild(b); }
+      if (APP_MODE && h.kind && o.link(h.kind, h.id)) acts.appendChild(out(h.kind, h.id, 'gpa-btn gpx-btn-ghost'));
+      d.appendChild(acts); el.appendChild(d); st.main.appendChild(el);
+    }
+    // "Show more" under a list that comes in pages.
+    function more(load) {
+      const b = spEl('button', 'gpa-btn gsp-more', 'Show more');
+      b.addEventListener('click', async () => { b.disabled = true; try { if (!(await load())) b.remove(); } catch (e) { say(e.message); } b.disabled = false; });
+      st.main.appendChild(b);
+    }
+    // The search box. look(q) asks the service; show(found, q) draws it.
+    async function searchBox(live, look, show) {
+      const box = spEl('div', 'gsp-search'), input = spEl('input', 'gpa-input');
+      input.type = 'search'; input.placeholder = 'Songs, artists, albums or playlists'; input.setAttribute('aria-label', 'Search ' + o.name); input.value = st.query; input.autocomplete = 'off';
+      box.appendChild(input); st.main.appendChild(box);
+      let timer = 0, run = 0;
+      const find = async () => {
+        const q = input.value.trim(), mine = ++run; st.query = q;
+        const clear = () => { while (box.nextSibling) box.nextSibling.remove(); };
+        if (!q) { clear(); return; }
+        let d;
+        try { d = await look(q); } catch (e) { if (live() && mine === run) { clear(); note(e.message); } return; }
+        if (!live() || mine !== run) return;
+        clear();
+        if (!show(d, q)) note('Nothing on ' + o.name + ' matches “' + q + '”.');
+      };
+      input.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(find, 400); });
+      input.addEventListener('keydown', (e) => { if (e.key === 'Enter') { clearTimeout(timer); find(); } });
+      input.focus();
+      if (st.query) await find();
+    }
+    async function go(view, arg, back) {
+      if (!st.on) return;
+      if (!back && st.view && !(st.view[0] === view && st.view[1] === arg)) st.stack.push(st.view);
+      st.view = [view, arg];
+      if (!arg) st.stack = [];
+      const gen = ++st.gen, live = () => gen === st.gen && st.on;
+      popClose();
+      st.root.querySelectorAll('.gsp-nav').forEach((b) => { const on = b.dataset.sp === view; b.classList.toggle('on', on); if (on) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); });
+      st.main.innerHTML = ''; st.main.scrollTop = 0;
+      if (arg && st.stack.length) { const b = spEl('button', 'gsp-back'); b.innerHTML = gpxLbl('back', 'Back'); b.addEventListener('click', () => { const p = st.stack.pop(); if (p) go(p[0], p[1], true); }); st.main.appendChild(b); }
+      const loading = view === 'search' ? null : note('Loading…');
+      const body = new MutationObserver(() => { if (loading && loading.nextSibling) { loading.remove(); body.disconnect(); } });
+      body.observe(st.main, { childList: true });
+      try { await o.views()[view](live, arg); }
+      catch (e) { if (live()) { if (loading) loading.remove(); note(e.message); } }
+      if (live() && loading) loading.remove();
+      body.disconnect();
+    }
+    st.root.querySelectorAll('.gsp-nav').forEach((b) => b.addEventListener('click', () => go(b.dataset.sp)));
+    find('off').addEventListener('click', async () => {
+      if (!confirm('Disconnect ' + o.name + ' from Saints Service?')) return;
+      try { await call('/disconnect', {}); gate('connect'); } catch (e) { showToast(e.message, { type: 'danger' }); }
+    });
+    function stop() { clearInterval(st.linkTimer); st.linkTimer = 0; st.on = false; st.user = ''; st.gen++; st.now = null; dropFrame(); }
+    gpaCleanups.push(stop);
+    panel.querySelectorAll('.gpa-dropdown-item[data-tab="' + o.tab + '"]').forEach((b) => b.addEventListener('click', open));
+    // After start-up: the sign-in state is declared further down this file.
+    // Signing out (or in as someone else) lets go of the last person's music.
+    setTimeout(() => onSessionChange(() => { refreshTabVisibility(); if (st.user && st.user !== currentUser) { stop(); gate('signin'); if (st.root.offsetParent && currentUser) open(); } }), 0);
+
+    const kit = { st, find, active, say, call, api, gate, showPlaylists, post, ensureFrame, localReady, isReady, cantPlay, heard, setNow, pos, renderNow, isLiked, popClose, popOpen, popIs, popItem, out, rows, list, title, cards, note, head, more, searchBox, go, stop };
+    streams.push(kit);
+    return kit;
   }
 
-  // ---- Talking to the Worker ----
-  async function spFetch(path, body) {
-    let r;
-    const who = path + (path.includes('?') ? '&' : '?') + 'user=' + encodeURIComponent(currentUser || '');
-    try { r = await fetch(AUTH_BASE() + who, { method: body ? 'POST' : 'GET', cache: 'no-store', headers: { ...musicStaffHeaders(), ...(body ? { 'Content-Type': 'application/json' } : {}) }, body: body ? JSON.stringify(body) : undefined }); }
-    catch (e) { throw new Error('Couldn’t reach the Worker. Check your connection.'); }
-    const d = await r.json().catch(() => ({}));
-    if (r.ok && d.ok) return d;
-    const e = Object.assign(new Error(d.error || 'Spotify is unavailable (' + r.status + ').'), { status: r.status, reason: d.reason || '' });
-    if (d.connect && sp.on) spGate('connect', e.message);
-    throw e;
-  }
-  const spApi = async (path, query, method, body) => (await spFetch('/spotify/api', { method: method || 'GET', path, query, body })).data;
-
-  // ---- Before the player: sign in, set up, connect ----
-  function spGate(kind, note) {
-    clearInterval(sp.linkTimer); sp.linkTimer = 0;
-    sp.on = false; sp.app.hidden = true; sp.bar.hidden = true; sp.gate.hidden = false; spPopClose(); spSay('');
-    spDropFrame();
-    const g = sp.gate; g.innerHTML = '';
-    const add = (tag, text, cls) => { const e = spEl(tag, cls, text); g.appendChild(e); return e; };
-    if (kind === 'signin') { add('h2', 'Sign in to use Spotify'); add('p', 'Your Spotify is kept with your Saints Service account.'); return; }
-    if (kind === 'where') { add('h2', 'Spotify isn’t available here'); add('p', 'It’s for the owner and admins, in the Saints Service web app and the downloaded file.'); return; }
-    if (kind === 'error') { add('h2', 'Spotify didn’t load'); add('p', note); add('button', 'Try again', 'gpa-btn primary').addEventListener('click', spOpen); return; }
-    if (kind === 'setup') {
-      const boss = ownerMode || sessionRole() === 'owner' || !!admGet(ADMIN_KEYS.TELE_TOKEN);
-      add('h2', 'Spotify isn’t set up yet');
-      if (!boss) { add('p', 'The owner needs to add the Spotify app keys first.'); return; }
-      if (!APP_MODE) { add('p', 'Open Spotify in the Saints Service web app on your phone. It shows the steps.'); add('button', 'Check again', 'gpa-btn primary').addEventListener('click', spOpen); return; }
+  // ---- Spotify: drawn from its Web API, played by its Web Playback SDK --------
+  // web/spotify.js on the Worker holds the person's sign-in and makes every
+  // Web API call (POST /spotify/api). The player frame shows up in Spotify as a
+  // device named "Saints Service"; any other device (a phone) can be picked too.
+  const { st: sp, find: spq, active: spActive, say: spSay, call: spCall, api: spApi, showPlaylists: spShowPlaylists, post: spPost, ensureFrame: spEnsureFrame, localReady: spLocalReady, isReady: spIsReady, cantPlay: spCantPlay, heard: spHeard,
+    setNow: spSetNow, pos: spPos, renderNow: spRenderNow, isLiked: spIsLiked, popClose: spPopClose, popOpen: spPopOpen, popIs: spPopIs, popItem: spPopItem, out: spOut, rows: spRows, list: spList, title: spTitle, cards: spCards, note: spNote, head: spHead, more: spMore, searchBox: spSearchBox, go: spGo } = streamKit({
+    name: 'Spotify', id: 'gsp', path: '/spotify', tab: 'spotify', msg: 'saintsSpotify', needs: 'Playing needs Spotify Premium.',
+    setup(add, li, status) {
       add('p', 'It takes a free Spotify app, made with a Premium account.');
       const ol = add('ol');
-      const li = (html) => { const e = document.createElement('li'); e.innerHTML = html; ol.appendChild(e); return e; };
-      li('At <a href="https://developer.spotify.com/dashboard" target="_blank" rel="noopener">developer.spotify.com/dashboard</a>, create an app and tick <b>Web API</b> and <b>Web Playback SDK</b>.');
-      const redirect = li('Add this exact Redirect URI:');
-      const row = spEl('div', 'gsp-copy'); row.appendChild(spEl('code', '', note));
-      const cp = spEl('button', 'gpa-btn', 'Copy'); cp.addEventListener('click', async () => { try { await navigator.clipboard.writeText(note); cp.textContent = 'Copied'; } catch (e) { showToast('Couldn’t copy. Select the address instead.', { type: 'danger' }); } });
+      li('At <a href="https://developer.spotify.com/dashboard" target="_blank" rel="noopener">developer.spotify.com/dashboard</a>, create an app and tick <b>Web API</b> and <b>Web Playback SDK</b>.', ol);
+      const redirect = li('Add this exact Redirect URI:', ol);
+      const row = spEl('div', 'gsp-copy'); row.appendChild(spEl('code', '', status.redirect));
+      const cp = spEl('button', 'gpa-btn', 'Copy'); cp.addEventListener('click', async () => { try { await navigator.clipboard.writeText(status.redirect); cp.textContent = 'Copied'; } catch (e) { showToast('Couldn’t copy. Select the address instead.', { type: 'danger' }); } });
       row.appendChild(cp); redirect.appendChild(row);
-      li('In Cloudflare, open the Worker’s <b>Settings → Variables and Secrets</b> and add the app’s keys as secrets: <b>SPOTIFY_CLIENT_ID</b> and <b>SPOTIFY_CLIENT_SECRET</b>.');
-      li('Letting other people in? Add their Spotify email under the app’s <b>User Management</b> (Spotify allows five).');
-      add('button', 'Check again', 'gpa-btn primary').addEventListener('click', spOpen);
-      return;
-    }
-    if (!APP_MODE) {
-      // The downloaded file: sign in on the phone, and this page picks it up.
-      add('h2', 'Connect Spotify on your phone');
-      if (note) add('p', note);
-      const ol = add('ol');
-      const li = (...parts) => { const e = spEl('li'); e.append(...parts); ol.appendChild(e); };
-      li('Open the Saints Service web app: ', spEl('b', '', AUTH_BASE().replace(/^https?:\/\//, '') + '/console/'));
-      li('Sign in as ', spEl('b', '', currentUser), '.');
-      li('Open Spotify in the menu and press Connect Spotify.');
-      const w = add('p', 'Waiting for your phone. This page opens your Spotify by itself.', 'gsp-wait'); w.setAttribute('role', 'status');
-      spWait();
-      return;
-    }
-    add('h2', 'Connect your Spotify');
-    add('p', note || 'Sign in once here. Your Spotify then also opens in the downloaded file on your computer. Playing needs Spotify Premium.');
-    const go = add('button', 'Connect Spotify', 'gpa-btn primary');
-    const msg = add('p', ''); msg.setAttribute('role', 'status');
-    go.addEventListener('click', async () => {
-      go.disabled = true; msg.textContent = '';
-      // In this same window: a home-screen app can't be relied on for a second
-      // one. Spotify's page leads back to this tab.
-      try { location.assign((await spFetch('/spotify/link', {})).url); } catch (e) { msg.textContent = e.message; }
-      go.disabled = false;
-    });
-  }
-  function spWait() {
-    clearInterval(sp.linkTimer);
-    sp.linkTimer = setInterval(async () => {
-      if (!spActive()) return;
-      try { const s = await spFetch('/spotify/status'); if (s.connected && sp.linkTimer) { clearInterval(sp.linkTimer); sp.linkTimer = 0; spStart(s); } } catch (e) { /* next try */ }
-    }, 4000);
-  }
-  async function spOpen() {
-    if (!sessionToken() && !admGet(ADMIN_KEYS.TELE_TOKEN) && !admGet(ADMIN_KEYS.OWNER_CODE)) { spGate('signin'); return; }
-    if (!spMayUse()) { spGate('where'); return; }
-    if (sp.on && sp.user === currentUser) { spPoll(); return; }
-    sp.user = currentUser;
-    try {
-      const s = await spFetch('/spotify/status');
-      if (!s.ready) spGate('setup', s.redirect);
-      else if (!s.connected) spGate('connect');
-      else spStart(s);
-    } catch (e) { spGate('error', e.message); }
-  }
-  function spStart(s) {
-    sp.on = true; sp.me = s; sp.stack = []; sp.device = null; sp.now = null; sp.localFail = ''; sp.likedFor = '';
-    sp.gate.hidden = true; sp.app.hidden = false; sp.bar.hidden = false;
-    spq('name').textContent = s.name || 'Spotify';
-    spRenderNow();
-    spGo('home');
-    spLoadPlaylists();
-    spEnsureFrame();
-    spPoll();
-  }
-  async function spLoadPlaylists() {
-    try {
-      const d = await spApi('/me/playlists', { limit: 50 });
-      sp.playlists = ((d && d.items) || []).filter(Boolean);
-      sp.pls.innerHTML = '';
-      sp.playlists.forEach((p) => { const b = spEl('button', 'gsp-pl', p.name); b.title = p.name; b.addEventListener('click', () => spGo('playlist', p.id)); sp.pls.appendChild(b); });
-    } catch (e) { /* the Library view shows the reason */ }
-  }
+      li('In Cloudflare, open the Worker’s <b>Settings → Variables and Secrets</b> and add the app’s keys as secrets: <b>SPOTIFY_CLIENT_ID</b> and <b>SPOTIFY_CLIENT_SECRET</b>.', ol);
+      li('Letting other people in? Add their Spotify email under the app’s <b>User Management</b> (Spotify allows five).', ol);
+    },
+    starting: () => { sp.device = null; },   // a picked device other than this tab: { id, name }
+    start: () => {
+      spApi('/me/playlists', { limit: 50 }).then((d) => spShowPlaylists(((d && d.items) || []).filter(Boolean)), () => { /* the Library view shows the reason */ });
+      spEnsureFrame();
+      spPoll();
+    },
+    reopened: () => spPoll(),
+    rendered: () => spq('dev').classList.toggle('on', !!sp.device),
+    views: () => SP_VIEWS, menu: (t) => spTrackMenu(t), checkLiked: (uri) => spCheckLiked(uri),
+    seek: (ms) => { if (sp.now.local) spPost('seek', { value: ms }); else spDo('seek', 'PUT', { position_ms: ms }); },
+    link: (kind, id) => 'https://open.spotify.com/' + kind + '/' + encodeURIComponent(id)
+  });
 
-  // ---- The player frame ----
-  const spPost = (what, more) => { if (sp.frame && sp.frame.contentWindow) sp.frame.contentWindow.postMessage({ saintsSpotifyDo: what, ...(more || {}) }, new URL(AUTH_BASE()).origin); };
-  function spDropFrame() {
-    if (sp.frame) sp.frame.remove();
-    sp.frame = null; sp.localId = '';
-    sp.localWait.splice(0).forEach((f) => f(''));
-  }
-  // The file's player address lasts a day; a page left open longer gets a new one.
-  let spFraming = null;
-  function spEnsureFrame() {
-    if (sp.frame && Date.now() > sp.frameUntil && !(sp.now && sp.now.local && !sp.now.paused)) spDropFrame();
-    if (sp.frame || spFraming) return;
-    if (APP_MODE) { spFrame(AUTH_BASE() + '/spotify/player', Infinity); return; }
-    const who = sp.user;
-    spFraming = spFetch('/spotify/player-link')
-      .then((d) => { if (sp.on && sp.user === who && !sp.frame) spFrame(d.url, d.until - 60e3); }, (e) => { if (sp.on) spSay(e.message); })
-      .finally(() => { spFraming = null; });
-  }
-  function spFrame(url, until) {
-    const f = document.createElement('iframe');
-    f.className = 'gsp-frame'; f.title = 'Spotify sound'; f.allow = 'autoplay; encrypted-media'; f.tabIndex = -1;
-    f.addEventListener('load', () => spPost('volume', { value: Number(spq('vol').value) / 100 }));
-    f.src = url;
-    sp.frameUntil = until; sp.frame = f; sp.root.appendChild(f);
-  }
-  // This tab's own device id, once Spotify has it ready ('' if it can't be).
-  function spLocalReady() {
-    spEnsureFrame();
-    if (sp.localId || sp.localFail) return Promise.resolve(sp.localId);
-    return new Promise((res) => { const t = setTimeout(() => res(''), 12000); sp.localWait.push((id) => { clearTimeout(t); res(id); }); });
-  }
   const SP_FAIL = {
     account_error: 'Playing here needs Spotify Premium. You can still look around.',
     initialization_error: 'This browser can’t play Spotify (protected audio is off or missing). Pick another device in Devices.',
     sdk_blocked: 'Spotify’s player didn’t load. Pick another device in Devices, or try again later.',
     authentication_error: 'Spotify didn’t accept the sign-in for playing here. Disconnect and connect again.'
   };
-  onWin('message', async (e) => {
-    if (!sp.frame || e.source !== sp.frame.contentWindow || !e.data || e.data.saintsSpotify !== 1) return;
-    const { type, data } = e.data;
+  spHeard(async (type, data) => {
     if (type === 'token') {
       const fresh = sp.freshToken; sp.freshToken = false;
-      try { const d = await spFetch('/spotify/token' + (fresh ? '?fresh=1' : '')); spPost('token', { token: d.token }); } catch (err) { spSay(err.message); }
-    } else if (type === 'ready') { sp.localId = data; sp.localFail = ''; sp.localWait.splice(0).forEach((f) => f(data)); }
+      try { const d = await spCall('/token' + (fresh ? '?fresh=1' : '')); spPost('token', { token: d.token }); } catch (err) { spSay(err.message); }
+    } else if (type === 'ready') spIsReady(data);
     else if (type === 'not_ready') sp.localId = '';
-    else if (type === 'blocked') { sp.frame.classList.add('ask'); spSay('Your browser is holding the sound back. Tap the button to start it.'); }
-    else if (type === 'unblocked') { sp.frame.classList.remove('ask'); spSay(''); }
     else if (type === 'error') {
       if (data.kind === 'playback_error') { spSay('Spotify couldn’t play that one.'); return; }
       if (data.kind === 'authentication_error' && !sp.triedFresh) { sp.triedFresh = true; sp.freshToken = true; spPost('connect'); return; }
-      sp.localFail = SP_FAIL[data.kind] || 'Playing here isn’t working.';
-      spSay(sp.localFail);
-      sp.localWait.splice(0).forEach((f) => f(''));
+      spCantPlay(SP_FAIL[data.kind] || 'Playing here isn’t working.');
     } else if (type === 'state') {
       if (!data || !data.track) { if (sp.now && sp.now.local) { sp.now = null; spRenderNow(); spPoll(); } return; }
       // A last word from this tab after the sound moved to another device.
@@ -13995,39 +14202,6 @@ function modelSupportsReasoning(id) { return REASONING_MODELS.has((id || '').tri
     }
   });
 
-  // ---- What's playing ----
-  function spSetNow(n) {
-    const was = sp.now && sp.now.uri;
-    sp.now = { ...n, at: Date.now() };
-    if (n.uri && !n.paused) { try { if (!np.audio.paused) np.audio.pause(); if (!localAudio.paused) localAudio.pause(); } catch (e) { /* not started */ } }
-    spRenderNow();
-    if (n.uri && n.uri !== was && n.uri !== sp.likedFor) spCheckLiked(n.uri);
-  }
-  const spPos = () => (sp.now ? Math.min(sp.now.dur || 0, sp.now.pos + (sp.now.paused ? 0 : Date.now() - sp.now.at)) : 0);
-  let spArtUrl = null;
-  function spRenderNow() {
-    const n = sp.now;
-    spq('title').textContent = n ? n.name : 'Nothing playing';
-    spq('artist').textContent = n ? n.artists + (n.local ? '' : ' · on ' + (n.where || 'another device')) : 'Pick a song';
-    const url = n && n.images && n.images[0] ? n.images[0].url : '';
-    if (url !== spArtUrl) { spArtUrl = url; const a = spArt(n && n.images, 100); a.id = 'gsp-art'; spq('art').replaceWith(a); }
-    const pp = spq('pp'), playing = !!n && !n.paused;
-    if (pp.dataset.on !== String(playing)) { pp.dataset.on = String(playing); pp.innerHTML = playing ? GPS_ICONS.pause : GPS_ICONS.play; pp.setAttribute('aria-label', playing ? 'Pause' : 'Play'); }
-    ['pp', 'prev', 'next', 'shuffle', 'repeat', 'seek'].forEach((k) => { spq(k).disabled = !n; });
-    const sh = !!n && !!n.shuffle; spq('shuffle').classList.toggle('on', sh); spq('shuffle').setAttribute('aria-pressed', String(sh));
-    const rp = (n && n.repeat) || 'off'; spq('repeat').classList.toggle('on', rp !== 'off'); spq('repeat').setAttribute('aria-label', 'Repeat: ' + (rp === 'track' ? 'this song' : rp === 'context' ? 'all' : 'off')); spq('repeat').title = spq('repeat').getAttribute('aria-label');
-    const known = !!n && sp.likedFor === n.uri;
-    spq('like').hidden = !known; spq('like').innerHTML = GPS_ICONS[sp.liked ? 'heartFill' : 'heart']; spq('like').classList.toggle('on', sp.liked); spq('like').setAttribute('aria-pressed', String(sp.liked));
-    spq('dev').classList.toggle('on', !!sp.device);
-    spTick(); spMark();
-  }
-  function spTick() {
-    const n = sp.now, pos = spPos();
-    if (sp.seeking) return;
-    spq('cur').textContent = spMs(pos); spq('dur').textContent = spMs(n && n.dur);
-    spq('seek').value = n && n.dur ? Math.round((pos / n.dur) * 1000) : 0;
-  }
-  const spMark = () => sp.main.querySelectorAll('.gsp-row').forEach((r) => r.classList.toggle('now', !!sp.now && (r.dataset.id === sp.now.id || r.dataset.id === sp.now.altId)));
   // Another device's state has to be asked for; this tab's is pushed to us.
   let spPolling = false;
   async function spPoll() {
@@ -14047,7 +14221,6 @@ function modelSupportsReasoning(id) { return REASONING_MODELS.has((id || '').tri
     } catch (e) { if (e.status !== 429 && sp.on && !sp.now) spSay(e.message); }
     finally { spPolling = false; }
   }
-  setInterval(() => { if (sp.on && spActive()) spTick(); }, 500);
   setInterval(() => { if (sp.on && spActive()) spPoll(); }, 6000);
 
   // ---- Playing ----
@@ -14086,52 +14259,24 @@ function modelSupportsReasoning(id) { return REASONING_MODELS.has((id || '').tri
   spq('prev').addEventListener('click', () => { if (sp.now && sp.now.local) spPost('previous'); else spDo('previous', 'POST', {}); });
   spq('shuffle').addEventListener('click', () => { const v = !sp.now.shuffle; spDo('shuffle', 'PUT', { state: v }, () => { if (sp.now) { sp.now.shuffle = v; spRenderNow(); } }); });
   spq('repeat').addEventListener('click', () => { const v = { off: 'context', context: 'track', track: 'off' }[sp.now.repeat || 'off']; spDo('repeat', 'PUT', { state: v }, () => { if (sp.now) { sp.now.repeat = v; spRenderNow(); } }); });
-  spq('seek').addEventListener('input', () => { sp.seeking = true; if (sp.now) spq('cur').textContent = spMs((spq('seek').value / 1000) * sp.now.dur); });
-  spq('seek').addEventListener('change', () => {
-    sp.seeking = false;
-    if (!sp.now) return;
-    const ms = Math.round((spq('seek').value / 1000) * sp.now.dur);
-    sp.now.pos = ms; sp.now.at = Date.now();
-    if (sp.now.local) spPost('seek', { value: ms }); else spDo('seek', 'PUT', { position_ms: ms });
-  });
   spq('vol').addEventListener('input', () => { sp.volHeld = true; if (!sp.now || sp.now.local) spPost('volume', { value: spq('vol').value / 100 }); });
   spq('vol').addEventListener('change', () => { sp.volHeld = false; if (sp.now && !sp.now.local) spDo('volume', 'PUT', { volume_percent: spq('vol').value }); });
 
   // ---- Liked Songs ----
   async function spCheckLiked(uri) {
-    try { const d = await spApi('/me/library/contains', { uris: uri }); if (sp.now && sp.now.uri === uri) { sp.liked = !!(d && d[0]); sp.likedFor = uri; spRenderNow(); } } catch (e) { /* no heart shown */ }
+    try { const d = await spApi('/me/library/contains', { uris: uri }); spIsLiked(uri, !!(d && d[0])); } catch (e) { /* no heart shown */ }
   }
   async function spSave(uri, on) {
-    try { await spApi('/me/library', { uris: uri }, on ? 'PUT' : 'DELETE'); if (sp.now && sp.now.uri === uri) { sp.liked = on; sp.likedFor = uri; spRenderNow(); } showToast(on ? 'Added to Liked Songs.' : 'Removed from Liked Songs.'); }
+    try { await spApi('/me/library', { uris: uri }, on ? 'PUT' : 'DELETE'); spIsLiked(uri, on); showToast(on ? 'Added to Liked Songs.' : 'Removed from Liked Songs.'); }
     catch (e) { showToast(e.message, { type: 'danger' }); }
   }
   spq('like').addEventListener('click', () => { if (sp.now) spSave(sp.now.uri, !sp.liked); });
 
-  // ---- Small menus (devices, a song's ⋯) ----
-  let spPopFor = null;
-  function spPopClose(focus) { if (sp.pop.hidden) return; sp.pop.hidden = true; if (focus && spPopFor && spPopFor.isConnected) spPopFor.focus(); spPopFor = null; }
-  function spPopOpen(anchor, fill) {
-    if (spPopFor === anchor) { spPopClose(); return; }
-    spPopFor = anchor; sp.pop.innerHTML = ''; sp.pop.hidden = false;
-    fill();
-    const place = () => {
-      const a = anchor.getBoundingClientRect(), r = sp.root.getBoundingClientRect(), h = sp.pop.offsetHeight;
-      const below = a.bottom - r.top + 4;
-      sp.pop.style.top = Math.max(4, below + h > r.height ? a.top - r.top - h - 4 : below) + 'px';
-      sp.pop.style.left = Math.max(4, Math.min(a.right - r.left - 248, r.width - 252)) + 'px';
-    };
-    place(); sp.pop.replaced = place;
-    const first = sp.pop.querySelector('button, a'); if (first) first.focus();
-  }
-  const spPopItem = (text, fn, on) => { const b = spEl('button', on ? 'on' : '', text); b.addEventListener('click', fn); sp.pop.appendChild(b); return b; };
-  sp.pop.addEventListener('click', (e) => e.stopPropagation());   // a menu that swaps its items is still a click inside
-  root.addEventListener('click', (e) => { if (!sp.pop.hidden && !sp.pop.contains(e.target) && !(spPopFor && spPopFor.contains(e.target))) spPopClose(); });
-  sp.root.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !sp.pop.hidden) { e.stopPropagation(); spPopClose(true); } });
   spq('dev').addEventListener('click', () => spPopOpen(spq('dev'), async () => {
     sp.pop.appendChild(spEl('p', '', 'Looking for devices…'));
     let list = [], problem = '';
     try { list = ((await spApi('/me/player/devices')) || {}).devices || []; } catch (e) { problem = e.message; }
-    if (spPopFor !== spq('dev')) return;
+    if (!spPopIs(spq('dev'))) return;
     sp.pop.innerHTML = '';
     spPopItem('This tab' + (sp.localFail ? ' (not available)' : ''), () => { spPopClose(true); if (sp.localFail) { spSay(sp.localFail); return; } spMove(null); }, !sp.device);
     list.filter((d) => d.id && d.id !== sp.localId && !d.is_restricted).forEach((d) => spPopItem(d.name, () => { spPopClose(true); spMove({ id: d.id, name: d.name }); }, !!sp.device && sp.device.id === d.id));
@@ -14148,123 +14293,59 @@ function modelSupportsReasoning(id) { return REASONING_MODELS.has((id || '').tri
     }
     spRenderNow();
   }
-  function spTrackMenu(btn, t) {
-    spPopOpen(btn, () => {
-      spPopItem('Add to queue', async () => { spPopClose(true); const dev = spDevice(); try { await spApi('/me/player/queue', { uri: t.uri, device_id: dev }, 'POST'); showToast('Added to the queue.'); } catch (e) { showToast(e.status === 404 ? 'Play something first, then add to the queue.' : e.message, { type: 'danger' }); } });
-      spPopItem('Save to Liked Songs', () => { spPopClose(true); spSave(t.uri, true); });
-      const mine = sp.playlists.filter((p) => p.collaborative || (p.owner && sp.me && p.owner.id === sp.me.id));
-      if (mine.length) spPopItem('Add to a playlist…', () => {
-        sp.pop.innerHTML = '';
-        mine.forEach((p) => spPopItem(p.name, async () => { spPopClose(true); try { await spApi('/playlists/' + p.id + '/items', {}, 'POST', { uris: [t.uri] }); showToast('Added to “' + p.name + '”.'); } catch (e) { showToast(e.message, { type: 'danger' }); } }));
-        sp.pop.replaced(); sp.pop.querySelector('button').focus();
-      });
-      if (t.album && t.album.id) spPopItem('Go to album', () => { spPopClose(); spGo('album', t.album.id); });
-      if (t.artists && t.artists[0] && t.artists[0].id) spPopItem('Go to artist', () => { spPopClose(); spGo('artist', t.artists[0].id); });
-      if (t.id && APP_MODE) sp.pop.appendChild(spOut('track', t.id));
+  function spTrackMenu(t) {
+    spPopItem('Add to queue', async () => { spPopClose(true); const dev = spDevice(); try { await spApi('/me/player/queue', { uri: t.uri, device_id: dev }, 'POST'); showToast('Added to the queue.'); } catch (e) { showToast(e.status === 404 ? 'Play something first, then add to the queue.' : e.message, { type: 'danger' }); } });
+    spPopItem('Save to Liked Songs', () => { spPopClose(true); spSave(t.uri, true); });
+    const mine = sp.playlists.filter((p) => p.collaborative || (p.owner && sp.me && p.owner.id === sp.me.id));
+    if (mine.length) spPopItem('Add to a playlist…', () => {
+      sp.pop.innerHTML = '';
+      mine.forEach((p) => spPopItem(p.name, async () => { spPopClose(true); try { await spApi('/playlists/' + p.id + '/items', {}, 'POST', { uris: [t.uri] }); showToast('Added to “' + p.name + '”.'); } catch (e) { showToast(e.message, { type: 'danger' }); } }));
+      sp.pop.replaced(); sp.pop.querySelector('button').focus();
     });
+    if (t.album && t.album.id) spPopItem('Go to album', () => { spPopClose(); spGo('album', t.album.id); });
+    if (t.artists && t.artists[0] && t.artists[0].id) spPopItem('Go to artist', () => { spPopClose(); spGo('artist', t.artists[0].id); });
+    if (t.id && APP_MODE) sp.pop.appendChild(spOut('track', t.id));
   }
-  // Links to Spotify only in the web app: the file never opens Spotify.
-  const spOut = (kind, id, cls) => { const a = spEl('a', cls || '', 'Open in Spotify'); a.href = 'https://open.spotify.com/' + kind + '/' + encodeURIComponent(id); a.target = '_blank'; a.rel = 'noopener'; return a; };
 
   // ---- Views ----
-  // Songs as a list. play(i) says what pressing the i-th one starts.
-  function spRows(ul, tracks, play, opt) {
-    const from = ul.children.length;
-    tracks.forEach((t, k) => {
-      const i = from + k, li = spEl('li', 'gsp-row');
-      li.dataset.id = (t && t.id) || '';
-      const b = spEl('button', 'gsp-play');
-      b.appendChild(spEl('span', 'gsp-n', String(i + 1)));
-      if (!opt || opt.art !== false) b.appendChild(spArt(t.album && t.album.images, 80));
-      const tx = spEl('span', 'gsp-tx'); tx.appendChild(spEl('b', '', t.name || 'Unavailable')); tx.appendChild(spEl('small', '', (t.explicit ? 'E · ' : '') + (spNames(t.artists) || (t.show && t.show.name) || ''))); b.appendChild(tx);
-      b.appendChild(spEl('span', 'gsp-d', spMs(t.duration_ms)));
-      b.disabled = !t.uri || t.is_playable === false;
-      b.addEventListener('click', () => play(i));
-      li.appendChild(b);
-      if (t.uri) { const m = spEl('button', 'gsp-ib'); m.innerHTML = GPS_ICONS.dotsV; m.setAttribute('aria-label', 'More for ' + t.name); m.setAttribute('aria-haspopup', 'true'); m.addEventListener('click', () => spTrackMenu(m, t)); li.appendChild(m); }
-      ul.appendChild(li);
-    });
-    spMark();
-  }
-  const spList = () => { const ul = spEl('ul', 'gsp-list'); sp.main.appendChild(ul); return ul; };
   // Plays loaded songs from the i-th on (for lists Spotify has no address for).
   const spPlayFrom = (tracks, i) => spPlay({ uris: tracks.slice(i, i + 100).filter((t) => t && t.uri).map((t) => t.uri) });
-  function spCards(title, items, make) {
-    const ok = (items || []).filter(Boolean);
-    if (!ok.length) return false;
-    if (title) sp.main.appendChild(spEl('h3', '', title));
-    const g = spEl('div', 'gsp-cards');
-    ok.forEach((x) => { const c = make(x), b = spEl('button', 'gsp-card' + (c.round ? ' round' : '')); b.appendChild(spArt(c.images, 200, c.icon)); b.appendChild(spEl('b', '', c.name)); b.appendChild(spEl('small', '', c.sub || '')); b.addEventListener('click', c.open); g.appendChild(b); });
-    sp.main.appendChild(g);
-    return true;
-  }
   const spCardOf = {
     playlist: (p) => ({ name: p.name, sub: (p.owner && p.owner.display_name) || 'Playlist', images: p.images, open: () => spGo('playlist', p.id) }),
     album: (a) => ({ name: a.name, sub: [String(a.release_date || '').slice(0, 4), spNames(a.artists)].filter(Boolean).join(' · '), images: a.images, open: () => spGo('album', a.id) }),
     artist: (a) => ({ name: a.name, sub: 'Artist', images: a.images, round: true, icon: 'users', open: () => spGo('artist', a.id) })
   };
-  const spNote = (text) => { const p = spEl('p', 'gsp-note', text); sp.main.appendChild(p); return p; };
-  function spHead(o) {
-    const h = spEl('header', 'gsp-head' + (o.round ? ' round' : '')); h.appendChild(spArt(o.images, 300, o.icon));
-    const d = spEl('div'); d.appendChild(spEl('h2', '', o.name)); if (o.sub) d.appendChild(spEl('p', '', o.sub));
-    const acts = spEl('div', 'gsp-acts');
-    if (o.play) { const b = spEl('button', 'gpa-btn primary'); b.innerHTML = gpxLbl('play', 'Play'); b.addEventListener('click', o.play); acts.appendChild(b); }
-    if (APP_MODE) acts.appendChild(spOut(o.kind, o.id, 'gpa-btn gpx-btn-ghost'));
-    d.appendChild(acts); h.appendChild(d); sp.main.appendChild(h);
-  }
-  // "Show more" under a list that Spotify hands out in pages.
-  function spMore(load) {
-    const b = spEl('button', 'gpa-btn gsp-more', 'Show more');
-    b.addEventListener('click', async () => { b.disabled = true; try { if (!(await load())) b.remove(); } catch (e) { spSay(e.message); } b.disabled = false; });
-    sp.main.appendChild(b);
-  }
   const spItem = (x) => (x && (x.item || x.track)) || null;
 
   const SP_VIEWS = {
     async home(live) {
       const [recent, top, artists, pls] = await Promise.all([spApi('/me/player/recently-played', { limit: 30 }), spApi('/me/top/tracks', { limit: 10, time_range: 'short_term' }), spApi('/me/top/artists', { limit: 12 }), spApi('/me/playlists', { limit: 12 })].map((p) => p.catch((e) => ({ failed: e }))));
       if (!live()) return;
-      sp.main.appendChild(spEl('h2', '', 'Home'));
+      spTitle('Home', 'h2');
       const seen = new Set(), played = ((recent && recent.items) || []).map(spItem).filter((t) => t && t.uri && !seen.has(t.uri) && seen.add(t.uri)).slice(0, 12);
       let any = spCards('Played recently', played, (t) => ({ name: t.name, sub: spNames(t.artists), images: t.album && t.album.images, open: () => spPlayFrom(played, played.indexOf(t)) }));
       const songs = ((top && top.items) || []).filter(Boolean);
-      if (songs.length) { any = true; sp.main.appendChild(spEl('h3', '', 'Your top songs lately')); spRows(spList(), songs, (i) => spPlayFrom(songs, i)); }
+      if (songs.length) { any = true; spTitle('Your top songs lately'); spRows(spList(), songs, (i) => spPlayFrom(songs, i)); }
       any = spCards('Your top artists', artists && artists.items, spCardOf.artist) || any;
       any = spCards('Your playlists', pls && pls.items, spCardOf.playlist) || any;
       if (!any) { const bad = [recent, top, artists, pls].find((x) => x && x.failed); if (bad) throw bad.failed; spNote('Nothing here yet. Search for something to play.'); }
     },
-    async search(live) {
-      const box = spEl('div', 'gsp-search'), input = spEl('input', 'gpa-input');
-      input.type = 'search'; input.placeholder = 'Songs, artists, albums or playlists'; input.setAttribute('aria-label', 'Search Spotify'); input.value = sp.query; input.autocomplete = 'off';
-      box.appendChild(input); sp.main.appendChild(box);
-      let timer = 0, run = 0;
-      const go = async () => {
-        const q = input.value.trim(), mine = ++run; sp.query = q;
-        const clear = () => { while (box.nextSibling) box.nextSibling.remove(); };
-        if (!q) { clear(); return; }
-        const find = (type, offset) => spApi('/search', { q, type, limit: 10, offset: offset || 0 });
-        let d;
-        try { d = await find('track,artist,album,playlist'); } catch (e) { if (live() && mine === run) { clear(); spNote(e.message); } return; }
-        if (!live() || mine !== run) return;
-        clear();
+    search: (live) => {
+      const find = (q, type, offset) => spApi('/search', { q, type, limit: 10, offset: offset || 0 });
+      return spSearchBox(live, (q) => find(q, 'track,artist,album,playlist'), (d, q) => {
         const songs = ((d.tracks && d.tracks.items) || []).filter(Boolean);
         if (songs.length) {
-          sp.main.appendChild(spEl('h3', '', 'Songs'));
+          spTitle('Songs');
           const ul = spList(); spRows(ul, songs, (i) => spPlayFrom(songs, i));
-          let next = !!d.tracks.next;
-          if (next) spMore(async () => { const m = await find('track', songs.length); const add = ((m.tracks && m.tracks.items) || []).filter(Boolean); songs.push(...add); spRows(ul, add, (i) => spPlayFrom(songs, i)); return add.length && m.tracks.next; });
+          if (d.tracks.next) spMore(async () => { const m = await find(q, 'track', songs.length); const add = ((m.tracks && m.tracks.items) || []).filter(Boolean); songs.push(...add); spRows(ul, add, (i) => spPlayFrom(songs, i)); return add.length && m.tracks.next; });
         }
         const others = [spCards('Artists', d.artists && d.artists.items, spCardOf.artist), spCards('Albums', d.albums && d.albums.items, spCardOf.album), spCards('Playlists', d.playlists && d.playlists.items, spCardOf.playlist)];
-        if (!songs.length && !others.some(Boolean)) spNote('Nothing on Spotify matches “' + q + '”.');
-      };
-      input.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(go, 400); });
-      input.addEventListener('keydown', (e) => { if (e.key === 'Enter') { clearTimeout(timer); go(); } });
-      input.focus();
-      if (sp.query) await go();
+        return songs.length > 0 || others.some(Boolean);
+      });
     },
     async liked(live) {
       const songs = []; let ul, offset = 0;
-      const load = async () => { const d = await spApi('/me/tracks', { limit: 50, offset }); if (!live()) return false; offset += 50; const add = ((d && d.items) || []).map(spItem).filter(Boolean); if (!ul) { sp.main.appendChild(spEl('h2', '', 'Liked Songs')); ul = spList(); } songs.push(...add); spRows(ul, add, (i) => spPlayFrom(songs, i)); return !!(d && d.next); };
+      const load = async () => { const d = await spApi('/me/tracks', { limit: 50, offset }); if (!live()) return false; offset += 50; const add = ((d && d.items) || []).map(spItem).filter(Boolean); if (!ul) { spTitle('Liked Songs', 'h2'); ul = spList(); } songs.push(...add); spRows(ul, add, (i) => spPlayFrom(songs, i)); return !!(d && d.next); };
       const more = await load();
       if (!live()) return;
       if (!songs.length) spNote('Songs you save show up here.'); else if (more) spMore(load);
@@ -14272,17 +14353,17 @@ function modelSupportsReasoning(id) { return REASONING_MODELS.has((id || '').tri
     async library(live) {
       const [pls, albums, artists] = await Promise.all([spApi('/me/playlists', { limit: 50 }), spApi('/me/albums', { limit: 50 }), spApi('/me/following', { type: 'artist', limit: 50 })].map((p) => p.catch((e) => ({ failed: e }))));
       if (!live()) return;
-      sp.main.appendChild(spEl('h2', '', 'Library'));
+      spTitle('Library', 'h2');
       const got = [spCards('Playlists', pls && pls.items, spCardOf.playlist), spCards('Albums', ((albums && albums.items) || []).map((x) => x && x.album), spCardOf.album), spCards('Artists', artists && artists.artists && artists.artists.items, spCardOf.artist)];
       if (!got.some(Boolean)) { if (pls && pls.failed) throw pls.failed; spNote('Playlists, albums and artists you save show up here.'); }
     },
     async queue(live) {
       const d = (await spApi('/me/player/queue')) || {};
       if (!live()) return;
-      sp.main.appendChild(spEl('h2', '', 'Queue'));
+      spTitle('Queue', 'h2');
       const next = (d.queue || []).filter(Boolean);
-      if (d.currently_playing) { sp.main.appendChild(spEl('h3', '', 'Now playing')); spRows(spList(), [d.currently_playing], () => spq('pp').click()); }
-      if (next.length) { sp.main.appendChild(spEl('h3', '', 'Next up')); spRows(spList(), next, (i) => spPlayFrom(next, i)); }
+      if (d.currently_playing) { spTitle('Now playing'); spRows(spList(), [d.currently_playing], () => spq('pp').click()); }
+      if (next.length) { spTitle('Next up'); spRows(spList(), next, (i) => spPlayFrom(next, i)); }
       if (!d.currently_playing && !next.length) spNote('Nothing is queued. Play something, then add songs with ⋮.');
     },
     async playlist(live, id) {
@@ -14312,39 +14393,211 @@ function modelSupportsReasoning(id) { return REASONING_MODELS.has((id || '').tri
       const [found, albums] = await Promise.all([spApi('/search', { q: 'artist:"' + String(a.name).replace(/"/g, '') + '"', type: 'track', limit: 10 }), spApi('/artists/' + id + '/albums', { include_groups: 'album,single' })].map((p) => p.catch(() => null)));
       if (!live()) return;
       const songs = ((found && found.tracks && found.tracks.items) || []).filter((t) => t && (t.artists || []).some((x) => x.id === id));
-      if (songs.length) { sp.main.appendChild(spEl('h3', '', 'Songs')); spRows(spList(), songs, (i) => spPlayFrom(songs, i)); }
+      if (songs.length) { spTitle('Songs'); spRows(spList(), songs, (i) => spPlayFrom(songs, i)); }
       spCards('Albums and singles', albums && albums.items, spCardOf.album);
     }
   };
-  async function spGo(view, arg, back) {
-    if (!sp.on) return;
-    if (!back && sp.view && !(sp.view[0] === view && sp.view[1] === arg)) sp.stack.push(sp.view);
-    sp.view = [view, arg];
-    if (!arg) sp.stack = [];
-    const gen = ++sp.gen, live = () => gen === sp.gen && sp.on;
-    spPopClose();
-    panel.querySelectorAll('.gsp-nav').forEach((b) => { const on = b.dataset.sp === view; b.classList.toggle('on', on); if (on) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); });
-    sp.main.innerHTML = ''; sp.main.scrollTop = 0;
-    if (arg && sp.stack.length) { const b = spEl('button', 'gsp-back'); b.innerHTML = gpxLbl('back', 'Back'); b.addEventListener('click', () => { const p = sp.stack.pop(); if (p) spGo(p[0], p[1], true); }); sp.main.appendChild(b); }
-    const wait = view === 'search' ? null : spNote('Loading…');
-    const body = new MutationObserver(() => { if (wait && wait.nextSibling) { wait.remove(); body.disconnect(); } });
-    body.observe(sp.main, { childList: true });
-    try { await SP_VIEWS[view](live, arg); }
-    catch (e) { if (live()) { if (wait) wait.remove(); spNote(e.message); } }
-    if (live() && wait) wait.remove();
-    body.disconnect();
-  }
-  panel.querySelectorAll('.gsp-nav').forEach((b) => b.addEventListener('click', () => spGo(b.dataset.sp)));
-  spq('off').addEventListener('click', async () => {
-    if (!confirm('Disconnect Spotify from Saints Service?')) return;
-    try { await spFetch('/spotify/disconnect', {}); spGate('connect'); } catch (e) { showToast(e.message, { type: 'danger' }); }
+
+  // ---- Apple Music: drawn from its API, played by Apple's MusicKit -----------
+  // web/apple.js on the Worker holds the person's sign-in and makes every API
+  // call (POST /apple/api). MusicKit keeps the queue in this tab: Apple has no
+  // way to control another device, so there is no device picker here.
+  const amIsLib = (id) => /^[ilpr]\./.test(id || '');   // from their library; the rest is Apple's catalog
+  const { st: am, find: amq, say: amSay, call: amCall, api: amApi, showPlaylists: amShowPlaylists, post: amPost, ensureFrame: amEnsureFrame, localReady: amLocalReady, isReady: amIsReady, cantPlay: amCantPlay, heard: amHeard,
+    setNow: amSetNow, renderNow: amRenderNow, isLiked: amIsLiked, popClose: amPopClose, popItem: amPopItem, out: amOut, rows: amRows, list: amList, title: amTitle, cards: amCards, note: amNote, head: amHead, more: amMore, searchBox: amSearchBox, go: amGo } = streamKit({
+    name: 'Apple Music', id: 'gam', path: '/apple', tab: 'applemusic', msg: 'saintsApple', needs: 'Playing needs an Apple Music subscription.',
+    appLasts: 11 * 3600e3,   // the web app's player gets new keys after this
+    setup(add, li, status) {
+      if (status.problem) add('p', status.problem);
+      add('p', 'It takes the Apple Developer Program (paid, yearly). Apple gives music keys only to its members.');
+      const ol = add('ol');
+      li('At <a href="https://developer.apple.com/account/resources/identifiers/list/musicId" target="_blank" rel="noopener">developer.apple.com → Identifiers</a>, add a <b>Media ID</b> with <b>MusicKit</b> ticked.', ol);
+      li('Under <a href="https://developer.apple.com/account/resources/authkeys/list" target="_blank" rel="noopener">Keys</a>, make a key with <b>Media Services (MusicKit)</b> for that Media ID. Note its <b>Key ID</b> and download the <b>.p8</b> file (Apple lets you download it once).', ol);
+      li('In Cloudflare, open the Worker’s <b>Settings → Variables and Secrets</b> and add three secrets: <b>APPLE_MUSIC_TEAM_ID</b> (on your Apple developer membership page), <b>APPLE_MUSIC_KEY_ID</b>, and <b>APPLE_MUSIC_PRIVATE_KEY</b> (everything in the .p8 file).', ol);
+    },
+    starting: () => { am.queue = []; am.at = -1; },
+    start: () => {
+      amApi('/me/library/playlists', { limit: 100 }).then((d) => amShowPlaylists(amData(d).map(amCol)), () => { /* the Library view shows the reason */ });
+      amEnsureFrame();
+    },
+    views: () => AM_VIEWS, menu: (t) => amTrackMenu(t), checkLiked: (uri) => amCheckLiked(uri),
+    seek: (ms) => amPost('seek', { value: ms }),
+    link: (kind, id) => (amIsLib(id) ? '' : 'https://music.apple.com/' + encodeURIComponent((am.me && am.me.store) || 'us') + '/' + kind + '/' + encodeURIComponent(id))
   });
-  function spStop() { clearInterval(sp.linkTimer); sp.linkTimer = 0; sp.on = false; sp.user = ''; sp.gen++; sp.now = null; spDropFrame(); }
-  gpaCleanups.push(spStop);
-  panel.querySelectorAll('.gpa-dropdown-item[data-tab="spotify"]').forEach((b) => b.addEventListener('click', spOpen));
-  // After start-up: the sign-in state is declared further down this file.
-  // Signing out (or in as someone else) lets go of the last person's Spotify.
-  setTimeout(() => onSessionChange(() => { refreshTabVisibility(); if (sp.user && sp.user !== currentUser) { spStop(); spGate('signin'); if (sp.root.offsetParent && currentUser) spOpen(); } }), 0);
+
+  // ---- Apple's answers, in the shape the lists take ----
+  const amData = (d) => ((d && d.data) || []).filter((x) => x && x.id);
+  const amFill = (art, n) => ({ width: n, url: String(art.url).replace('{w}', n).replace('{h}', n).replace('{c}', 'bb').replace('{f}', 'jpg') });
+  const amArt = (art) => (art && art.url ? (/\{w\}/.test(art.url) ? [100, 300, 600].map((n) => amFill(art, n)) : [{ url: art.url }]) : []);
+  const amRel = (r, k) => { const d = r.relationships && r.relationships[k] && r.relationships[k].data; return (d && d[0]) || null; };
+  function amSong(r) {
+    const a = r.attributes || {}, song = /songs$/.test(r.type), by = amRel(r, 'artists'), on = amRel(r, 'albums');
+    return { id: r.id, uri: song && a.playParams ? r.type + '/' + r.id : '', catalogId: amIsLib(r.id) ? (a.playParams && a.playParams.catalogId) || '' : r.id, name: a.name, explicit: a.contentRating === 'explicit',
+      artists: [{ name: a.artistName, id: by && by.id }], album: { id: on && on.id, images: amArt(a.artwork) }, duration_ms: a.durationInMillis };
+  }
+  const amCol = (r) => {   // an album, playlist or artist
+    const a = r.attributes || {}, pic = a.artwork || (amRel(r, 'catalog') && (amRel(r, 'catalog').attributes || {}).artwork);
+    return { id: r.id, type: r.type, name: a.name || 'Untitled', by: a.artistName || a.curatorName || '', year: String(a.releaseDate || '').slice(0, 4), count: a.trackCount || 0, images: amArt(pic), mine: a.canEdit === true };
+  };
+  const amKind = (type) => (/albums$/.test(type) ? 'album' : /playlists$/.test(type) ? 'playlist' : /artists$/.test(type) ? 'artist' : '');
+  const amCard = (r) => { const c = amCol(r), kind = amKind(r.type); return { name: c.name, sub: kind === 'artist' ? 'Artist' : [c.year, c.by].filter(Boolean).join(' · ') || (kind === 'playlist' ? 'Playlist' : 'Album'), images: c.images, round: kind === 'artist', icon: kind === 'artist' ? 'users' : 'music', open: () => amGo(kind, r.id) }; };
+
+  // ---- Playing ----
+  const AM_FAIL = {
+    sdk_blocked: 'Apple’s player didn’t load. Try again later.',
+    setup: 'Apple’s player didn’t start. Reload the page to try again.',
+    drm: 'This browser can’t play Apple Music (protected audio is off or missing).',
+    subscription: 'Playing needs an Apple Music subscription. You can still look around.'
+  };
+  amHeard(async (type, data) => {
+    if (type === 'token') { try { const d = await amCall('/token'); amPost('token', { developer: d.developer, user: d.user, store: d.store }); } catch (err) { amSay(err.message); } }
+    else if (type === 'ready') amIsReady('here');
+    else if (type === 'queue') { am.queue = data.items; am.at = data.at; am.from = data.from; if (am.view && am.view[0] === 'queue' && am.on) amGo('queue', undefined, true); }
+    else if (type === 'error') { if (data.fatal) amCantPlay(AM_FAIL[data.kind] || 'Playing here isn’t working.'); else amSay(AM_FAIL[data.kind] || 'Apple Music couldn’t play that one.'); }
+    else if (type === 'state') {
+      if (!data || !data.track) { if (am.now) { am.now = null; amRenderNow(); } return; }
+      const t = data.track;
+      amSetNow({ id: t.id, altId: t.catalogId, uri: (amIsLib(t.id) ? 'library-songs/' : 'songs/') + t.id, name: t.name, artists: t.artist, images: amArt(t.artwork), dur: data.duration, pos: data.position, paused: data.paused, shuffle: data.shuffle, repeat: data.repeat, local: true });
+      if (!data.paused) { am.frame.classList.remove('ask'); amSay(''); }
+    }
+  });
+  async function amPlay(what) {
+    if ((!am.localId || Date.now() > am.frameUntil) && !am.localFail) amSay('Getting the player ready…');
+    if (!(await amLocalReady())) { amSay(am.localFail || 'The player didn’t start. Try again.'); return; }
+    amSay('');
+    amPost('play', what);
+  }
+  // Loaded songs, from the i-th on, with the ones before it still behind it.
+  function amPlayFrom(tracks, i) {
+    const from = Math.max(0, i - 50), some = tracks.slice(from, from + 200).filter((t) => t.uri);
+    amPlay({ songs: some.map((t) => t.id), start: Math.max(0, some.indexOf(tracks[i])) });
+  }
+  amq('pp').addEventListener('click', () => { if (am.now) amPost('toggle'); });
+  amq('next').addEventListener('click', () => amPost('next'));
+  amq('prev').addEventListener('click', () => amPost('previous'));
+  amq('shuffle').addEventListener('click', () => amPost('shuffle', { value: !am.now.shuffle }));
+  amq('repeat').addEventListener('click', () => amPost('repeat', { value: { off: 'context', context: 'track', track: 'off' }[am.now.repeat || 'off'] }));
+  amq('vol').addEventListener('input', () => amPost('volume', { value: amq('vol').value / 100 }));
+
+  // ---- Favorites, the library and playlists ----
+  async function amCheckLiked(uri) {
+    try { const d = amData(await amApi('/me/ratings/' + uri))[0]; amIsLiked(uri, !!d && d.attributes && d.attributes.value === 1); }
+    catch (e) { if (e.status === 404) amIsLiked(uri, false); /* anything else: no heart shown */ }
+  }
+  async function amLove(uri, on) {
+    try { await amApi('/me/ratings/' + uri, {}, on ? 'PUT' : 'DELETE'); amIsLiked(uri, on); showToast(on ? 'Added to your favorites.' : 'Removed from your favorites.'); }
+    catch (e) { showToast(e.message, { type: 'danger' }); }
+  }
+  amq('like').addEventListener('click', () => { if (am.now) amLove(am.now.uri, !am.liked); });
+  function amTrackMenu(t) {
+    const add = async (next) => {
+      amPopClose(true);
+      if (!am.now) { amPlay({ songs: [t.id], start: 0 }); return; }
+      amPost('add', { songs: [t.id], next }); showToast(next ? 'Plays next.' : 'Added to the queue.');
+    };
+    amPopItem('Play next', () => add(true));
+    amPopItem('Add to queue', () => add(false));
+    amPopItem('Favorite', () => { amPopClose(true); amLove(t.uri, true); });
+    if (t.catalogId && !amIsLib(t.id)) amPopItem('Add to Library', async () => { amPopClose(true); try { await amApi('/me/library', { 'ids[songs]': t.catalogId }, 'POST'); showToast('Added to your library.'); } catch (e) { showToast(e.message, { type: 'danger' }); } });
+    const mine = am.playlists.filter((p) => p.mine);
+    if (mine.length) amPopItem('Add to a playlist…', () => {
+      am.pop.innerHTML = '';
+      mine.forEach((p) => amPopItem(p.name, async () => { amPopClose(true); const [type, id] = t.uri.split('/'); try { await amApi('/me/library/playlists/' + p.id + '/tracks', {}, 'POST', { data: [{ id, type }] }); showToast('Added to “' + p.name + '”.'); } catch (e) { showToast(e.message, { type: 'danger' }); } }));
+      am.pop.replaced(); am.pop.querySelector('button').focus();
+    });
+    if (t.album && t.album.id) amPopItem('Go to album', () => { amPopClose(); amGo('album', t.album.id); });
+    if (t.artists[0].id) amPopItem('Go to artist', () => { amPopClose(); amGo('artist', t.artists[0].id); });
+    if (t.catalogId && APP_MODE) am.pop.appendChild(amOut('song', t.catalogId));
+  }
+
+  // ---- Views ----
+  const amTry = (...calls) => Promise.all(calls.map((p) => p.catch((e) => ({ failed: e }))));
+  // Songs that come in pages. Returns how many showed up.
+  async function amPages(live, path, query, opt, play) {
+    const songs = [], size = 100; let ul, offset = 0;
+    const load = async () => {
+      let d;
+      // Apple answers "not found" for a list with nothing in it.
+      try { d = await amApi(path, { ...query, limit: size, offset }); } catch (e) { if (e.status !== 404) throw e; d = null; }
+      if (!live()) return false;
+      offset += size;
+      const add = amData(d).map(amSong).map((t) => (opt && opt.album ? { ...t, album: opt.album } : t));
+      if (add.length) { if (!ul) ul = amList(); songs.push(...add); amRows(ul, add, (i) => (play && i < size ? play(songs[i]) : amPlayFrom(songs, i)), opt); }
+      return !!(d && d.next);
+    };
+    if (await load() && live()) amMore(load);
+    return songs.length;
+  }
+  const AM_VIEWS = {
+    async home(live) {
+      const [recent, heavy, picks, pls] = await amTry(amApi('/me/recent/played/tracks', { limit: 24 }), amApi('/me/history/heavy-rotation', { limit: 10 }), amApi('/me/recommendations', { limit: 6 }), amApi('/me/library/playlists', { limit: 12 }));
+      if (!live()) return;
+      amTitle('Home', 'h2');
+      const seen = new Set(), played = amData(recent).map(amSong).filter((t) => t.uri && !seen.has(t.uri) && seen.add(t.uri)).slice(0, 12);
+      let any = amCards('Played recently', played, (t) => ({ name: t.name, sub: spNames(t.artists), images: t.album.images, open: () => amPlayFrom(played, played.indexOf(t)) }));
+      const cols = (list) => list.filter((r) => amKind(r.type));
+      any = amCards('In heavy rotation', cols(amData(heavy)), amCard) || any;
+      amData(picks).forEach((p) => { const t = p.attributes && p.attributes.title; any = amCards((t && t.stringForDisplay) || 'For you', cols(amData(p.relationships && p.relationships.contents)).slice(0, 12), amCard) || any; });
+      any = amCards('Your playlists', amData(pls), amCard) || any;
+      if (!any) { const bad = [recent, heavy, picks, pls].find((x) => x && x.failed); if (bad) throw bad.failed; amNote('Nothing here yet. Search for something to play.'); }
+    },
+    search: (live) => {
+      const find = (term, types, offset) => amApi('/catalog/search', { term, types, limit: 20, offset: offset || 0, 'include[songs]': 'artists,albums' }).then((d) => (d && d.results) || {});
+      return amSearchBox(live, (q) => find(q, 'songs,artists,albums,playlists'), (d, q) => {
+        const songs = amData(d.songs).map(amSong);
+        if (songs.length) {
+          amTitle('Songs');
+          const ul = amList(); amRows(ul, songs, (i) => amPlayFrom(songs, i));
+          if (d.songs.next) { let offset = 20; amMore(async () => { const m = (await find(q, 'songs', offset)).songs; offset += 20; const add = amData(m).map(amSong); songs.push(...add); amRows(ul, add, (i) => amPlayFrom(songs, i)); return add.length && m.next; }); }
+        }
+        const others = [amCards('Artists', amData(d.artists), amCard), amCards('Albums', amData(d.albums), amCard), amCards('Playlists', amData(d.playlists), amCard)];
+        return songs.length > 0 || others.some(Boolean);
+      });
+    },
+    async songs(live) {
+      amTitle('Songs', 'h2');
+      if (!(await amPages(live, '/me/library/songs', { include: 'albums,artists' })) && live()) amNote('Songs in your library show up here.');
+    },
+    async library(live) {
+      const [pls, albums, artists] = await amTry(amApi('/me/library/playlists', { limit: 100 }), amApi('/me/library/albums', { limit: 100 }), amApi('/me/library/artists', { limit: 100, include: 'catalog' }));
+      if (!live()) return;
+      amTitle('Library', 'h2');
+      const got = [amCards('Playlists', amData(pls), amCard), amCards('Albums', amData(albums), amCard), amCards('Artists', amData(artists), amCard)];
+      if (!got.some(Boolean)) { if (pls && pls.failed) throw pls.failed; amNote('Playlists, albums and artists in your library show up here.'); }
+    },
+    async queue() {
+      amTitle('Queue', 'h2');
+      const all = am.queue.map((t) => ({ id: t.id, uri: 'songs/' + t.id, catalogId: t.catalogId, name: t.name, artists: [{ name: t.artist }], album: { images: amArt(t.artwork) }, duration_ms: t.duration }));
+      const now = all[am.at], next = all.slice(am.at + 1);
+      if (now) { amTitle('Now playing'); amRows(amList(), [now], () => amq('pp').click(), { menu: false }); }
+      if (next.length) { amTitle('Next up'); amRows(amList(), next.slice(0, 100), (i) => amPost('jump', { value: am.from + am.at + 1 + i }), { menu: false }); }
+      if (!now && !next.length) amNote('Nothing is queued. Play something, then add songs with ⋮.');
+    },
+    playlist: (live, id) => amCollection(live, id, 'playlist'),
+    album: (live, id) => amCollection(live, id, 'album'),
+    async artist(live, id) {
+      const lib = amIsLib(id), at = (lib ? '/me/library' : '/catalog') + '/artists/' + id;
+      const a = amData(await amApi(at, lib ? { include: 'catalog' } : {}))[0];
+      if (!live() || !a) return;
+      const c = amCol(a);
+      const [top, albums] = await amTry(lib ? Promise.resolve(null) : amApi(at + '/view/top-songs', { limit: 20 }), amApi(at + '/albums', { limit: 50 }));
+      if (!live()) return;
+      const songs = amData(top).map(amSong);
+      amHead({ kind: 'artist', id, name: c.name, images: c.images, round: true, icon: 'users', play: songs.length ? () => amPlayFrom(songs, 0) : null });
+      if (songs.length) { amTitle('Top songs'); amRows(amList(), songs, (i) => amPlayFrom(songs, i)); }
+      if (!amCards('Albums and singles', amData(albums), amCard) && !songs.length) amNote('Nothing by them here.');
+    }
+  };
+  async function amCollection(live, id, kind) {
+    const lib = amIsLib(id), at = (lib ? '/me/library/' : '/catalog/') + kind + 's/' + id;
+    const r = amData(await amApi(at))[0];
+    if (!live()) return;
+    if (!r) { amNote('Apple Music couldn’t find that.'); return; }
+    const c = amCol(r), album = kind === 'album';
+    amHead({ kind, id, name: c.name, images: c.images, sub: [c.by, c.year, c.count ? c.count + (c.count === 1 ? ' song' : ' songs') : ''].filter(Boolean).join(' · '), play: () => amPlay({ [kind]: id }) });
+    const n = await amPages(live, at + '/tracks', { include: album ? 'artists' : 'artists,albums' }, album ? { art: false, album: { id, images: c.images } } : null, (t) => amPlay({ [kind]: id, start: t.id }));   // the whole of it, from this song
+    if (live() && !n) amNote(album ? 'No songs here.' : 'This playlist is empty.');
+  }
 
   // ---- Local file player (fully offline — no network, no website involved) --
   // Files are read straight from disk via the browser's File API and played
@@ -16781,6 +17034,7 @@ function modelSupportsReasoning(id) { return REASONING_MODELS.has((id || '').tri
     ['messages', 'dms', 'Open direct messages and group chats', ['dm', 'dms']],
     ['music', 'music', 'Open Music'],
     ['spotify', 'spotify', 'Open Spotify'],
+    ['applemusic', 'applemusic', 'Open Apple Music', ['apple']],
     ['proxy', 'browser', 'Open the Proxy', ['browser']],
     ['eaglercraft', 'eaglercraft', 'Open Eaglercraft', ['minecraft']],
     ['games', 'games', 'Open Games'],
@@ -26876,8 +27130,8 @@ function modelSupportsReasoning(id) { return REASONING_MODELS.has((id || '').tri
     if (p.tab === 'admin' && adminDeepLink) { adminDeepLink(p); return; }
     const item = panel.querySelector(`.gpa-dropdown-item[data-tab="${p.tab}"]`);
     if (!item) return;
-    // Spotify shows up once the sign-in is back (coming here from Spotify's page).
-    if (p.tab === 'spotify' && item.style.display === 'none') { whenEl(() => (item.style.display === 'none' ? null : item)).then((i) => { if (i) i.click(); }); return; }
+    // These two show up once the sign-in is back (coming here from connecting).
+    if ((p.tab === 'spotify' || p.tab === 'applemusic') && item.style.display === 'none') { whenEl(() => (item.style.display === 'none' ? null : item)).then((i) => { if (i) i.click(); }); return; }
     if (item.style.display === 'none') return;
     item.click();
     if (p.tab === 'chat' && p.room) openChatRoomFromLink(p.room);
@@ -26920,8 +27174,8 @@ function modelSupportsReasoning(id) { return REASONING_MODELS.has((id || '').tri
   // after a tab was already hidden would stay stuck looking at a hidden
   // tab until the next differing poll happened to arrive.
   function refreshTabVisibility() {
-    ['games', 'music', 'spotify', 'browser', 'eaglercraft', 'notes', 'study', 'humanize', 'grammar'].forEach((tab) => {
-      const on = (ownerMode || featureOn(tab)) && (tab !== 'spotify' || spMayUse());
+    ['games', 'music', 'spotify', 'applemusic', 'browser', 'eaglercraft', 'notes', 'study', 'humanize', 'grammar'].forEach((tab) => {
+      const on = (ownerMode || featureOn(tab)) && ((tab !== 'spotify' && tab !== 'applemusic') || spMayUse());
       const item = panel.querySelector(`.gpa-dropdown-item[data-tab="${tab}"]`);
       if (item) item.style.display = on ? '' : 'none';
       const pane = panel.querySelector(`.gpa-pane[data-pane="${tab}"]`);
@@ -26939,7 +27193,7 @@ function modelSupportsReasoning(id) { return REASONING_MODELS.has((id || '').tri
           if (lbl) lbl.textContent = scanItem.textContent;
         }
         if (tab === 'games') { try { stopActiveGame(); } catch (e) { /* none running */ } }
-        if (tab === 'spotify') { try { spStop(); } catch (e) { /* not running */ } }
+        if (tab === 'spotify' || tab === 'applemusic') { try { streams.find((k) => k.st.root.closest('.gpa-pane') === pane).stop(); } catch (e) { /* not running */ } }
         if (tab === 'eaglercraft') { try { stopEaglercraft('The owner turned Eaglercraft off.'); } catch (e) { /* not running */ } }
       }
     });
@@ -29507,7 +29761,7 @@ function modelSupportsReasoning(id) { return REASONING_MODELS.has((id || '').tri
     }
     const FLAGS = [
       ['quiz', 'Quiz solver'], ['tutor', 'Tutor mode'], ['games', 'Games'],
-      ['music', 'Music'], ['spotify', 'Spotify'], ['browser', 'Proxy'], ['eaglercraft', 'Eaglercraft'], ['notes', 'Notes'], ['study', 'Study'],
+      ['music', 'Music'], ['spotify', 'Spotify'], ['applemusic', 'Apple Music'], ['browser', 'Proxy'], ['eaglercraft', 'Eaglercraft'], ['notes', 'Notes'], ['study', 'Study'],
       ['watch', 'Page watcher'], ['autofill', 'Form auto-fill'], ['research', 'Research (selection assistant → Notes)'], ['selection', 'Selection assistant']
     ];
     let knownFlags = {};

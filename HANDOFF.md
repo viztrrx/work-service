@@ -11,10 +11,25 @@ list (rounds 1–3) was finished and pushed.
 ## 0. Read this first
 
 ### Status right now
+- **Apple Music tab (2026-12-24)**: owner and admins, same shape and rules as
+  Spotify below (connect ONLY in the web app; the file never contacts Apple).
+  Tab `applemusic`, pane `gam`, `am*` in script.js; both tabs are built by
+  `streamKit()` and `streamPane()`. Worker: `web/apple.js` + `apple-relay.js`;
+  `web/vault.js` (encryption, signed links, tickets, connect page, covers) and
+  `web/relay.js` (`makeRelay`) are shared with Spotify; worker.js gates both
+  in one block, `streamMayUse()`. KV `apple:<name>` (AES-GCM under
+  APPLE_MUSIC_PRIVATE_KEY; dropped on release/delete). The file's MusicKit gets
+  placeholder tokens; the relay swaps the real ones in for Apple's token hosts
+  only. MusicKit learns the country only from `music.me()`, so the player calls
+  that before anything else. Tested with Apple's REAL MusicKit against
+  stand-in servers, protected audio faked. **Not yet run against Apple's real
+  servers, a real account or real protected audio.** Needs the owner's
+  APPLE_MUSIC_TEAM_ID / KEY_ID / PRIVATE_KEY (paid Apple Developer Program).
+  README → Apple Music.
 - **Spotify tab (2026-12-24)**: owner and admins only, in the web app
   (APP_MODE) and the downloaded file (FILE_MODE); `spMayUse()` in script.js,
   and in worker.js the `/spotify/` block (role + `fromApp()` or Origin null)
-  and `spotifyMayUse()`. Owner's rules: sign in to Spotify ONLY in the web app
+  and `streamMayUse()`. Owner's rules: sign in to Spotify ONLY in the web app
   (`/spotify/link` refuses anything else), the file picks it up through the
   Worker, never opens or contacts Spotify. KV `spotify:<name>` (AES-GCM under
   SPOTIFY_CLIENT_SECRET; dropped on account release/delete). Player = Web
@@ -509,7 +524,9 @@ after Proxy, before Games.
 `VAPID_PUBLIC_KEY`/`VAPID_PRIVATE_KEY`/`VAPID_SUBJECT` (else generated into
 KV `push:vapid`), `CONSOLE_SCRIPT_URL`, `AUDIUS_API`,
 `APNS_RELAY_URL`/`APNS_RELAY_SECRET`, optional `YOUTUBE_API_KEY`,
-`SPOTIFY_CLIENT_ID`/`SPOTIFY_CLIENT_SECRET` (Playlists), `STRIPE_SECRET_KEY`,
+`SPOTIFY_CLIENT_ID`/`SPOTIFY_CLIENT_SECRET` (Spotify, Playlists),
+`APPLE_MUSIC_TEAM_ID`/`APPLE_MUSIC_KEY_ID`/`APPLE_MUSIC_PRIVATE_KEY` (Apple
+Music), `STRIPE_SECRET_KEY`,
 `STRIPE_WEBHOOK_SECRET`, optional `STRIPE_PRICE_ID`, `STRIPE_PORTAL_URL`,
 `SUB_PRICE_CENTS`, `SUPPORT_EMAIL` (default `viztrrx@gmail.com`) (Subscribe page),
 `TELNYX_API_KEY`, `TELNYX_PUBLIC_KEY`, `TELNYX_FROM`, optional
