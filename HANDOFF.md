@@ -11,6 +11,20 @@ list (rounds 1–3) was finished and pushed.
 ## 0. Read this first
 
 ### Status right now
+- **Ask AI tools + "play …" (2026-12-24)**: function tools in Ask AI only,
+  modelled on DeepSeek Harness (MIT, credited). Pure parts in
+  `web/ask-tools.js`, copied into script.js between `ask-tools` markers (test
+  keeps them identical). Loop: `callOpenAIStream` → `openAITurn` (`opts.run`,
+  up to 16 rounds, sealed reasoning sent along, `toolRefusals` for models that
+  refuse tools, then the `PLAY_MUSIC:` text line). `askRunner` runs the tools;
+  `runSealed` = sandboxed frame + Worker, no network. Music: `playMusic()`,
+  owner's rules: starts BY ITSELF, no play button and no "is this the one?";
+  Spotify by default, Apple Music when it's the only one connected or named.
+  On phones the phone's own Spotify app is preferred (`spPhoneApp`), as it goes
+  on when our app is closed. Sound held back: `saintsWake` on the Send tap,
+  `streamInsist` retries, then the next touch anywhere. worker.js: `prem:q:`
+  notes make follow-up rounds free against big-model limits. **Not yet run on a
+  real iPhone or with real accounts.** README → Ask AI.
 - **Apple Music tab (2026-12-24)**: owner and admins, same shape and rules as
   Spotify below (connect ONLY in the web app; the file never contacts Apple).
   Tab `applemusic`, pane `gam`, `am*` in script.js; both tabs are built by

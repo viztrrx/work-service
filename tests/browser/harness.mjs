@@ -74,3 +74,31 @@ export function refuseExternal(context, allow = []) {
     return route.abort('blockedbyclient');
   });
 }
+
+// A stand-in for OpenAI's streamed answers, in front of the Worker's /v1, for
+// tests of Ask AI's tools. turns(body, n) → what the nth request (from 0) gets:
+//   { calls: [[name, args], …], say, think } or { status, error }.
+// Returns the bodies it was sent.
+export async function fakeAI(context, workerUrl, turns) {
+  const sent = [], cors = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': '*', 'Access-Control-Allow-Methods': 'POST, OPTIONS' };
+  let id = 0;
+  await context.route((u) => u.href.startsWith(workerUrl) && /^\/v1\/(responses|chat\/completions)$/.test(u.pathname), async (route) => {
+    const rq = route.request();
+    if (rq.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cors });
+    const body = JSON.parse(rq.postData() || '{}'), chat = /chat/.test(rq.url());
+    sent.push({ ...body, chat });
+    const t = await turns(body, sent.length - 1, chat);
+    if (t.status) return route.fulfill({ status: t.status, headers: cors, contentType: 'application/json', body: JSON.stringify({ error: { message: t.error } }) });
+    if (chat) return route.fulfill({ headers: cors, contentType: 'application/json', body: JSON.stringify({ choices: [{ message: { content: t.say } }] }) });
+    const ev = (type, data) => `event: ${type}\ndata: ${JSON.stringify({ type, ...data })}\n\n`;
+    const reasoning = body.reasoning ? [{ type: 'reasoning', id: 'rs_' + ++id, summary: [], ...((body.include || []).includes('reasoning.encrypted_content') ? { encrypted_content: 'sealed' + id } : {}) }] : [];
+    const message = t.say ? [{ type: 'message', id: 'm_' + ++id, role: 'assistant', content: [{ type: 'output_text', text: t.say, annotations: [] }] }] : [];
+    const calls = (t.calls || []).map(([name, args]) => ({ type: 'function_call', id: 'fc_' + ++id, call_id: 'call_' + id, name, arguments: typeof args === 'string' ? args : JSON.stringify(args) }));
+    const out = [...reasoning, ...message, ...calls];
+    await route.fulfill({ headers: cors, contentType: 'text/event-stream', body: ev('response.created', { response: {} })
+      + (t.say ? ev('response.output_text.delta', { delta: t.say }) : '') + out.map((item) => ev('response.output_item.added', { item: { ...item, arguments: '' } }) + ev('response.output_item.done', { item })).join('') + ev('response.completed', { response: { output: out } }) });
+  });
+  return sent;
+}
+// What the tools answered in a request that goes on with a question.
+export const toolResults = (body) => (body.input || []).filter((x) => x.type === 'function_call_output').map((x) => x.output);

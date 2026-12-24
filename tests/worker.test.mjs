@@ -480,6 +480,33 @@ test('streamed answers (/v1/responses): passed through as server-sent events, wi
   assert.match(plain.text, /^event: response\.created\n/);
 });
 
+test('a question that uses the console’s tools counts once against the big-model limits, and only so far', async () => {
+  const env = makeEnv(); const c = makeClient(env);
+  const a = (await signUp(c, 'gail')).data.token;
+  const H = { ...sess(a), ...userKey };
+  await c.call('/admin/models/set', { method: 'POST', headers: owner, body: { action: 'limits', perUserHour: 2, perUserDay: 2 } });
+  await c.call('/admin/models/set', { method: 'POST', headers: owner, body: { action: 'user', u: 'gail', smart: 'gpt-6-astra' } });
+  const tools = [{ type: 'function', name: 'read', parameters: { type: 'object', properties: {} } }];
+  const user = (text) => ({ role: 'user', content: [{ type: 'input_text', text }] });
+  const step = [{ type: 'reasoning', id: 'rs_1', summary: [], encrypted_content: 'sealed' }, { type: 'function_call', id: 'fc_1', call_id: 'c1', name: 'read', arguments: '{}' }, { type: 'function_call_output', call_id: 'c1', output: 'x' }];
+  const ask = async (input) => { openaiLog.length = 0; const r = await c.call('/v1/responses', { method: 'POST', headers: H, body: { model: 'gpt-6-astra', stream: true, reasoning: { effort: 'low' }, include: ['reasoning.encrypted_content'], tools, input } }); assert.equal(r.status, 200); return openaiLog.find((x) => x.path === '/v1/responses').body; };
+  assert.equal((await ask([user('one')])).model, 'gpt-6-astra');
+  for (let i = 0; i < 6; i++) assert.equal((await ask([user('one'), ...step])).model, 'gpt-6-astra', 'going on with question one');
+  const used = async () => (await c.call('/admin/models?user=gail', { headers: owner })).data.user.used.today;
+  assert.equal(await used(), 1, 'counted once');
+  // Tool results for a question that never started count as a question.
+  assert.equal((await ask([user('made up'), ...step])).model, 'gpt-6-astra');
+  assert.equal(await used(), 2);
+  // Over the limit: the standard model, without the big one's sealed reasoning.
+  const over = await ask([user('three'), ...step]);
+  assert.equal(over.model, 'gpt-4.1-mini');
+  assert.equal(over.include, undefined); assert.equal(over.reasoning, undefined);
+  assert.deepEqual(over.input.map((x) => x.type || x.role), ['user', 'function_call', 'function_call_output']);
+  // Question one can go on, but not for ever.
+  let went = 0; while (went < 40 && (await ask([user('one'), ...step])).model === 'gpt-6-astra') went++;
+  assert.equal(went, 10, '16 more in all');
+});
+
 test('AI tools: only allowed kinds reach OpenAI; the owner turns web search / images off; images a day per person', async () => {
   const env = makeEnv(); const c = makeClient(env);
   const a = (await signUp(c, 'ivy')).data.token;
