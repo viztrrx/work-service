@@ -128,6 +128,31 @@ try {
   check('…and the AI still knows it, files included', /Third checkpoint/.test(b.input[0].content) && b.input.some((m) => textOf(m) === 'made it') && /plan\.txt \(1 line\)/.test(textOf(b.input.at(-1))), JSON.stringify(b.input).slice(0, 400));
   await pg.screenshot({ path: path.join(OUT, '02-reloaded.png') });
 
+  // ---- 5b: it opens at the newest message ----
+  const place = () => R(pg, (r) => { const e = r.querySelector('#gpa-chat'); return { from: Math.round(e.scrollHeight - e.scrollTop - e.clientHeight), room: e.scrollHeight - e.clientHeight, h: e.clientHeight }; });
+  const atEnd = (x) => x.h > 0 && x.room > 200 && x.from < 3;
+  const tab = async (t) => { await R(pg, (r, n) => r.querySelector(`.gpa-dropdown-item[data-tab="${n}"]`).click(), t); await pg.waitForTimeout(250); };
+  const scrollUp = async () => { await R(pg, (r) => { r.querySelector('#gpa-chat').scrollTop = 20; }); await pg.waitForTimeout(100); };
+  c.answer = () => ({ say: 'Long answer.\n\n' + 'A line of the answer.\n\n'.repeat(30) + 'The very end.' });
+  await c.ask('tell me a lot');
+  for (const [name, size] of [['computer', { width: 1200, height: 900 }], ['phone', { width: 390, height: 844 }]]) {
+    await pg.setViewportSize(size);
+    await c.load();
+    await waitFor(pg, (r) => getComputedStyle(r.querySelector('#gpa-login')).display === 'none'); await pg.waitForTimeout(800); await c.toAsk(); await pg.waitForTimeout(300);
+    let x = await place();
+    check(`Opening the tab after a reload shows the newest message (${name})`, atEnd(x), JSON.stringify(x));
+    await tab('study'); await tab('ask'); x = await place();
+    check(`…and coming back from another tab (${name})`, atEnd(x), JSON.stringify(x));
+    await scrollUp(); await tab('study'); await tab('ask'); x = await place();
+    check(`…also after scrolling up before (${name})`, atEnd(x), JSON.stringify(x));
+    await pg.setViewportSize({ ...size, height: size.height - 250 }); await pg.waitForTimeout(250); x = await place();
+    check(`It stays there when the screen gets smaller, as with a phone’s keyboard (${name})`, atEnd(x), JSON.stringify(x));
+    await scrollUp(); await pg.setViewportSize(size); await pg.waitForTimeout(250); x = await place();
+    check(`Someone who scrolled up to read isn’t moved (${name})`, x.from > 100, JSON.stringify(x));
+    await tab('study'); await tab('ask'); await pg.screenshot({ path: path.join(OUT, `03-opens-at-end-${name}.png`) });
+  }
+  await pg.setViewportSize({ width: 1200, height: 900 });
+
   // ---- 6: gone when it should be ----
   check('It is saved for this person only, and stays out of the synced profile', (await c.saved()).user === name && !(await pg.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith('gpa_profile_')).some((k) => /gpa_ask_chat/.test(localStorage.getItem(k))))));
   await R(pg, (r) => r.querySelector('#gpa-ask-new').click());
