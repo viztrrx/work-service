@@ -161,6 +161,7 @@ try {
   check('The request: Responses API, streamed, reasoning summary asked for, the question in input, the instructions separate', req1.stream === true && req1.reasoning && req1.reasoning.summary === 'auto' && /quadratic x\^2 - 5x \+ 6 = 0/.test(JSON.stringify(req1.input)) && /study assistant/.test(req1.instructions || '') && req1.input[0].content[0].type === 'input_text', JSON.stringify({ model: req1.model, reasoning: req1.reasoning, stream: req1.stream }));
 
   // ---- 2: an easy question, a model that doesn't reason ----
+  await pg.evaluate(() => localStorage.setItem('gpa_admin_model', 'chat-model'));
   await ask('hi');
   const shimmer = await waitFor(pg, (r) => { const ts = r.querySelectorAll('.gpx-think'); const t = ts[ts.length - 1]; return t && t.classList.contains('is-live'); }, null, 3000);
   const done2 = await waitFor(pg, (r) => { const ai = [...r.querySelectorAll('.gpa-msg.ai')].pop(); return ai && /How can I help\?/.test(ai.textContent); }, null, 10000);

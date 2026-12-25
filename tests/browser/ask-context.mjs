@@ -93,7 +93,7 @@ try {
   c.answer = (body, chat) => (chat ? { say: '<compacted-summary>The dog is called Biscuit. plan.txt was made.</compacted-summary>' } : { say: 'ok' });
   a = await c.ask('/compact');
   const asked = a.sent[0];
-  check('/compact condenses on the small model, tool calls included, and reports it', isCondense(asked) && asked.model === 'gpt-4.1-mini' && /my dog is called Biscuit/.test(textOf(asked.messages.at(-1))) && /\[Tool call\] write\(/.test(textOf(asked.messages.at(-1))) && /Condensed \d+ messages, about [\d,]+ tokens saved/.test(a.text), a.text);
+  check('/compact condenses on the small model, tool calls included, and reports it', isCondense(asked) && asked.model === 'gpt-6-luna' && /my dog is called Biscuit/.test(textOf(asked.messages.at(-1))) && /\[Tool call\] write\(/.test(textOf(asked.messages.at(-1))) && /Condensed \d+ messages, about [\d,]+ tokens saved/.test(a.text), a.text);
   a = await c.ask('what is my dog called?');
   b = a.sent[0];
   check('From then on the summary stands for the old part; the last exchange is whole', b.input.length === 4 && /<compacted-summary>\nThe dog is called Biscuit/.test(b.input[0].content) && b.input[1].content === 'more 2', said(b));

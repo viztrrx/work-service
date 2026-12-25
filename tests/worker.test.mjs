@@ -2,6 +2,7 @@
 // The real worker.js runs against an in-memory KV and a stubbed OpenAI, so
 // auth, permissions, memory, quotas and audit are exercised end to end.
 import { test } from 'node:test';
+import fs from 'node:fs';
 import assert from 'node:assert/strict';
 import realWorker from '../worker.js';
 import { signedIn } from './signed-in.mjs';
@@ -473,7 +474,7 @@ test('streamed answers (/v1/responses): passed through as server-sent events, wi
   const H = { ...sess(a), ...userKey };
   await c.call('/memory/create', { method: 'POST', headers: H, body: { text: 'User prefers step by step math answers', type: 'profile' } });
   openaiLog.length = 0;
-  const r = await c.call('/v1/responses', { method: 'POST', headers: H, body: { model: 'gpt-5-mini', stream: true, instructions: 'Be brief.', reasoning: { effort: 'low', summary: 'auto' }, input: [{ role: 'user', content: [{ type: 'input_text', text: 'what is 2+2 step by step math' }] }], _gpa_mem: { project: '' } } });
+  const r = await c.call('/v1/responses', { method: 'POST', headers: H, body: { model: 'gpt-6.1-terra', stream: true, instructions: 'Be brief.', reasoning: { effort: 'low', summary: 'auto' }, input: [{ role: 'user', content: [{ type: 'input_text', text: 'what is 2+2 step by step math' }] }], _gpa_mem: { project: '' } } });
   assert.equal(r.status, 200);
   const events = r.text.split('\n\n').filter(Boolean).map((b) => ({ ev: (/^event: (.+)$/m.exec(b) || [])[1], data: JSON.parse((/^data: (.+)$/m.exec(b) || [])[1]) }));
   assert.equal(events[0].ev, 'gpa.meta', 'the Worker’s note comes first');
@@ -491,7 +492,7 @@ test('streamed answers (/v1/responses): passed through as server-sent events, wi
   const ov = (await c.call('/admin/overview', { headers: owner })).data;
   assert.deepEqual([ov.ai.today.tokensIn >= 21, ov.ai.today.tokensOut >= 9], [true, true], JSON.stringify(ov.ai.today));
   // Without memory or a model note, the stream is OpenAI’s exactly.
-  const plain = await c.call('/v1/responses', { method: 'POST', headers: H, body: { model: 'gpt-5-mini', stream: true, input: [{ role: 'user', content: [{ type: 'input_text', text: 'hi' }] }] } });
+  const plain = await c.call('/v1/responses', { method: 'POST', headers: H, body: { model: 'gpt-6.1-terra', stream: true, input: [{ role: 'user', content: [{ type: 'input_text', text: 'hi' }] }] } });
   assert.match(plain.text, /^event: response\.created\n/);
 });
 
@@ -514,19 +515,51 @@ test('a question that uses the console’s tools counts once against the big-mod
   assert.equal(await used(), 2);
   // Over the limit: the standard model, without the big one's sealed reasoning.
   const over = await ask([user('three'), ...step]);
-  assert.equal(over.model, 'gpt-4.1-mini');
-  assert.equal(over.include, undefined); assert.equal(over.reasoning, undefined);
+  assert.equal(over.model, 'gpt-6-luna');
+  assert.equal(over.input[1].id, undefined, 'the call no longer points to that reasoning');
   assert.deepEqual(over.input.map((x) => x.type || x.role), ['user', 'function_call', 'function_call_output']);
   // Question one can go on, but not for ever.
   let went = 0; while (went < 40 && (await ask([user('one'), ...step])).model === 'gpt-6-astra') went++;
   assert.equal(went, 10, '16 more in all');
 });
 
+test('models OpenAI retired: a request, a saved setting or an allowlist naming one uses its replacement', async () => {
+  const env = makeEnv(); const c = makeClient(env);
+  const H = { ...sess((await signUp(c, 'rita')).data.token), ...userKey };
+  const ask = async (model, extra = {}) => { openaiLog.length = 0; const r = await c.call('/v1/chat/completions', { method: 'POST', headers: H, body: { model, messages: [{ role: 'user', content: 'x' }], ...extra } }); return { r, sent: (openaiLog[0] || {}).body }; };
+  const a = await ask('gpt-4.1-mini', { temperature: 0.2, max_tokens: 50 });
+  assert.deepEqual([a.sent.model, a.sent.temperature, a.sent.max_tokens, a.sent.max_completion_tokens], ['gpt-6-luna', undefined, undefined, 50]);
+  assert.deepEqual(a.r.data._gpa_model, { asked: 'gpt-4.1-mini', used: 'gpt-6-luna', why: 'retired' });
+  assert.equal((await ask('gpt-5', { reasoning_effort: 'high' })).sent.model, 'gpt-6.2-sol');
+  assert.equal((await ask('gpt-4o-2024-08-06')).sent.model, 'gpt-6-luna', 'a dated version too');
+  assert.equal((await ask('gpt-5.2')).r.data._gpa_model, undefined, 'a current one is left alone');
+  // Settings saved before: read as the replacements, for them and for the owner.
+  await env.TELEMETRY.put('mod:rita', JSON.stringify({ state: 'active', reason: '', kickNonce: 0, models: { base: 'gpt-4o', smart: 'gpt-5-mini', autoUpgrade: 'on' } }));
+  assert.deepEqual((await c.call('/status?user=rita', { headers: H })).data.models, { base: 'gpt-6-luna', smart: 'gpt-6.1-terra', autoUpgrade: 'on' });
+  assert.equal((await ask('gpt-6-luna')).r.data._gpa_model, undefined);
+  assert.equal((await ask('gpt-6-sol')).sent.model, 'gpt-6-luna');
+  await env.TELEMETRY.put('mod:rita', JSON.stringify({ state: 'active', reason: '', kickNonce: 0, allowedModels: ['gpt-4.1-mini'] }));
+  assert.equal((await ask('gpt-6-luna')).r.status, 200, 'an allowlist from before still lets them in');
+  assert.equal((await ask('gpt-6.2-sol')).r.status, 400);
+});
+
+test('the console offers the Worker’s models, and none that is retired', () => {
+  const w = fs.readFileSync(new URL('../worker.js', import.meta.url), 'utf8'), s = fs.readFileSync(new URL('../script.js', import.meta.url), 'utf8');
+  const cut = (t, from, to) => { const i = t.indexOf(from); return t.slice(i, t.indexOf(to, i)); };
+  const worker = [...cut(w, 'const MODEL_CATALOG = [', '\n];').matchAll(/id: '([^']+)', label: '([^']+)'(.*)\}/g)].map((m) => [m[1], (/premium: true/.test(m[3]) ? '★ ' : '') + m[2]]);
+  const page = [...cut(s, 'const OPENAI_MODEL_LIST = [', '\n];').matchAll(/\['([^']+)', '([^']+)'\]/g)].map((m) => [m[1], m[2]]);
+  assert.ok(worker.length > 5); assert.deepEqual(page, worker);
+  const map = [...cut(w, 'const RETIRED_MODELS = {', '\n};').matchAll(/'([^']+)': '([^']+)'/g)], ids = worker.map((m) => m[0]);
+  for (const [, old, now] of map) { assert.ok(!ids.includes(old), old + ' is retired'); assert.ok(ids.includes(now), old + ' → ' + now); }
+  const defaults = (t, names) => names.map((n) => new RegExp('const ' + n + " = '([^']+)'").exec(t)[1]);
+  assert.deepEqual(defaults(s, ['OPENAI_MODEL', 'SMART_MODEL_DEFAULT']), defaults(w, ['DEFAULT_BASE_MODEL', 'DEFAULT_SMART_MODEL']));
+});
+
 test('AI tools: only allowed kinds reach OpenAI; the owner turns web search / images off; images a day per person', async () => {
   const env = makeEnv(); const c = makeClient(env);
   const a = (await signUp(c, 'ivy')).data.token;
   const H = { ...sess(a), ...userKey };
-  const ask = (text, tools, extra = {}) => { openaiLog.length = 0; return c.call('/v1/responses', { method: 'POST', headers: H, body: { model: 'gpt-4.1-mini', stream: true, instructions: 'Be brief.', input: [{ role: 'user', content: [{ type: 'input_text', text }] }], tools, ...extra } }); };
+  const ask = (text, tools, extra = {}) => { openaiLog.length = 0; return c.call('/v1/responses', { method: 'POST', headers: H, body: { model: 'gpt-6-luna', stream: true, instructions: 'Be brief.', input: [{ role: 'user', content: [{ type: 'input_text', text }] }], tools, ...extra } }); };
   const sent = () => openaiLog.find((x) => x.path === '/v1/responses').body;
   const meta = (r) => { const m = /^event: gpa\.meta\ndata: (.+)$/m.exec(r.text); return m ? JSON.parse(m[1]) : null; };
   const ALL = [{ type: 'web_search' }, { type: 'image_generation', partial_images: 9, quality: 'high', size: '4096x4096', background: 'transparent' }, { type: 'code_interpreter', container: { type: 'auto' } }, { type: 'mcp', server_url: 'https://evil.test' }, { type: 'file_search' }];
@@ -555,7 +588,7 @@ test('AI tools: only allowed kinds reach OpenAI; the owner turns web search / im
   assert.equal(view.imagesToday, 4);
   // The owner isn't limited.
   openaiLog.length = 0;
-  await c.call('/v1/responses', { method: 'POST', headers: { ...owner, ...userKey, 'X-GPA-User': 'boss' }, body: { model: 'gpt-4.1-mini', stream: true, input: [{ role: 'user', content: [{ type: 'input_text', text: 'draw' }] }], tools: ALL } });
+  await c.call('/v1/responses', { method: 'POST', headers: { ...owner, ...userKey, 'X-GPA-User': 'boss' }, body: { model: 'gpt-6-luna', stream: true, input: [{ role: 'user', content: [{ type: 'input_text', text: 'draw' }] }], tools: ALL } });
   assert.ok(sent().tools.some((t) => t.type === 'image_generation'), 'owner: still has images');
   assert.ok(sent().tools.find((t) => t.type === 'image_generation').quality === 'high', 'and may ask for high quality');
 
@@ -642,17 +675,16 @@ test('models: per-user base/upgraded model and auto-upgrade, and big-model limit
   }
   const over = await ask('gpt-6-astra', { reasoning_effort: 'high' });
   assert.equal(over.status, 200, 'still answered');
-  assert.deepEqual(over.data._gpa_model, { asked: 'gpt-6-astra', used: 'gpt-4.1-mini', why: 'premium_hour' });
-  assert.equal(sent().model, 'gpt-4.1-mini');
-  assert.equal(sent().reasoning_effort, undefined, 'reasoning_effort dropped for a non-reasoning model');
-  assert.equal((await ask('gpt-5')).data._gpa_model, undefined, 'standard models are not limited');
+  assert.deepEqual(over.data._gpa_model, { asked: 'gpt-6-astra', used: 'gpt-6-luna', why: 'premium_hour' });
+  assert.equal(sent().model, 'gpt-6-luna');
+  assert.equal((await ask('gpt-6.2-sol')).data._gpa_model, undefined, 'standard models are not limited');
 
-  // Per-user settings: base gpt-4o-mini, upgraded gpt-5.2, auto-upgrade off.
-  const set = await c.call('/admin/models/set', { method: 'POST', headers: owner, body: { action: 'user', u: 'ana', base: 'gpt-4o-mini', smart: 'gpt-5.2', autoUpgrade: 'off' } });
-  assert.deepEqual(set.data.user.settings, { base: 'gpt-4o-mini', smart: 'gpt-5.2', autoUpgrade: 'off', premiumDay: null });
-  assert.deepEqual((await ask('gpt-5')).data._gpa_model, { asked: 'gpt-5', used: 'gpt-4o-mini', why: 'not_given' });
-  assert.equal((await ask('gpt-5.2')).data._gpa_model.used, 'gpt-4o-mini', 'auto-upgrade off: the upgraded model isn’t used');
-  assert.equal((await ask('gpt-4o-mini')).data._gpa_model, undefined);
+  // Per-user settings: base gpt-6.1-terra, upgraded gpt-5.2, auto-upgrade off.
+  const set = await c.call('/admin/models/set', { method: 'POST', headers: owner, body: { action: 'user', u: 'ana', base: 'gpt-6.1-terra', smart: 'gpt-5.2', autoUpgrade: 'off' } });
+  assert.deepEqual(set.data.user.settings, { base: 'gpt-6.1-terra', smart: 'gpt-5.2', autoUpgrade: 'off', premiumDay: null });
+  assert.deepEqual((await ask('gpt-6.2-sol')).data._gpa_model, { asked: 'gpt-6.2-sol', used: 'gpt-6.1-terra', why: 'not_given' });
+  assert.equal((await ask('gpt-5.2')).data._gpa_model.used, 'gpt-6.1-terra', 'auto-upgrade off: the upgraded model isn’t used');
+  assert.equal((await ask('gpt-6.1-terra')).data._gpa_model, undefined);
   await c.call('/admin/models/set', { method: 'POST', headers: owner, body: { action: 'user', u: 'ana', autoUpgrade: 'on' } });
   assert.equal((await ask('gpt-5.2')).data._gpa_model, undefined, 'auto-upgrade on: the upgraded model is allowed');
   // Swapping to a reasoning model drops temperature and renames max_tokens.
@@ -668,12 +700,12 @@ test('models: per-user base/upgraded model and auto-upgrade, and big-model limit
   await c.call('/admin/models/set', { method: 'POST', headers: owner, body: { action: 'user', u: 'ana', base: '', smart: 'gpt-6-astra', premiumDay: 0 } });
   const none = await ask('gpt-6-astra');
   assert.equal(none.data._gpa_model.why, 'premium_day');
-  assert.equal(none.data._gpa_model.used, 'gpt-4.1-mini');
+  assert.equal(none.data._gpa_model.used, 'gpt-6-luna');
 
   // Welcome → AI models data.
   const view = (await c.call('/admin/models', { headers: owner })).data;
   assert.ok(view.catalog.find((m) => m.id === 'gpt-6-astra').premium);
-  assert.ok(!view.catalog.find((m) => m.id === 'gpt-4.1-mini').premium);
+  assert.ok(!view.catalog.find((m) => m.id === 'gpt-6-luna').premium);
   assert.ok(view.users.includes('ana') && !view.users.includes('boss'));
   assert.equal(view.custom[0].user, 'ana');
   assert.equal(view.totalToday, 2);
@@ -772,11 +804,11 @@ test('metrics, reports, jobs and memory stats use real data', async () => {
   const H = { ...sess(a), ...userKey };
   // Buffers are per worker instance (module scope), so measure the change.
   const before = (await c.call('/admin/ai?days=7', { headers: owner })).data;
-  await c.call('/v1/chat/completions', { method: 'POST', headers: H, body: { model: 'gpt-5', messages: [{ role: 'user', content: 'x' }] } });
+  await c.call('/v1/chat/completions', { method: 'POST', headers: H, body: { model: 'gpt-6.2-sol', messages: [{ role: 'user', content: 'x' }] } });
   await c.settle();
   const ai = (await c.call('/admin/ai?days=7', { headers: owner })).data;
   assert.equal(ai.totals.requests - before.totals.requests, 1);
-  assert.equal((ai.models['gpt-5'] || 0) - (before.models['gpt-5'] || 0), 1);
+  assert.equal((ai.models['gpt-6.2-sol'] || 0) - (before.models['gpt-6.2-sol'] || 0), 1);
   assert.equal(ai.totals.tokensIn - before.totals.tokensIn, 11);
   const inspector = (await c.call('/admin/user?u=kim', { headers: owner })).data;
   assert.equal(inspector.usage[inspector.usage.length - 1].requests, 1, 'per-user usage is exact for that user');

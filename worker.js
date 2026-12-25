@@ -201,27 +201,34 @@ const dayKey = (t) => new Date(t || Date.now()).toISOString().slice(0, 10);
 // served from here so the console and these rules agree. Premium models cost
 // far more per request, so they count against the big-model limits below; an
 // id that isn't listed is premium if it looks like one (gpt-6…, …-pro, o1).
-const DEFAULT_BASE_MODEL = 'gpt-4.1-mini';
-const DEFAULT_SMART_MODEL = 'gpt-5';
+const DEFAULT_BASE_MODEL = 'gpt-6-luna';
+const DEFAULT_SMART_MODEL = 'gpt-6.2-sol';
 const MODEL_CATALOG = [
-  { id: 'gpt-4.1-nano', label: 'gpt-4.1-nano — cheapest' },
-  { id: 'gpt-4o-mini', label: 'gpt-4o-mini — fast & cheap' },
-  { id: 'gpt-4.1-mini', label: 'gpt-4.1-mini — the default' },
-  { id: 'gpt-4o', label: 'gpt-4o — multimodal' },
-  { id: 'gpt-4.1', label: 'gpt-4.1 — strong' },
-  { id: 'gpt-5-nano', label: 'gpt-5-nano — fast reasoning', reasoning: true },
-  { id: 'gpt-5-mini', label: 'gpt-5-mini — balanced reasoning', reasoning: true },
-  { id: 'gpt-5', label: 'gpt-5 — the default for hard tasks', reasoning: true },
-  { id: 'gpt-5.1', label: 'gpt-5.1', reasoning: true },
-  { id: 'gpt-5.2', label: 'gpt-5.2 — top general', reasoning: true },
-  { id: 'o4-mini', label: 'o4-mini — reasoning (math)', reasoning: true },
-  { id: 'o3', label: 'o3 — deep reasoning', reasoning: true, premium: true },
-  { id: 'gpt-5.5-pro', label: 'gpt-5.5-pro', reasoning: true, premium: true },
-  { id: 'gpt-5.6-sol', label: 'gpt-5.6-sol', reasoning: true, premium: true },
-  { id: 'gpt-5.6-terra', label: 'gpt-5.6-terra', reasoning: true, premium: true },
-  { id: 'gpt-5.6-luna', label: 'gpt-5.6-luna', reasoning: true, premium: true },
-  { id: 'gpt-6-astra', label: 'gpt-6-astra — strongest', reasoning: true, premium: true }
+  { id: 'gpt-6-luna', label: 'gpt-6-luna — the default, fast & cheap', reasoning: true },
+  { id: 'gpt-6.1-terra', label: 'gpt-6.1-terra — balanced', reasoning: true },
+  { id: 'gpt-6.2-sol', label: 'gpt-6.2-sol — the default for hard tasks', reasoning: true },
+  { id: 'gpt-6.1-sol', label: 'gpt-6.1-sol — strong', reasoning: true },
+  { id: 'gpt-6-sol', label: 'gpt-6-sol — strong', reasoning: true },
+  { id: 'gpt-5.2', label: 'gpt-5.2 — older', reasoning: true },
+  { id: 'gpt-6.3-astra', label: 'gpt-6.3-astra — newest, strongest', reasoning: true, premium: true },
+  { id: 'gpt-6.2-astra', label: 'gpt-6.2-astra', reasoning: true, premium: true },
+  { id: 'gpt-6-astra', label: 'gpt-6-astra', reasoning: true, premium: true },
+  { id: 'gpt-5.6-sol', label: 'gpt-5.6-sol — older', reasoning: true, premium: true },
+  { id: 'gpt-5.6-terra', label: 'gpt-5.6-terra — older', reasoning: true, premium: true },
+  { id: 'gpt-5.6-luna', label: 'gpt-5.6-luna — older', reasoning: true, premium: true }
 ];
+// Models OpenAI has shut down or announced a date for (developers.openai.com/
+// api/docs/deprecations), and what answers instead: older copies of the console,
+// and people's saved settings, still ask for them. gpt-5.5-pro can't stream.
+const RETIRED_MODELS = {
+  'gpt-4.1-nano': 'gpt-6-luna', 'gpt-4.1-mini': 'gpt-6-luna', 'gpt-4.1': 'gpt-6-luna',   // 2026-10-23, 2027-01-14
+  'gpt-4o-mini': 'gpt-6-luna', 'gpt-4o': 'gpt-6-luna',                                   // 2027-01-14
+  'gpt-5-nano': 'gpt-6-luna', 'gpt-5-mini': 'gpt-6.1-terra', 'gpt-5': 'gpt-6.2-sol',     // 2026-12-11
+  'gpt-5.4-nano': 'gpt-6-luna', 'gpt-5.1': 'gpt-6.2-sol',                                // 2027-04-01
+  'o4-mini': 'gpt-6.1-terra', 'o3': 'gpt-6.2-sol',                                       // 2026-10-23, 2026-12-11
+  'gpt-5.5-pro': 'gpt-6.3-astra'
+};
+const liveModel = (id) => { const s = String(id || '').trim(), name = s.replace(/-\d{4}-\d\d-\d\d$/, ''); return Object.hasOwn(RETIRED_MODELS, name) ? RETIRED_MODELS[name] : s; };
 const MODEL_ID_RE = /^[a-z0-9][a-z0-9._:-]{1,63}$/i;
 const catalogModel = (id) => MODEL_CATALOG.find((m) => m.id === id) || null;
 const isPremiumModel = (id) => { const m = catalogModel(id); return m ? !!m.premium : /^gpt-6|-pro$|^o1(-|$)|^o3-pro/i.test(String(id || '')); };
@@ -293,7 +300,7 @@ const imageCountKey = (u) => 'img:d:' + dayKey() + ':' + String(u || 'unknown').
 // daily big-model allowance. Unset fields follow the console's defaults.
 const userModelsOf = (mod) => {
   const m = (mod && mod.models) || {};
-  return { base: m.base || '', smart: m.smart || '', autoUpgrade: m.autoUpgrade === 'on' || m.autoUpgrade === 'off' ? m.autoUpgrade : '',
+  return { base: liveModel(m.base), smart: liveModel(m.smart), autoUpgrade: m.autoUpgrade === 'on' || m.autoUpgrade === 'off' ? m.autoUpgrade : '',
     premiumDay: Number.isInteger(m.premiumDay) && m.premiumDay >= 0 ? m.premiumDay : null };
 };
 const hourKey = (t) => new Date(t || Date.now()).toISOString().slice(0, 13);
@@ -2474,7 +2481,7 @@ async function handleRequest(req, env, ctx, operationReserved = false) {
         const theirRole = await roleOfName(u);
         if (u === OWNER) return json({ error: 'The owner’s own requests aren’t limited this way. Use Settings → power tools on your device.' }, 400);
         if (!owner && (theirRole === 'admin' || u === me)) return json({ error: 'Only the owner can change an admin’s models.' }, 403);
-        const pick = (v, name) => { const id = String(v == null ? '' : v).trim(); if (id && !MODEL_ID_RE.test(id)) throw new Error(name + ' isn’t a valid model id.'); return id; };
+        const pick = (v, name) => { const id = String(v == null ? '' : v).trim(); if (id && !MODEL_ID_RE.test(id)) throw new Error(name + ' isn’t a valid model id.'); return liveModel(id); };
         const key = 'mod:' + u;
         const cur = (await kv.get(key, 'json')) || { state: 'active', reason: '', kickNonce: 0 };
         const before = userModelsOf(cur);
@@ -3878,7 +3885,7 @@ async function handleRequest(req, env, ctx, operationReserved = false) {
         if (apiKey) {
           try {
             const out = await openai(apiKey, '/v1/chat/completions', {
-              model: 'gpt-4.1-mini', temperature: 0, response_format: { type: 'json_object' },
+              model: DEFAULT_BASE_MODEL, reasoning_effort: 'none', response_format: { type: 'json_object' },
               messages: [
                 { role: 'system', content: EXTRACT_SYSTEM },
                 { role: 'user', content: '<<<USER MESSAGE>>>\n' + userText + '\n<<<END USER MESSAGE>>>\n<<<ASSISTANT REPLY (context only, not a source)>>>\n' + assistantText + '\n<<<END>>>' }
@@ -6670,7 +6677,7 @@ async function handleRequest(req, env, ctx, operationReserved = false) {
           ok: true, days: n, series, models, topUsersToday: top,
           totals: { requests: total.n, failures: total.fail, rateLimited: total.rl, tokensIn: total.tokIn, tokensOut: total.tokOut, avgLatencyMs: total.latN ? Math.round(total.latSum / total.latN) : null },
           limits: { dailyQuota: cfg.dailyQuota || 0, monthlyQuota: cfg.monthlyQuota || 0, rpm: cfg.rpm || 0, allowedModels: cfg.allowedModels || [], maxTokens: cfg.maxTokens || 0 },
-          models_default: { base: 'gpt-4.1-mini', smart: 'gpt-5' },
+          models_default: { base: DEFAULT_BASE_MODEL, smart: DEFAULT_SMART_MODEL },
           memoryEnabled: cfg.memoryEnabled !== false, approximate: true
         });
       }
@@ -7511,7 +7518,7 @@ async function handleRequest(req, env, ctx, operationReserved = false) {
     const chatPath = url.pathname === '/v1/chat/completions' || url.pathname === '/v1/responses';
     if (chatPath && req.method === 'POST' && requestedModel && parsedBody) {
       const asked = requestedModel;
-      let model = asked, why = '';
+      let model = liveModel(asked), why = model === asked ? '' : 'retired';
       const um = userModelsOf(modRec);
       if (!ownerCaller && (um.base || um.smart || um.autoUpgrade)) {
         const base = um.base || DEFAULT_BASE_MODEL;
@@ -7562,6 +7569,8 @@ async function handleRequest(req, env, ctx, operationReserved = false) {
           if (typeof parsedBody.max_tokens === 'number') { parsedBody.max_completion_tokens = parsedBody.max_tokens; delete parsedBody.max_tokens; }
           // Going on after tool calls needs this model's reasoning, sealed.
           if (usesTools && !Array.isArray(parsedBody.include)) parsedBody.include = ['reasoning.encrypted_content'];
+          // Over a limit halfway through a question: the big model's own reasoning stays behind.
+          if (goesOn && /^premium_/.test(why)) parsedBody.input = turns.filter((x) => !(x && x.type === 'reasoning')).map((x) => { if (!x || x.type !== 'function_call') return x; const { id, ...call } = x; return call; });
         } else {
           delete parsedBody.reasoning_effort;
           if (parsedBody.reasoning) delete parsedBody.reasoning;
@@ -7607,10 +7616,10 @@ async function handleRequest(req, env, ctx, operationReserved = false) {
       }
       bodyText = JSON.stringify(parsedBody);
     }
-    if (vCfg && vCfg.allowedModels.length && requestedModel && !vCfg.allowedModels.includes(requestedModel)) {
+    if (vCfg && vCfg.allowedModels.length && requestedModel && !vCfg.allowedModels.some((m) => liveModel(m) === liveModel(requestedModel))) {
       return json({ error: { message: `Model "${requestedModel}" is not allowed.`, type: 'model_not_allowed' } }, 400);
     }
-    if (modRec && modRec.allowedModels && modRec.allowedModels.length && requestedModel && !modRec.allowedModels.includes(requestedModel)) {
+    if (modRec && modRec.allowedModels && modRec.allowedModels.length && requestedModel && !modRec.allowedModels.some((m) => liveModel(m) === liveModel(requestedModel))) {
       return json({ error: { message: `Model "${requestedModel}" is not allowed for your account.`, type: 'model_not_allowed' } }, 400);
     }
     if (vCfg && vCfg.maxTokens > 0 && parsedBody && typeof parsedBody.max_tokens === 'number' && parsedBody.max_tokens > vCfg.maxTokens) {

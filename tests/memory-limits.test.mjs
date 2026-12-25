@@ -39,7 +39,7 @@ const call = async (path, { method = 'GET', headers = {}, body } = {}) => {
   let data; try { data = JSON.parse(text); } catch (e) { data = text; }
   return { status: res.status, data, text };
 };
-const ask = (images, extra = {}) => JSON.stringify({ model: 'gpt-4o-mini', messages: [{ role: 'user', content: [{ type: 'text', text: 'what is this?' },
+const ask = (images, extra = {}) => JSON.stringify({ model: 'gpt-6-luna', messages: [{ role: 'user', content: [{ type: 'text', text: 'what is this?' },
   ...images.map((mb) => ({ type: 'image_url', image_url: { url: 'data:image/jpeg;base64,' + 'A'.repeat(mb * 1024 * 1024) } }))] }], ...extra });
 
 test('AI requests: a normal one with photos goes through unchanged', async () => {

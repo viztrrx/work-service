@@ -25,6 +25,12 @@ const W = (p, { body, token, s, ip } = {}) => fetch(env.workerUrl + p, {
 }).then(async (r) => ({ status: r.status, data: await r.json().catch(() => ({})) }));
 const verifier = (u, pin) => pbkdf2Sync(`gpa-server|${u.toLowerCase()}|${pin}`, 'gpa-server-salt|' + u.toLowerCase(), 210000, 32, 'sha256').toString('hex');
 const browser = await launch();
+// The console's own address for AI and memory is the live Worker: here it's this one.
+const LIVE = 'https://donnajbe.viztrrx.workers.dev';
+const local = (ctx) => ctx.route(LIVE + '/**', (route) => {
+  const q = route.request(), u = new URL(q.url());
+  return route.fetch({ url: env.workerUrl + u.pathname + u.search }).then((response) => route.fulfill({ response }), () => route.abort());
+});
 const R = (page, fn, arg) => page.evaluate(([f, a]) => (0, eval)(f)(document.getElementById('gpa-root-host').shadowRoot, a), [String(fn), arg]);
 const waitFor = (page, fn, arg, ms = 20000) => page.waitForFunction(([f, a]) => (0, eval)(f)(document.getElementById('gpa-root-host').shadowRoot, a), [String(fn), arg], { timeout: ms }).then(() => true, () => false);
 const run = Date.now().toString(36).slice(-4);
@@ -38,6 +44,7 @@ try {
   await W('/admin/user/action', { token: true, body: { u: STAFF, action: 'setrole', role: 'admin' } });
 
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 860 } });
+  await local(ctx);
   await ctx.addInitScript((u) => { try { localStorage.setItem('gpa_admin_tele_endpoint', u); } catch (e) { /* ignore */ } }, env.workerUrl);
   const page = await ctx.newPage();
   const errors = [];
@@ -63,8 +70,8 @@ try {
   await page.click(sr('[data-wm="load"]'));
   check('Opening the user shows their settings', await waitFor(page, (r) => { const f = r.querySelector('#gpa-wmod-form'); return f && !f.hidden && !!f.querySelector('select[data-f="base"]'); }));
   const opts = await R(page, (r) => [...r.querySelectorAll('#gpa-wmod-form select[data-f="smart"] option')].map((o) => o.textContent));
-  check('The model list has the newer and the big (★) models', opts.some((t) => /★ gpt-6-astra/.test(t)) && opts.some((t) => /gpt-5-mini/.test(t)) && opts.some((t) => /★ gpt-5\.6-luna/.test(t)), opts.length + ' options');
-  await page.selectOption(sr('#gpa-wmod-form select[data-f="base"]'), 'gpt-4o-mini');
+  check('The model list has the newer and the big (★) models', opts.some((t) => /★ gpt-6\.3-astra/.test(t)) && opts.some((t) => /gpt-6-luna/.test(t)) && opts.some((t) => /★ gpt-5\.6-luna/.test(t)), opts.length + ' options');
+  await page.selectOption(sr('#gpa-wmod-form select[data-f="base"]'), 'gpt-6.1-terra');
   await page.selectOption(sr('#gpa-wmod-form select[data-f="smart"]'), 'gpt-6-astra');
   await page.fill(sr('#gpa-wmod-form input[data-f="prem"]'), '0');
   await page.click(sr('[data-wm="save"]'));
@@ -82,17 +89,18 @@ try {
   const listed = await waitFor(page, (r, u) => !!r.querySelector(`#gpa-wmod .gpa-wsec-item[data-user="${u}"]`), KJ);
   check('Saved: they’re listed under “People with their own models”', listed);
   const srv = (await W('/admin/models?user=' + KJ, { token: true })).data.user.settings;
-  check('…and on the server', srv.base === 'gpt-4o-mini' && srv.smart === 'gpt-6-astra' && srv.autoUpgrade === 'on' && srv.premiumDay === 0, JSON.stringify(srv));
+  check('…and on the server', srv.base === 'gpt-6.1-terra' && srv.smart === 'gpt-6-astra' && srv.autoUpgrade === 'on' && srv.premiumDay === 0, JSON.stringify(srv));
   await R(page, (r) => r.querySelector('#gpa-wmod').scrollIntoView({ block: 'start' }));
   await page.screenshot({ path: path.join(OUT, '02-saved.png') });
 
   // 3
   const st = (await W('/status?user=' + KJ, { s: kj })).data.models;
-  check('The user’s console gets the models from /status', st && st.base === 'gpt-4o-mini' && st.smart === 'gpt-6-astra' && st.autoUpgrade === 'on', JSON.stringify(st));
+  check('The user’s console gets the models from /status', st && st.base === 'gpt-6.1-terra' && st.smart === 'gpt-6-astra' && st.autoUpgrade === 'on', JSON.stringify(st));
   // The user's own console keeps them across a reload (and a fresh inject).
   // (One sign-in per name: the test's own session for them is ended first.)
   await W('/admin/user/action', { token: true, body: { u: KJ, action: 'revokesessions' } });
   const uctx = await browser.newContext({ viewport: { width: 1000, height: 760 }, userAgent: 'Mozilla/5.0 (X11; CrOS x86_64 14541.0.0) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/129.0 Safari/537.36 KJ' });
+  await local(uctx);
   await uctx.addInitScript((u) => { try { localStorage.setItem('gpa_admin_tele_endpoint', u); } catch (e) { /* ignore */ } }, env.workerUrl);
   const upage = await uctx.newPage();
   await upage.goto(env.workerUrl + '/console/');
@@ -101,12 +109,12 @@ try {
   await upage.fill(sr('#gpa-login-pin'), PIN);
   await upage.click(sr('#gpa-login-btn'));
   check('The user signs in on their own console', await waitFor(upage, (r) => r.querySelector('#gpa-login').style.display === 'none'));
-  const cached = await upage.waitForFunction(() => { try { const v = JSON.parse(localStorage.getItem('gpa_server_models')); return v && v.base === 'gpt-4o-mini' && v.autoUpgrade === 'on'; } catch (e) { return false; } }, null, { timeout: 30000 }).then(() => true, () => false);
+  const cached = await upage.waitForFunction(() => { try { const v = JSON.parse(localStorage.getItem('gpa_server_models')); return v && v.base === 'gpt-6.1-terra' && v.autoUpgrade === 'on'; } catch (e) { return false; } }, null, { timeout: 30000 }).then(() => true, () => false);
   check('Their console saves the models it was given', cached);
   await upage.reload();
   await upage.waitForFunction(() => !!document.getElementById('gpa-root-host'), null, { timeout: 30000 });
   const kept = await upage.evaluate(() => { try { return JSON.parse(localStorage.getItem('gpa_server_models')); } catch (e) { return null; } });
-  check('…and still has them right after a reload', kept && kept.base === 'gpt-4o-mini' && kept.smart === 'gpt-6-astra' && kept.autoUpgrade === 'on', JSON.stringify(kept));
+  check('…and still has them right after a reload', kept && kept.base === 'gpt-6.1-terra' && kept.smart === 'gpt-6-astra' && kept.autoUpgrade === 'on', JSON.stringify(kept));
   const reported = (await W('/admin/models?user=' + KJ, { token: true })).data.user.console;
   check('Their console reported its own auto-upgrade setting', reported && reported.autoUpgrade === 'on', JSON.stringify(reported));
   await uctx.close();

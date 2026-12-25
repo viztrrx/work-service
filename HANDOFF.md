@@ -11,14 +11,20 @@ list (rounds 1–3) was finished and pushed.
 ## 0. Read this first
 
 ### Status right now
+- **Models (2026-12-25)**: `MODEL_CATALOG` (worker.js) and `OPENAI_MODEL_LIST`
+  (script.js) hold current models only; a test keeps them the same. Defaults:
+  gpt-6-luna, and gpt-6.2-sol for hard questions. `RETIRED_MODELS` maps what
+  OpenAI shut down or set a date for to its replacement (`liveModel`), for
+  requests, saved settings and allowlists. When OpenAI announces new dates
+  (developers.openai.com/api/docs/deprecations), move the model there.
 - **Ask AI: model and context meter under the box (2026-12-25)**: `syncAskFoot`
   draws both; `contextUse` (web/ask-context.js) measures the chat against
   `CTX_FULL`. The picks are `gpa_ask_model`
   ({u, id, hard}; `askModelPick`, owner and admins only); `askModels` says what
   Ask AI uses, and it goes with a request as `opts.use` / `opts.upgraded`. The
   effort button is `reasoningEffort`, shared with Study settings. Tests:
-  tests/browser/ask-meter.mjs. tests/browser/ai-models.mjs and
-  eaglercraft.e2e.mjs stop halfway, also without this change.
+  tests/browser/ask-meter.mjs. eaglercraft.e2e.mjs stops
+  halfway, also without this change.
 - **Ask AI: live thinking, web pages, pictures, editor look (2026-12-25)**:
   `makeThinkPanel` is one timeline (thinking pieces and steps in order), open
   until `think.done()` after the whole answer. Without reasoning summaries
@@ -49,7 +55,7 @@ list (rounds 1–3) was finished and pushed.
   script.js between `ask-context` markers (test keeps them identical). The
   conversation is sent as real turns (`opts.history`) with earlier tool calls
   (`call_past_…`), not as "CONVERSATION SO FAR" text. `condenseChat` runs on
-  gpt-4.1-mini after an answer past `CTX_FULL`, on `/compact`, and on a
+  gpt-6-luna after an answer past `CTX_FULL`, on `/compact`, and on a
   context-length error (then asks again). Saved as `gpa_ask_chat` in
   `SHELL_MODE` only; never in the profile/sync. The Worker's memory of facts
   (`mem:u:`) is unchanged: the harness has nothing like it.

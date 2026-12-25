@@ -140,13 +140,13 @@ try {
   check('/theme red switches the theme', await pg.evaluate(() => localStorage.getItem('gpa_theme')) === 'red');
   await cmd('/theme nope');
   check('/theme with a bad name says so', /No theme called/.test(await lastOut()));
-  await cmd('/model gpt-4o');
-  check('/model gpt-4o sets the base model', /Model set to gpt-4o/.test(await lastOut()));
+  await cmd('/model gpt-6.1-terra');
+  check('/model gpt-6.1-terra sets the base model', /Model set to gpt-6\.1-terra/.test(await lastOut()));
   await cmd('/model');
-  check('/model lists models with the current one marked', /● gpt-4o/.test(await lastOut()));
+  check('/model lists models with the current one marked', /● gpt-6\.1-terra/.test(await lastOut()));
   await cmd('/model made-up-model');
   check('/model refuses an unknown model', /Unknown model/.test(await lastOut()));
-  await cmd('/model gpt-5');
+  await cmd('/model gpt-6.2-sol');
   await cmd('/effort high');
   check('/effort high sets reasoning effort', /Effort set to high/.test(await lastOut()) && await pg.evaluate(() => localStorage.getItem('gpa_reason')) === 'high', await lastOut());
   await cmd('/theme matte');
@@ -158,7 +158,7 @@ try {
     const vis = (el) => !!el && getComputedStyle(el).display !== 'none' && el.getBoundingClientRect().width > 0;
     return { cls: p.classList.contains('gpa-term'), sidebar: vis(r.querySelector('.gpa-sidebar')), status: vis(r.querySelector('.gpa-term-status')), statusText: r.querySelector('.gpa-term-status').textContent };
   });
-  check('/terminal on: terminal layout, no sidebar, a status line with the user and model', term.cls && !term.sidebar && term.status && term.statusText.includes('term' + run) && term.statusText.includes('gpt-5'), JSON.stringify(term));
+  check('/terminal on: terminal layout, no sidebar, a status line with the user and model', term.cls && !term.sidebar && term.status && term.statusText.includes('term' + run) && term.statusText.includes('gpt-6.2-sol'), JSON.stringify(term));
   check('…saved for this account', await pg.evaluate(() => localStorage.getItem('gpa_terminal_mode')) === 'on');
   await cmd('/clear');
   check('/clear empties the transcript and shows the banner', await R(pg, (r) => r.querySelector('#gpa-chat').children.length === 0 && getComputedStyle(r.querySelector('.gpa-term-banner')).display !== 'none'));
