@@ -11,6 +11,12 @@ list (rounds 1–3) was finished and pushed.
 ## 0. Read this first
 
 ### Status right now
+- **Ask AI: model and context meter under the box (2026-12-25)**: `syncAskFoot`
+  draws both; `contextUse` (web/ask-context.js) measures the chat against
+  `CTX_FULL`. The pick is `gpa_ask_model` ({u, id}; `askModelPick`, owner and
+  admins only) and goes with a request as `opts.use`. Tests:
+  tests/browser/ask-meter.mjs. tests/browser/ai-models.mjs and
+  eaglercraft.e2e.mjs stop halfway, also without this change.
 - **Ask AI: live thinking, web pages, pictures, editor look (2026-12-25)**:
   `makeThinkPanel` is one timeline (thinking pieces and steps in order), open
   until `think.done()` after the whole answer. Without reasoning summaries

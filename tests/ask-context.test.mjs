@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { CTX_FULL, CTX_KEEP, CTX_MOST, cutMiddle, keepTools, talkSize, oldTurns, talkText, withCheckpoint, talkInput, talkFrom, tooLongError } from '../web/ask-context.js';
+import { CTX_FULL, CTX_KEEP, CTX_MOST, cutMiddle, keepTools, talkSize, contextUse, oldTurns, talkText, withCheckpoint, talkInput, talkFrom, tooLongError } from '../web/ask-context.js';
 
 const user = (content) => ({ role: 'user', content }), ai = (content, tools) => ({ role: 'assistant', content, ...(tools ? { tools } : {}) });
 const chat = (n, size) => Array.from({ length: n }, (_, i) => [user('q' + i + ' ' + 'x'.repeat(size)), ai('a' + i + ' ' + 'y'.repeat(size))]).flat();
@@ -81,4 +81,13 @@ test('script.js carries an identical copy of web/ask-context.js', () => {
   const a = script.indexOf('// ---- ask-context (copy of web/ask-context.js'), b = script.indexOf('// ---- end ask-context ----');
   assert.ok(a > 0 && b > a, 'markers found in script.js');
   assert.equal(script.slice(script.indexOf('\n', a) + 1, b).split('\n').map((l) => l.replace(/^ {2}/, '')).join('\n').trim(), lib);
+});
+
+test('how full a chat is: empty, a little, nearly full, never over 100%', () => {
+  assert.deepEqual(contextUse([]), { tokens: 0, most: CTX_FULL / 4, percent: 0, near: false });
+  assert.equal(contextUse([user('hi')]).percent, 1);
+  const of = (part, more) => contextUse([user('x'.repeat(CTX_FULL * part))], more);
+  assert.deepEqual([of(0.5).percent, of(0.5).near, of(0.79).near, of(0.8).near], [50, false, false, true]);
+  assert.deepEqual([of(3).percent, of(3).near], [100, true]);
+  assert.equal(of(0.5, CTX_FULL * 0.35).percent, 85);
 });
