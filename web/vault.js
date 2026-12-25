@@ -70,10 +70,18 @@ export function ticketChecker(box, stamp) {
     if (hit && hit.until > Date.now()) return hit.link;
     const t = await box.readLink(env, text, 'player');
     if (!t) return null;
-    const at = await stamp(env, t.u);
-    const link = at && at === t.at && (await mayUse(t.u)) ? t : null;
+    let link = null;
+    for (let i = 0; ; i++) {
+      try { const at = await stamp(env, t.u); link = at && at === t.at && (await mayUse(t.u)) ? t : null; break; } catch (e) {
+        // Our own storage had a hiccup: a song that was allowed a minute ago
+        // goes on, for ten more minutes at most.
+        if (hit && hit.link && Date.now() - hit.until < 600e3 && t.x > Date.now()) return hit.link;
+        if (i > 1) throw e;
+        await new Promise((r) => setTimeout(r, 200 * (i + 1)));
+      }
+    }
     if (memo.size > 200) memo.clear();
-    memo.set(text, { link, until: Math.min(Date.now() + 60e3, t.x) });
+    memo.set(text, { link, until: Math.min(Date.now() + (link ? 60e3 : 5e3), t.x) });
     return link;
   };
 }

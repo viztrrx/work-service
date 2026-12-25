@@ -104,6 +104,17 @@ list (rounds 1–3) was finished and pushed.
   stand-ins for Spotify's servers, with protected audio faked. **Not yet run
   against Spotify's real servers or with real protected audio.** Needs the
   owner's SPOTIFY_CLIENT_ID/SECRET. README → Spotify.
+  **Lost players + live queue (2026-12-25)**: the REAL SDK, after ~10 s without
+  its connection, gives up silently: no event (its not_ready handler throws
+  inside the SDK), buffered music goes on, `connect()`/`disconnect()` never
+  answer again; only a new frame (= new device id) works. `connect()` on a
+  healthy player opens an extra socket each time, so never use it as a probe.
+  Hence `spPulse` (asks /me/player/devices), `spRenew`/`spRestore` (new frame,
+  music back), `spPlay`/`spStart` (tries for 2 min), `spSend` (all other
+  commands; `once` for skips). Queue: `spQ`, `spLoadQueue`, `spAddSong`;
+  Spotify pads its answer to 20 by looping (`spTrimQueue`). Relay:
+  `persist` (ask again) and `steady` (resume broken songs) in web/relay.js,
+  used by Apple Music too. Test: `tests/browser/spotify-queue.mjs`.
 - **Nothing is half-done.** All work from this session is on `main` and
   deployed (pushing to `main` deploys; see below). The last commit:
   **Owner renamed to `ivan`** (owner: "locked out my owner acc… make it so

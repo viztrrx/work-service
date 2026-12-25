@@ -45,6 +45,8 @@ const COOKIE = 'sp_link';
 const PAGE_COOKIE = '__Host-sp_page';   // proves Continue was pressed on our own page
 const accountsBase = (env) => (env && env.SPOTIFY_ACCOUNTS) || 'https://accounts.spotify.com';
 const apiBase = (env) => (env && env.SPOTIFY_API) || 'https://api.spotify.com/v1';
+const nap = (ms) => new Promise((res) => setTimeout(res, ms));
+const NAPS = [250, 900];             // between tries when Spotify can't be reached or is having a bad moment
 const clean = (v, n) => String(v == null ? '' : v).replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, n);
 const err = (message, status, extra) => Object.assign(new Error(message), { status, extra: extra || {} });
 export const spotifyReady = (env) => !!(env && env.SPOTIFY_CLIENT_ID && env.SPOTIFY_CLIENT_SECRET);
@@ -55,13 +57,19 @@ const { seal, unseal, signLink, readLink } = vault('spotify', (env) => env.SPOTI
 // ---- Spotify sign-in -----------------------------------------------------------
 async function tokenCall(env, form) {
   let r;
-  try {
-    r = await fetch(accountsBase(env) + '/api/token', {
-      method: 'POST',
-      headers: { Authorization: 'Basic ' + btoa(env.SPOTIFY_CLIENT_ID + ':' + env.SPOTIFY_CLIENT_SECRET), 'Content-Type': 'application/x-www-form-urlencoded' },
-      body: new URLSearchParams(form).toString()
-    });
-  } catch (e) { throw err('Couldn’t reach Spotify. Try again in a minute.', 502); }
+  // Renewing can be asked again; a sign-in code only works once.
+  for (let i = 0; ; i++) {
+    const last = form.grant_type !== 'refresh_token' || i >= NAPS.length;
+    try {
+      r = await fetch(accountsBase(env) + '/api/token', {
+        method: 'POST',
+        headers: { Authorization: 'Basic ' + btoa(env.SPOTIFY_CLIENT_ID + ':' + env.SPOTIFY_CLIENT_SECRET), 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams(form).toString()
+      });
+    } catch (e) { if (last) throw err('Couldn’t reach Spotify. Try again in a minute.', 502); await nap(NAPS[i]); continue; }
+    if (r.status < 500 || last) break;
+    await nap(NAPS[i]);
+  }
   const d = await r.json().catch(() => ({}));
   if (r.ok && d.access_token) return d;
   if (d.error === 'invalid_grant') throw err('Your Spotify sign-in ended. Connect again.', 401, { connect: true, expired: true });
@@ -85,13 +93,26 @@ async function accessFor(env, kv, who, force) {
   let d;
   try { d = await tokenCall(env, { grant_type: 'refresh_token', refresh_token: a.refresh }); }
   catch (e) {
-    if (e.extra && e.extra.expired) await kv.delete(userKey(who));
+    if (!(e.extra && e.extra.expired)) {
+      // Spotify's sign-in is down for a moment, and the token still works.
+      if (!force && a.access && a.until - 5e3 > Date.now()) return a;
+      throw e;
+    }
+    // Another request may have renewed it at the same moment, with a new
+    // refresh token in place of ours. Only when it's still ours has it ended.
+    await nap(NAPS[0]);
+    const now = await readAccount(env, kv, who);
+    if (now && now.refresh !== a.refresh && now.access && now.until > Date.now()) return now;
+    if (now && now.refresh === a.refresh) await kv.delete(userKey(who));
     throw e;
   }
   a.access = d.access_token;
   a.until = Date.now() + (Number(d.expires_in) || 3600) * 1000;
   if (d.refresh_token) a.refresh = d.refresh_token;   // Spotify may hand out a new one
-  await writeAccount(env, kv, who, a);
+  // Not being able to keep it is no reason to stop the music: the next request
+  // renews it again. A new refresh token has to be kept, though.
+  try { await writeAccount(env, kv, who, a); }
+  catch (e) { if (d.refresh_token) { await nap(1100); await writeAccount(env, kv, who, a); } }   // one write a second
   return a;
 }
 
@@ -127,13 +148,18 @@ const NOT_ADDED = 'This Spotify account isn’t on the app’s list yet. The own
 async function callApi(env, kv, who, { method, path, query, body }) {
   const url = new URL(apiBase(env) + path);
   for (const [k, v] of Object.entries(query || {})) if (v !== undefined && v !== null && v !== '') url.searchParams.set(String(k).slice(0, 40), String(v).slice(0, 4000));
-  for (let attempt = 0; ; attempt++) {
-    const a = await accessFor(env, kv, who, attempt > 0);
+  // Asked again when Spotify can't be reached or answers with trouble of its
+  // own, unless doing it twice would do something twice (skip, add to queue).
+  let force = false;
+  for (let fails = 0; ;) {
+    const a = await accessFor(env, kv, who, force);
+    const last = method === 'POST' || fails >= NAPS.length;
     let r;
     try {
       r = await fetch(url.href, { method, headers: { Authorization: 'Bearer ' + a.access, ...(body ? { 'Content-Type': 'application/json' } : {}) }, body: body ? JSON.stringify(body) : undefined });
-    } catch (e) { throw err('Couldn’t reach Spotify. Try again in a minute.', 502); }
-    if (r.status === 401 && attempt === 0) continue;
+    } catch (e) { if (last) throw err('Couldn’t reach Spotify. Try again in a minute.', 502); await nap(NAPS[fails++]); continue; }
+    if (r.status === 401 && !force) { force = true; continue; }
+    if (r.status >= 500 && !last) { await nap(NAPS[fails++]); continue; }
     const text = await r.text();
     let d = null;
     try { d = text ? JSON.parse(text) : null; } catch (e) { /* some player calls answer with plain text */ }
@@ -312,10 +338,18 @@ function playerPage(env, via) {
     ['initialization_error', 'authentication_error', 'account_error', 'playback_error'].forEach(function (n) { player.addListener(n, function (e) { tell('error', { kind: n, message: e && e.message || '' }); }); });
     player.connect();
   };
-  var s = document.createElement('script');
-  s.src = ${JSON.stringify(sdk).replace(/</g, '\\u003c')};
-  s.onerror = function () { tell('error', { kind: 'sdk_blocked', message: '' }); };
-  document.head.appendChild(s);
+  // Spotify's code may not load the first time: it's asked for until it does.
+  function load(n) {
+    var s = document.createElement('script');
+    s.src = ${JSON.stringify(sdk).replace(/</g, '\\u003c')};
+    s.onerror = function () {
+      s.remove();
+      if (n === 3) tell('error', { kind: 'sdk_blocked', message: '' });
+      setTimeout(function () { load(n + 1); }, Math.min(30000, 600 * Math.pow(2, n)));
+    };
+    document.head.appendChild(s);
+  }
+  load(0);
 })();
 </script></body></html>`, { headers: {
     'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': via ? 'no-store' : 'no-cache', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': via ? 'no-referrer' : 'strict-origin-when-cross-origin',

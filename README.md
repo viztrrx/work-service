@@ -1046,6 +1046,15 @@ A **Spotify** tab for **the owner and admins**, in two places: the web app (`/co
 - **In the web app**, the SDK runs the usual way, straight from Spotify.
 - If the sound won't start on a computer, pick your phone in **Devices**: the file then controls Spotify there.
 
+**The live queue:** the button next to Devices shows what plays now and what comes next, and follows the music by itself (on a wide window it's open from the start). Add songs with the **+** on any song, or with the search box in the queue; if nothing is playing, the song just starts. Press a song in the queue to skip to it. Spotify gives apps the next 20 songs at most, and doesn't let them remove or reorder songs.
+
+**When something fails, it keeps trying:**
+
+- Spotify's player tries three times to get a lost connection back, then stops without telling anyone: the song goes on, but the next one you press is refused with "no device". The tab now checks that Spotify still knows its player, and puts in a new one when it doesn't, with your music where it was.
+- Pressing a song keeps trying for two minutes (dropped connection, Spotify in trouble, "slow down"), until it plays or you press something else. If a picked device is gone, it plays here.
+- The relay asks again when Spotify can't be reached, and picks up a song that breaks off halfway from where it stopped. Skips and queue additions are never sent twice blindly.
+- It stops only for what can't get better by itself: no Premium, a browser without protected audio, or a Spotify sign-in that has ended.
+
 **Set it up once (owner):**
 
 1. At [developer.spotify.com/dashboard](https://developer.spotify.com/dashboard) create an app (the app's owner needs Spotify Premium) and tick **Web API** and **Web Playback SDK**.
@@ -1057,7 +1066,7 @@ A **Spotify** tab for **the owner and admins**, in two places: the web app (`/co
 
 The same two keys are also used by Music → Playlists, which falls back to Spotify's public page when the API says no.
 
-**Tests:** `tests/spotify.test.mjs`, and `node tests/browser/spotify.mjs` (connecting on an emulated iPhone, then the file opened from disk, against a stand-in Spotify; it checks that the file never contacts Spotify itself).
+**Tests:** `tests/spotify.test.mjs`, and `node tests/browser/spotify.mjs` (connecting on an emulated iPhone, then the file opened from disk, against a stand-in Spotify; it checks that the file never contacts Spotify itself), and `node tests/browser/spotify-queue.mjs` (the live queue, and Spotify forgetting the player, refusing or being out of reach, in the web app and the file).
 
 ### Apple Music {#apple-music}
 
