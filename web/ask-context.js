@@ -57,6 +57,13 @@ function keepTools(calls) {
 }
 const turnSize = (m) => m.content.length + (m.tools || []).reduce((n, c) => n + c.args.length + c.out.length, 0);
 const talkSize = (list) => list.reduce((n, m) => n + turnSize(m), 0);
+// How full a conversation is, for the meter: about how many tokens, of how
+// many before it is condensed. more: characters on their way (a question sent).
+const CTX_NEAR = 80;         // from this percentage on it is nearly full
+function contextUse(list, more = 0) {
+  const size = talkSize(list) + more, percent = size ? Math.min(100, Math.max(1, Math.round(size / CTX_FULL * 100))) : 0;
+  return { tokens: Math.round(size / 4), most: CTX_FULL / 4, percent, near: percent >= CTX_NEAR };
+}
 // How many messages from the start to condense: all but the newest exchanges
 // that fit in `keep`. The last exchange always stays, unless `all`.
 function oldTurns(list, { keep = CTX_KEEP, all = false } = {}) {
@@ -118,4 +125,4 @@ function talkFrom(v) {
 // OpenAI's ways of saying "that's more than the model can read".
 const tooLongError = (e) => /context.{0,3}(length|window)|maximum context|too many tokens|string_above_max|input.{0,20}too (long|large)|reduce the length/i.test(String((e && e.message) || e));
 // ---- end of the copied block ----
-export { CTX_FULL, CTX_KEEP, CTX_MOST, CTX_LEAST, CTX_BRIEF, cutMiddle, keepTools, talkSize, oldTurns, talkText, withCheckpoint, talkInput, talkFrom, tooLongError };
+export { CTX_FULL, CTX_KEEP, CTX_MOST, CTX_LEAST, CTX_BRIEF, cutMiddle, keepTools, talkSize, contextUse, oldTurns, talkText, withCheckpoint, talkInput, talkFrom, tooLongError };
