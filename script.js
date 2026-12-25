@@ -90,37 +90,28 @@
   const serverAssignedKeys = { openai: false };
   // Default models. Every page load and every sign-in writes these back into
   // the admin model settings (see enforceDefaultModels), so a session always
-  // starts on gpt-4.1-mini with gpt-5 for hard tasks.
-  const OPENAI_MODEL = 'gpt-4.1-mini';
-  const SMART_MODEL_DEFAULT = 'gpt-5';
+  // starts on gpt-6-luna with gpt-6.2-sol for hard tasks.
+  const OPENAI_MODEL = 'gpt-6-luna';
+  const SMART_MODEL_DEFAULT = 'gpt-6.2-sol';
   const REASON_KEY = 'gpa_reason';
 // OpenAI chat models the console offers (Settings → power tools, Welcome →
 // AI models). Keep in step with MODEL_CATALOG in worker.js, which decides
 // what each person may use. ★ = a big (premium) model: those count against
 // the owner's big-model limits.
 const OPENAI_MODEL_LIST = [
-  ['gpt-4.1-nano', 'gpt-4.1-nano — cheapest'],
-  ['gpt-4o-mini', 'gpt-4o-mini — fast & cheap'],
-  ['gpt-4.1-mini', 'gpt-4.1-mini — the default'],
-  ['gpt-4o', 'gpt-4o — multimodal'],
-  ['gpt-4.1', 'gpt-4.1 — strong'],
-  ['gpt-5-nano', 'gpt-5-nano — fast reasoning'],
-  ['gpt-5-mini', 'gpt-5-mini — balanced reasoning'],
-  ['gpt-5', 'gpt-5 — the default for hard tasks'],
-  ['gpt-5.1', 'gpt-5.1'],
-  ['gpt-5.2', 'gpt-5.2 — top general'],
-  ['o4-mini', 'o4-mini — reasoning (math)'],
-  ['o3', '★ o3 — deep reasoning'],
-  ['gpt-5.5-pro', '★ gpt-5.5-pro'],
-  ['gpt-5.6-sol', '★ gpt-5.6-sol'],
-  ['gpt-5.6-terra', '★ gpt-5.6-terra'],
-  ['gpt-5.6-luna', '★ gpt-5.6-luna'],
-  ['gpt-6-astra', '★ gpt-6-astra — strongest']
+  ['gpt-6-luna', 'gpt-6-luna — the default, fast & cheap'],
+  ['gpt-6.1-terra', 'gpt-6.1-terra — balanced'],
+  ['gpt-6.2-sol', 'gpt-6.2-sol — the default for hard tasks'],
+  ['gpt-6.1-sol', 'gpt-6.1-sol — strong'],
+  ['gpt-6-sol', 'gpt-6-sol — strong'],
+  ['gpt-5.2', 'gpt-5.2 — older'],
+  ['gpt-6.3-astra', '★ gpt-6.3-astra — newest, strongest'],
+  ['gpt-6.2-astra', '★ gpt-6.2-astra'],
+  ['gpt-6-astra', '★ gpt-6-astra'],
+  ['gpt-5.6-sol', '★ gpt-5.6-sol — older'],
+  ['gpt-5.6-terra', '★ gpt-5.6-terra — older'],
+  ['gpt-5.6-luna', '★ gpt-5.6-luna — older']
 ];
-const REASONING_MODELS = new Set([
-  'gpt-5', 'gpt-5-nano', 'gpt-5-mini', 'gpt-5.1', 'gpt-5.2', 'o4-mini', 'o3',
-  'gpt-5.5-pro', 'gpt-5.6-sol', 'gpt-5.6-terra', 'gpt-5.6-luna', 'gpt-6-astra'
-]);
 // The models the owner or an admin set for this person (from /status; null
 // = none, so the console's own settings apply). The Worker enforces them.
 // Kept in localStorage too ({ u, base, smart, autoUpgrade }), so after a
@@ -129,7 +120,7 @@ const REASONING_MODELS = new Set([
 const SERVER_MODELS_KEY = 'gpa_server_models';
 let serverModels = (() => { try { const v = JSON.parse(localStorage.getItem(SERVER_MODELS_KEY) || 'null'); return v && typeof v.u === 'string' ? v : null; } catch (e) { return null; } })();
 let reasoningEffort = localStorage.getItem(REASON_KEY) || 'medium';
-function modelSupportsReasoning(id) { return REASONING_MODELS.has((id || '').trim()); }
+function modelSupportsReasoning(id) { return /^(gpt-[5-9]|o\d)/i.test((id || '').trim()); }
   // Browser→OpenAI calls can be blocked by ad blockers, antivirus shields or
   // network filters (they look like CORS errors). Routing through this proxy
   // avoids that: it forwards to api.openai.com and adds the CORS header.
@@ -946,6 +937,8 @@ function modelSupportsReasoning(id) { return REASONING_MODELS.has((id || '').tri
       ask: ['fix', 'Opening Ask AI shows the end of your chat, where the newest question and answer are, instead of the top'] } },
     { at: '2026-12-25T12:00:00-05:00', commit: '', title: 'Ask AI: the model, thinking effort and a context meter under the box', parts: {
       ask: ['feature', 'Under the message box you see which AI model answers and how full the chat’s memory is: a blue bar that turns red when it’s nearly full. Tap it for details or to condense the chat now. Next to it is the thinking effort: tap it for Low, Medium or High. The owner and admins can tap the model’s name to pick another one, and the one hard questions go to'] } },
+    { at: '2026-12-25T12:30:00-05:00', commit: '', title: 'The newest AI models, and the retired ones gone', parts: {
+      ask: ['feature', 'New: gpt-6.3-astra (the strongest), gpt-6.2-astra, gpt-6.2-sol, gpt-6.1-sol, gpt-6-sol, gpt-6.1-terra and gpt-6-luna. gpt-6-luna is now the default and gpt-6.2-sol answers hard questions. Models OpenAI shut down or is about to (gpt-4o, gpt-4.1, gpt-5, o3, o4-mini…) are gone; where one was set, its replacement answers'] } },
   ];
   const PART_NAMES = {
     console: 'Console shell', selection: 'Selection assistant', welcome: 'Welcome', scan: 'Page Insights', ask: 'Ask AI', chat: 'Chat',
@@ -4411,7 +4404,7 @@ function modelSupportsReasoning(id) { return REASONING_MODELS.has((id || '').tri
         <div class="gpx-room gpx-room-convo">
           ${gpxHero({ room: 'ask', title: 'Ask AI', status: 'Ready',
             desc: 'A conversation that remembers context. Paste or attach images, or speak your question.',
-            meta: '<span class="gpx-chip" id="gpx-ask-base">gpt-4.1-mini</span><span class="gpx-chip gpx-chip-accent" id="gpx-ask-smart">gpt-5 for hard questions</span>' })}
+            meta: '<span class="gpx-chip" id="gpx-ask-base">gpt-6-luna</span><span class="gpx-chip gpx-chip-accent" id="gpx-ask-smart">gpt-6.2-sol for hard questions</span>' })}
           <div class="gpx-convo">
             <div id="gpa-chat" class="gpa-chat"></div>
             ${gpxEmpty({ cls: 'gpx-empty-ask', icon: 'chat', title: 'Start a conversation',
@@ -5419,12 +5412,12 @@ function modelSupportsReasoning(id) { return REASONING_MODELS.has((id || '').tri
                   <div class="gps-models">
                     <div class="gps-model">
                       <div class="gps-model-k">Base AI</div>
-                      <div class="gps-model-v" id="gps-ai-base">gpt-4.1-mini</div>
+                      <div class="gps-model-v" id="gps-ai-base">gpt-6-luna</div>
                       <div class="gps-model-d">Everyday answers, chat and page reading</div>
                     </div>
                     <div class="gps-model gps-model-smart">
                       <div class="gps-model-k">Smart AI</div>
-                      <div class="gps-model-v" id="gps-ai-smart">gpt-5</div>
+                      <div class="gps-model-v" id="gps-ai-smart">gpt-6.2-sol</div>
                       <div class="gps-model-d">Hard tasks such as quizzes, math and multi-part questions</div>
                     </div>
                   </div>
@@ -5451,7 +5444,7 @@ function modelSupportsReasoning(id) { return REASONING_MODELS.has((id || '').tri
                   <button id="gpa-clear-openai-key" class="gps-btn">Clear key</button>
                 </div>
                 </div>
-                <p class="gps-hint gps-note">Base and smart models reset to gpt-4.1-mini and gpt-5 on every load and sign-in.</p>
+                <p class="gps-hint gps-note">Base and smart models reset to gpt-6-luna and gpt-6.2-sol on every load and sign-in.</p>
               </section>
 
               <!-- MEMORY -->
@@ -5867,7 +5860,7 @@ function modelSupportsReasoning(id) { return REASONING_MODELS.has((id || '').tri
           <div class="gpa-admin-pane" data-apane="tools">
             <div class="gpa-sub" style="margin:4px 0 4px;">Base AI model</div>
             <div class="gpa-row"><select id="gpa-adm-model-sel" class="gpa-input"></select></div>
-            <div class="gpa-row"><input id="gpa-adm-model" class="gpa-input" placeholder="Custom model id (e.g. gpt-4.1-mini)" autocomplete="off" style="display:none;" /></div>
+            <div class="gpa-row"><input id="gpa-adm-model" class="gpa-input" placeholder="Custom model id (e.g. gpt-6-luna)" autocomplete="off" style="display:none;" /></div>
             <div class="gpa-sub" style="margin:12px 0 4px;">Smart model — used on hard tasks</div>
             <div class="gpa-row"><select id="gpa-adm-smart-sel" class="gpa-input"></select></div>
             <div class="gpa-row"><input id="gpa-adm-smart" class="gpa-input" placeholder="Custom model id" autocomplete="off" style="display:none;" /></div>
@@ -5877,8 +5870,8 @@ function modelSupportsReasoning(id) { return REASONING_MODELS.has((id || '').tri
             <div class="gpa-admin-note">
               Hard tasks — quizzes, multi-part or math-heavy questions — automatically switch to the
               Smart model when auto-upgrade is on, so tough questions get a better answer without
-              slowing down the easy ones. Every page load and sign-in resets these to gpt-4.1-mini
-              (base) and gpt-5 (smart); a change here lasts until the next reload or sign-in.
+              slowing down the easy ones. Every page load and sign-in resets these to gpt-6-luna
+              (base) and gpt-6.2-sol (smart); a change here lasts until the next reload or sign-in.
             </div>
             <div class="gpa-sub" style="margin:12px 0 4px;">System-prompt prefix (prepended to every AI call)</div>
             <textarea id="gpa-adm-sysprefix" class="gpa-sync-box" style="height:70px;" placeholder="Extra standing instructions for the AI on every request…"></textarea>
@@ -9157,7 +9150,7 @@ let refreshReasoning = () => {};
       b.style.opacity = active ? '' : '0.4';
     });
     if (note) note.textContent = active ? ''
-      : "Neither model uses reasoning effort right now. It applies to the smart model (gpt-5) when auto-upgrade is on.";
+      : "Neither model uses reasoning effort right now. It applies to the smart model (gpt-6.2-sol) when auto-upgrade is on.";
   }
   btns.forEach((b) => b.addEventListener('click', () => {
     if (b.disabled) return;
@@ -9855,7 +9848,7 @@ let refreshReasoning = () => {};
   function smartModel() { const sm = srvModels(); return (sm && sm.smart) || (admGet(ADMIN_KEYS.SMART_MODEL) || '').trim() || SMART_MODEL_DEFAULT; }
   // Writes the default base and smart models into storage. Runs once when the
   // script loads and again on every sign-in (see enterApp), so each session
-  // starts on gpt-4.1-mini / gpt-5 no matter what was picked before.
+  // starts on gpt-6-luna / gpt-6.2-sol no matter what was picked before.
   function enforceDefaultModels() {
     try {
       localStorage.setItem(ADMIN_KEYS.MODEL, OPENAI_MODEL);
@@ -10156,9 +10149,9 @@ let refreshReasoning = () => {};
     // opts.model: housekeeping on a small model of its own (no badge).
     const own = opts && opts.model;
     payload.model = own || (opts && opts.use) || effectiveModel(OPENAI_MODEL, hard);
-    if (modelSupportsReasoning(payload.model)) payload.reasoning_effort = reasoningEffort;
+    if (modelSupportsReasoning(payload.model)) payload.reasoning_effort = own ? 'low' : reasoningEffort;
     if (!own) noteModelUsed(payload.model, 'OpenAI', hard, opts && opts.use ? !!opts.upgraded : undefined);
-    // Reasoning models (gpt-5 and friends) reject any temperature but the
+    // Reasoning models (gpt-6 and friends) reject any temperature but the
     // default, so the admin temperature only applies to the others.
     const temp = effectiveTemp();
     if (temp !== null && !modelSupportsReasoning(payload.model)) payload.temperature = temp;
@@ -17867,7 +17860,7 @@ let refreshReasoning = () => {};
   // Condenses the older part of this chat on a small model. Gives back how
   // much that was, or null when there is nothing to gain. If it fails, the
   // conversation stays as it is.
-  const CONDENSE_MODEL = 'gpt-4.1-mini';
+  const CONDENSE_MODEL = OPENAI_MODEL;
   let askCondensing = null, askMisses = 0;
   async function condenseChat(how) {
     while (askCondensing) await askCondensing.catch(() => {});
@@ -29378,7 +29371,7 @@ let refreshReasoning = () => {};
       { id: 'overview', label: 'Overview', icon: 'overview', perm: 'system.view', desc: 'Live state of the whole console, from the worker.' },
       { id: 'users', label: 'Users', icon: 'users', perm: 'users.view', desc: 'Every account and every name seen, with usage, quotas and moderation.' },
       { id: 'proxy', label: 'Proxy monitor', icon: 'globe', perm: 'users.view', desc: 'Who is on the Proxy right now and the site they’re on, and each person’s Proxy history for the day.' },
-      { id: 'ai', label: 'AI & Usage', icon: 'ai', perm: 'ai.view', desc: 'Requests, failures, latency, tokens and models. OpenAI only: gpt-4.1-mini and gpt-5.' },
+      { id: 'ai', label: 'AI & Usage', icon: 'ai', perm: 'ai.view', desc: 'Requests, failures, latency, tokens and models. OpenAI only: gpt-6-luna and gpt-6.2-sol.' },
       { id: 'memory', label: 'Memory', icon: 'book', perm: 'memory.view', desc: 'Health of the AI memory system. Aggregates only unless the owner opens a specific user, which is audited.' },
       { id: 'security', label: 'Security', icon: 'advanced', perm: 'security.view', desc: 'Sign-in failures, lockouts, spoofing attempts, rate limits and session policy.' },
       { id: 'moderation', label: 'Moderation', icon: 'eye', perm: 'moderation.view', desc: 'Reported chat messages, live users and chat policy.' },

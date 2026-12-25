@@ -1090,7 +1090,7 @@
     ],
     "fixed": {},
     "confirmation": "CONFIRM",
-    "explanation": "Only entered fields are sent. Choose Unchanged for switches you do not intend to edit. Quotas of zero mean unlimited. Model defaults remain gpt-4.1-mini and gpt-5."
+    "explanation": "Only entered fields are sent. Choose Unchanged for switches you do not intend to edit. Quotas of zero mean unlimited. Model defaults remain gpt-6-luna and gpt-6.2-sol."
   },
   {
     "id": "broadcast",
