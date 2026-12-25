@@ -664,6 +664,16 @@ The YouTube free tier covers roughly 100 searches per day.
 
 ![The Welcome pane](docs/screenshots/welcome.png)
 
+**The planet.** The Saints Service planet turns on Welcome, over a blue and violet horizon with stars, and next to the name in the header. It is a real 3D model made in Blender, with live sunlight and shadows, and it is part of `script.js` (about 200 KB), so it also turns in the downloaded file without internet. It stands still when the device asks for less motion, and a still picture takes its place where 3D graphics are off.
+
+To change it, edit `web/console/planet/make-planet.py` or `make-sky.py`, then (needs `pip install bpy`; or run them with Blender: `blender -b -P <file>`):
+
+```bash
+python web/console/planet/make-planet.py && python web/console/planet/make-sky.py && node scripts/embed-planet.mjs
+```
+
+`planet.blend` in the same folder opens in Blender. The pose and light numbers are also in script.js ("PLANET VIEW"): keep them the same. Check: `node tests/browser/planet.mjs`.
+
 The landing pane after sign\-in: a typed greeting, the AI status, local time and weather, your activity, local news and quick links to the main tools.
 
 ### Page Insights {#page-insights}

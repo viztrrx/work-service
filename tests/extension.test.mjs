@@ -45,7 +45,7 @@ test('generated Chrome extension uses minimal click-to-activate MV3 permissions'
   assert.match(entries.get('script.js'), /Update this Chrome extension by downloading/);
 });
 
-test('extension is versioned like the console and bundles three.js for the Welcome globe', async () => {
+test('extension is versioned like the console and carries the Welcome planet inside script.js', async () => {
   const real = readFileSync(new URL('../script.js', import.meta.url), 'utf8');
   const version = scriptVersion(real);
   assert.match(version.app, /^\d+\.\d+\.\d+$/);
@@ -58,18 +58,16 @@ test('extension is versioned like the console and bundles three.js for the Welco
     { app: '1.1.1', chrome: '1.1.1.3' });
   assert.equal(scriptVersion(log(['2026-01-01T00:00:00Z', 'added'], ['2026-01-02T00:00:00Z', 'redesign'])).app, '2.0.0');
 
-  const three = "console.warn('Scripts \"build/three.js\" are deprecated'),\n/* three.js */\n!function(t){t.THREE={}}(this);\n";
-  const entries = zipEntries(new Uint8Array(await buildSaintsExtensionZip(real, { three }).arrayBuffer()));
-  assert.deepEqual([...entries.keys()], ['manifest.json', 'popup.html', 'popup.js', 'three.min.js', 'script.js', 'README.txt']);
+  const entries = zipEntries(new Uint8Array(await buildSaintsExtensionZip(real).arrayBuffer()));
+  assert.deepEqual([...entries.keys()], ['manifest.json', 'popup.html', 'popup.js', 'script.js', 'README.txt']);
   const manifest = JSON.parse(entries.get('manifest.json'));
   assert.equal(manifest.version, version.chrome);
   assert.equal(manifest.version_name, 'v' + version.app);
   assert.match(entries.get('popup.html'), new RegExp('v' + version.app.replace(/\./g, '\\.')));
-  assert.match(entries.get('popup.js'), /files: \["three\.min\.js","script\.js"\]/);
-  assert.ok(!entries.get('three.min.js').includes('console.warn'));
-  assert.match(entries.get('three.min.js'), /^void 0,\n/);
+  assert.match(entries.get('popup.js'), /files: \["script\.js"\]/);
+  // The planet is made with web/console/planet/*.py and put there by scripts/embed-planet.mjs.
+  for (const f of ['planet.glb', 'planet.webp', 'sky.webp', 'stars.webp']) assert.ok(entries.get('script.js').includes(readFileSync(new URL('../web/console/planet/' + f, import.meta.url)).toString('base64')), f + ' in script.js is the current one');
   assert.match(entries.get('script.js'), /Update this Chrome extension by downloading/);
-  assert.ok(!/files: \["three/.test(zipEntries(new Uint8Array(await buildSaintsExtensionZip(real).arrayBuffer())).get('popup.js')));
   assert.throws(() => buildSaintsExtensionZip(real.replace('async function reloadInterface(btn) {', 'async function reloadIt(btn) {')));
 });
 
