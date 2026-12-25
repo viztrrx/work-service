@@ -330,3 +330,70 @@ test('playlists: with the Spotify keys it reads /items, and falls back to the pu
     assert.equal((await readPlaylist(env, link)).tracks[0].t, 'From the page');
   });
 });
+
+// ---- Trying again ----
+test('spotify: trouble at Spotify is asked again, but nothing is done twice', async () => {
+  const env = makeEnv(); let bad = 2, plays = 0, adds = 0, looks = 0;
+  const api = (e, body) => call(e, '/spotify/api', { body });
+  await withSpotify((rq) => {
+    if (/\/me\/player\/play$/.test(rq.url.pathname)) { plays++; return bad-- > 0 ? J({ error: { status: 503 } }, 503) : new Response(null, { status: 204 }); }
+    if (/\/me\/player\/queue$/.test(rq.url.pathname)) { if (rq.method === 'GET') { looks++; if (looks === 1) throw new Error('network'); return J({ queue: [] }); } adds++; return J({ error: { status: 502 } }, 502); }
+  }, async () => {
+    await connect(env);
+    assert.equal((await api(env, { method: 'PUT', path: '/me/player/play' })).status, 200, 'play is sent until it is taken');
+    assert.equal(plays, 3);
+    assert.equal((await api(env, { path: '/me/player/queue' })).status, 200);
+    assert.equal(looks, 2);
+    assert.equal((await api(env, { method: 'POST', path: '/me/player/queue', query: { uri: 'spotify:track:x' } })).status, 502);
+    assert.equal(adds, 1, 'adding to the queue is sent once: the console looks before it adds again');
+  });
+});
+test('spotify: renewing the sign-in survives a hiccup, and a race with another request', async () => {
+  const env = makeEnv(); let mode = 'down';
+  await withSpotify((rq) => {
+    if (rq.url.pathname !== '/api/token' || rq.body.includes('authorization_code')) return null;
+    if (mode === 'down') { mode = 'up'; return J({}, 503); }
+    if (mode === 'race') return other().then(() => J({ error: 'invalid_grant' }, 400));
+    return null;
+  }, async () => {
+    await connect(env);
+    const token = () => call(env, '/spotify/token?fresh=1');
+    let r = await token(); assert.equal(r.status, 200); assert.equal((await r.json()).token, 'acc-2');
+    // Meanwhile another request got a new refresh token: its sign-in is used, not thrown away.
+    mode = 'race';
+    r = await token(); assert.equal(r.status, 200, 'still signed in'); assert.equal((await r.json()).token, 'acc-3');
+    assert.ok(env.TELEMETRY.store.get('spotify:ana'), 'the sign-in is still there');
+  });
+  async function other() {
+    const { vault } = await import('../web/vault.js'), box = vault('spotify', (e) => e.SPOTIFY_CLIENT_SECRET);
+    const was = JSON.parse(env.TELEMETRY.store.get('spotify:ana'));
+    env.TELEMETRY.store.set('spotify:ana', JSON.stringify({ ...was, sealed: await box.seal(env, { refresh: 'newer', access: 'acc-3', until: Date.now() + 3600e3 }) }));
+  }
+});
+test('spotify relay: asks again, and picks up a song that breaks off halfway', async () => {
+  const env = makeEnv(), song = Uint8Array.from({ length: 5000 }, (_, i) => i % 251); let licences = 0, cdn = 0, posts = 0; const ranges = [];
+  await withSpotify((rq) => {
+    if (/audio-ak/.test(rq.url.host)) {
+      cdn++;
+      const [, a, b] = /bytes=(\d+)-(\d+)/.exec(rq.headers.get('Range')) || []; ranges.push(a + '-' + b);
+      if (cdn === 1) return new Response('busy', { status: 503 });
+      const part = song.slice(Number(a), Number(b) + 1), cut = cdn < 4 ? 700 : part.length;
+      const body = new ReadableStream({ start(c) { c.enqueue(part.slice(0, cut)); if (cut < part.length) setTimeout(() => c.error(new Error('gone')), 5); else c.close(); } });
+      return new Response(body, { status: 206, headers: { 'Content-Type': 'audio/mp4', 'Content-Length': String(part.length), 'Content-Range': `bytes ${a}-${b}/5000`, ETag: '"e"' } });
+    }
+    if (/licen[sc]e/.test(rq.url.pathname)) { licences++; if (licences === 1) throw new Error('network'); return licences === 2 ? new Response('', { status: 502 }) : new Response('key', { headers: { 'Content-Type': 'application/octet-stream' } }); }
+    if (/track-playback/.test(rq.url.pathname)) { posts++; return new Response('', { status: 503 }); }
+  }, async () => {
+    await connect(env);
+    const link = (await (await call(env, '/spotify/player-link')).json()).url.replace(/player$/, '');
+    const ask = (rest, init) => rawWorker.fetch(new Request(link + rest, init), env, ctx);
+    let r = await ask('audio-ak.spotifycdn.com/audio/x', { headers: { Range: 'bytes=1000-3999' } });
+    assert.equal(r.status, 206);
+    assert.deepEqual(new Uint8Array(await r.arrayBuffer()), song.slice(1000, 4000), 'every byte once, in order');
+    assert.deepEqual(ranges, ['1000-3999', '1000-3999', '1700-3999', '2400-3999']);
+    r = await ask('gew4-spclient.spotify.com/widevine-license/v1/audio/license', { method: 'POST', body: 'x' });
+    assert.equal(await r.text(), 'key'); assert.equal(licences, 3);
+    assert.equal((await ask('gew4-spclient.spotify.com/track-playback/v1/devices', { method: 'POST', body: 'x' })).status, 503);
+    assert.equal(posts, 1, 'another POST that was answered isn’t sent twice');
+  });
+});

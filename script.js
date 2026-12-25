@@ -148,7 +148,7 @@ function modelSupportsReasoning(id) { return /^(gpt-[5-9]|o\d)/i.test((id || '')
     'ASK AI — general chat like this conversation, with voice input and spoken answers.',
     'MUSIC — plays songs via YouTube search, SoundCloud links, or a local audio library.',
     'PROXY — browses the web through the Scramjet proxy, launched in the tab (while the console is fullscreen) or in an about:blank window. In the downloaded offline file it runs on the user\'s own computer (built-in engine over the Wisp server); there, server-rendered sites work best and big web apps may not load.',
-    'SPOTIFY — for the owner and admins, in the web app and the downloaded file: their own Spotify (Premium) with search, playlists, liked songs, queue and device picker. They sign in to Spotify once in the web app on their phone; the downloaded file then has it too.',
+    'SPOTIFY — for the owner and admins, in the web app and the downloaded file: their own Spotify (Premium) with search, playlists, liked songs, a live queue (the button next to Devices; + on any song, or the search box in it, adds songs) and device picker. They sign in to Spotify once in the web app on their phone; the downloaded file then has it too.',
     'APPLE MUSIC — the same for their own Apple Music (subscription): search, playlists, library songs, favorites and queue, connected once in the web app on their phone.',
     'EAGLERCRAFT — Minecraft 1.8 (EaglercraftX) in the console: singleplayer, servers and Shared Worlds with friends, launched in the tab or in an about:blank window. The console has to be fullscreen to play.',
     'STUDY — generates flashcard decks from the current page with spaced practice.',
@@ -939,6 +939,8 @@ function modelSupportsReasoning(id) { return /^(gpt-[5-9]|o\d)/i.test((id || '')
       ask: ['feature', 'Under the message box you see which AI model answers and how full the chat’s memory is: a blue bar that turns red when it’s nearly full. Tap it for details or to condense the chat now. Next to it is the thinking effort: tap it for Low, Medium or High. The owner and admins can tap the model’s name to pick another one, and the one hard questions go to'] } },
     { at: '2026-12-25T12:30:00-05:00', commit: '', title: 'The newest AI models, and the retired ones gone', parts: {
       ask: ['feature', 'New: gpt-6.3-astra (the strongest), gpt-6.2-astra, gpt-6.2-sol, gpt-6.1-sol, gpt-6-sol, gpt-6.1-terra and gpt-6-luna. gpt-6-luna is now the default and gpt-6.2-sol answers hard questions. Models OpenAI shut down or is about to (gpt-4o, gpt-4.1, gpt-5, o3, o4-mini…) are gone; where one was set, its replacement answers'] } },
+    { at: '2026-12-25T13:30:00-05:00', commit: '', title: 'Spotify: a live queue, and a player that doesn’t give up', parts: {
+      music: ['feature', 'Owner and admins: Spotify shows its live queue beside the page (the button next to Devices). Press + on any song, or search in the queue, to add songs; press a song in it to skip to it. Fixed: “No Spotify device is ready” while music was already playing here. When Spotify loses the player or the connection drops, it reconnects and keeps trying by itself'] } },
   ];
   const PART_NAMES = {
     console: 'Console shell', selection: 'Selection assistant', welcome: 'Welcome', scan: 'Page Insights', ask: 'Ask AI', chat: 'Chat',
@@ -2821,13 +2823,33 @@ function modelSupportsReasoning(id) { return /^(gpt-[5-9]|o\d)/i.test((id || '')
       .gsp-status:empty { display: none; }
       .gsp-frame { position: absolute; width: 1px; height: 1px; border: 0; opacity: 0; pointer-events: none; bottom: 0; right: 0; }
       .gsp-frame.ask { width: 220px; height: 44px; opacity: 1; pointer-events: auto; right: 50%; transform: translateX(50%); bottom: 96px; z-index: 5; border-radius: 10px; color-scheme: dark; }
+      /* Spotify's live queue: beside the page, or over it when there's no room. */
+      .gsp-app:has(> .gsp-q:not([hidden])) { grid-template-columns: 210px minmax(0, 1fr) minmax(250px, 310px); }
+      .gsp-q { min-width: 0; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 0 4px 12px 16px; border-left: 1px solid var(--gpa-border); }
+      .gsp-qh { position: sticky; top: 0; z-index: 3; display: flex; align-items: center; gap: 8px; min-height: 40px; background: var(--gpa-panel); }
+      .gsp-qh h2 { flex: 1; margin: 0; font-size: 17px; font-weight: 650; letter-spacing: -0.01em; }
+      .gsp-q .gsp-search { top: 40px; padding: 4px 0 10px; }
+      .gsp-q .gsp-search .gpa-input { min-height: 38px; }
+      .gsp-qv h3 { margin: 16px 0 6px; font-size: 13.5px; font-weight: 650; color: var(--gpa-sub); }
+      .gsp-qv .gsp-list + .gsp-note { padding: 10px 0; }
+      .gsp-q .gsp-n, .gsp-q .gsp-d { display: none; }
+      .gsp-add.done { color: var(--gpa-accent) !important; }
+      @container gsp (max-width: 900px) {
+        .gsp-app { position: relative; }
+        .gsp-app:has(> .gsp-q:not([hidden])) { grid-template-columns: 210px minmax(0, 1fr); }
+        .gsp-q { position: absolute; z-index: 4; top: 0; right: 0; bottom: 0; width: min(330px, 100%); box-sizing: border-box; padding: 0 12px 12px; border: 1px solid var(--gpa-border); border-radius: var(--gps-r2); background: var(--gpa-panel); box-shadow: 0 18px 44px -14px rgba(0,0,0,0.6); }
+      }
       .gsp-pop { position: absolute; z-index: 6; width: 248px; max-height: 320px; overflow-y: auto; padding: 6px; border-radius: var(--gps-r2); border: 1px solid var(--gpa-border); background: var(--gpa-panel); box-shadow: 0 18px 44px -14px rgba(0,0,0,0.6); }
       .gsp-pop p { margin: 0; padding: 8px 10px; font-size: 12px; color: var(--gpa-sub); line-height: 1.45; }
       .gsp-pop button, .gsp-pop a { display: block; width: 100%; box-sizing: border-box; padding: 9px 10px; border: 0; border-radius: var(--gps-r1); background: none; color: var(--gpa-text); text-align: left; text-decoration: none; font-size: 13px; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
       .gsp-pop button:hover, .gsp-pop a:hover { background: var(--gps-soft); }
       .gsp-pop button.on { color: var(--gpa-accent); }
       @container gsp (max-width: 720px) {
-        .gsp-app { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); gap: 12px; }
+        .gsp-app, .gsp-app:has(> .gsp-q:not([hidden])) { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); gap: 12px; }
+        .gsp-app > :is(.gsp-main, .gsp-q) { grid-area: 2 / 1; }
+        .gsp-q { position: relative; width: 100%; box-shadow: none; }
+        .gsp-app:has(> .gsp-q:not([hidden])) > .gsp-main { visibility: hidden; }
+        .gsp-row:has(.gsp-add) .gsp-d { display: none; }
         .gsp-side { flex-direction: row; overflow-x: auto; }
         .gsp-nav { flex: none; }
         .gsp-pls { display: none; }
@@ -3974,6 +3996,7 @@ function modelSupportsReasoning(id) { return /^(gpt-[5-9]|o\d)/i.test((id || '')
 
   // The Spotify and Apple Music tabs: the same page, driven by streamKit().
   // `mine`: the view behind the heart; `devices`: can other devices be picked?
+  // (Spotify, which also has the live queue beside everything else.)
   const streamPane = (id, name, mine, mineName, heart, devices) => `<div class="gsp" id="${id}">
             <div class="gsp-gate" id="${id}-gate"><p>Checking your ${name} connection…</p></div>
             <div class="gsp-app" id="${id}-app" hidden>
@@ -3987,6 +4010,7 @@ function modelSupportsReasoning(id) { return /^(gpt-[5-9]|o\d)/i.test((id || '')
                 <div class="gsp-me"><span id="${id}-name"></span><button type="button" id="${id}-off">Disconnect</button></div>
               </nav>
               <section class="gsp-main" id="${id}-main" aria-live="off"></section>
+              ${devices ? `<aside class="gsp-q" id="${id}-q" aria-label="Queue" hidden></aside>` : ''}
             </div>
             <p class="gsp-status" id="${id}-status" role="status"></p>
             <footer class="gsp-bar" id="${id}-bar" aria-label="Now playing" hidden>
@@ -4006,6 +4030,7 @@ function modelSupportsReasoning(id) { return /^(gpt-[5-9]|o\d)/i.test((id || '')
                 <div class="gsp-seek"><span id="${id}-cur">0:00</span><input type="range" class="gpa-range" id="${id}-seek" min="0" max="1000" value="0" aria-label="Seek" /><span id="${id}-dur">0:00</span></div>
               </div>
               <div class="gsp-end">
+                ${devices ? `<button type="button" class="gsp-ib" id="${id}-qb" aria-label="Queue" aria-expanded="false" aria-controls="${id}-q" title="Queue">${GPS_ICONS.queue}</button>` : ''}
                 ${devices ? `<button type="button" class="gsp-ib" id="${id}-dev" aria-label="Devices" aria-haspopup="true" title="Devices">${GPS_ICONS.speaker}</button>` : ''}
                 <input type="range" class="gpa-range" id="${id}-vol" min="0" max="100" value="60" aria-label="Volume" />
               </div>
@@ -14718,7 +14743,8 @@ let refreshReasoning = () => {};
   // o: name, id (its elements' prefix), path (its Worker routes), tab, msg (its
   // frame's message name), needs (what playing takes), setup(add, gate, status),
   // start(status), views, menu(button, song), checkLiked(uri), open(kind, id)
-  // (a link to the service, web app only), dropped().
+  // (a link to the service, web app only), dropped(), add(song, button) (puts a
+  // song in the queue: every row then has a + for it).
   function streamKit(o) {
     const find = (id) => panel.querySelector('#' + o.id + '-' + id);
     const st = {
@@ -14739,14 +14765,26 @@ let refreshReasoning = () => {};
     }
 
     // ---- Talking to the Worker ----
+    // Questions are asked again when the connection or the service has a bad
+    // moment. Things to do are not: whoever asked knows if twice is all right.
     async function call(path, body) {
+      for (let i = 0; ; i++) {
+        try { return await ask(path, body); }
+        catch (e) {
+          const wait = e.status === 429 ? (e.retryAfter || 1) * 1000 : 500 * 3 ** i;
+          if (i > 1 || !e.again || wait > 5000 || (body && body.method !== 'GET')) throw e;
+          await new Promise((r) => setTimeout(r, wait));
+        }
+      }
+    }
+    async function ask(path, body) {
       let r;
       const who = o.path + path + (path.includes('?') ? '&' : '?') + 'user=' + encodeURIComponent(currentUser || '');
-      try { r = await fetch(AUTH_BASE() + who, { method: body ? 'POST' : 'GET', cache: 'no-store', headers: { ...musicStaffHeaders(), ...(body ? { 'Content-Type': 'application/json' } : {}) }, body: body ? JSON.stringify(body) : undefined }); }
-      catch (e) { throw new Error('Couldn’t reach the Worker. Check your connection.'); }
+      try { r = await fetch(AUTH_BASE() + who, { method: body ? 'POST' : 'GET', cache: 'no-store', headers: { ...musicStaffHeaders(), ...(body ? { 'Content-Type': 'application/json' } : {}) }, body: body ? JSON.stringify(body) : undefined, ...(AbortSignal.timeout ? { signal: AbortSignal.timeout(25000) } : {}) }); }
+      catch (e) { throw Object.assign(new Error('Couldn’t reach the Worker. Check your connection.'), { again: true }); }
       const d = await r.json().catch(() => ({}));
       if (r.ok && d.ok) return d;
-      const e = Object.assign(new Error(d.error || o.name + ' is unavailable (' + r.status + ').'), { status: r.status, reason: d.reason || '' });
+      const e = Object.assign(new Error(d.error || o.name + ' is unavailable (' + r.status + ').'), { status: r.status, reason: d.reason || '', retryAfter: Number(d.retryAfter) || 0, again: !d.setup && (r.status === 429 || r.status >= 500) });
       if (d.connect && st.on) gate('connect', e.message);
       throw e;
     }
@@ -14835,7 +14873,8 @@ let refreshReasoning = () => {};
     // Phones only let sound start from a tap. In the web app the player frame is
     // on the same address, so a tap here can be passed straight on to it.
     const frameDo = (fn) => { try { const w = APP_MODE && st.frame && st.frame.contentWindow; if (w && w[fn]) { w[fn](); return true; } } catch (e) { /* not loaded yet */ } return false; };
-    const wake = () => { if (!(st.now && st.now.local)) frameDo('saintsWake'); };
+    // (`asleep`: a new frame, which no tap has reached yet.)
+    const wake = () => { if (!(st.now && st.now.local) || st.asleep) frameDo('saintsWake'); };
     st.root.addEventListener('click', wake, true);
     function start(s) {
       st.on = true; st.me = s; st.stack = []; st.now = null; st.localFail = ''; st.likedFor = '';
@@ -14874,13 +14913,13 @@ let refreshReasoning = () => {};
       f.className = 'gsp-frame'; f.title = o.name + ' sound'; f.allow = 'autoplay; encrypted-media'; f.tabIndex = -1;
       f.addEventListener('load', () => post('volume', { value: Number(find('vol').value) / 100 }));
       f.src = url;
-      st.frameUntil = until; st.frame = f; st.root.appendChild(f);
+      st.frameUntil = until; st.frameAt = Date.now(); st.asleep = true; st.frame = f; st.root.appendChild(f);
     }
     // This tab's own player, once it's ready ('' if it can't be).
-    function localReady() {
+    function localReady(ms) {
       ensureFrame();
       if (st.localId || st.localFail) return Promise.resolve(st.localId);
-      return new Promise((res) => { const t = setTimeout(() => res(''), 12000); st.localWait.push((id) => { clearTimeout(t); res(id); }); });
+      return new Promise((res) => { const t = setTimeout(() => res(''), ms || 12000); st.localWait.push((id) => { clearTimeout(t); res(id); }); });
     }
     const isReady = (id) => { st.localId = id; st.localFail = ''; st.localWait.splice(0).forEach((f) => f(id)); };
     const cantPlay = (why) => { st.localFail = why; say(why); st.localWait.splice(0).forEach((f) => f('')); };
@@ -14896,6 +14935,7 @@ let refreshReasoning = () => {};
     function setNow(n) {
       const was = st.now && st.now.uri;
       st.now = { ...n, at: Date.now() };
+      if (n.local && !n.paused) st.asleep = false;
       if (n.uri && !n.paused) {
         try { if (!np.audio.paused) np.audio.pause(); if (!localAudio.paused) localAudio.pause(); } catch (e) { /* not started */ }
         streams.forEach((k) => { if (k.st !== st && k.st.now && k.st.now.local && !k.st.now.paused) k.post('pause'); });
@@ -14973,6 +15013,10 @@ let refreshReasoning = () => {};
         b.disabled = !t.uri || t.is_playable === false;
         b.addEventListener('click', () => play(i));
         li.appendChild(b);
+        if (o.add && t.uri && t.is_playable !== false && !(opt && opt.add === false)) {
+          const a = spEl('button', 'gsp-ib gsp-add'); a.innerHTML = GPS_ICONS.plus; a.title = 'Add to queue'; a.setAttribute('aria-label', 'Add ' + t.name + ' to the queue');
+          a.addEventListener('click', () => o.add(t, a)); li.appendChild(a);
+        }
         if (t.uri && !(opt && opt.menu === false)) { const m = spEl('button', 'gsp-ib'); m.innerHTML = GPS_ICONS.dotsV; m.setAttribute('aria-label', 'More for ' + t.name); m.setAttribute('aria-haspopup', 'true'); m.addEventListener('click', () => popOpen(m, () => o.menu(t))); li.appendChild(m); }
         ul.appendChild(li);
       });
@@ -15055,7 +15099,7 @@ let refreshReasoning = () => {};
     // Signing out (or in as someone else) lets go of the last person's music.
     setTimeout(() => onSessionChange(() => { refreshTabVisibility(); if (st.user && st.user !== currentUser) { stop(); gate('signin'); if (st.root.offsetParent && currentUser) open(); } }), 0);
 
-    const kit = { st, find, active, say, call, api, gate, showPlaylists, post, ensureFrame, localReady, isReady, cantPlay, heard, setNow, pos, renderNow, isLiked, popClose, popOpen, popIs, popItem, out, rows, list, title, cards, note, head, more, searchBox, go, stop, art, ensure, wake, frameDo, linkTo: (kind, id) => o.link(kind, id), name: o.name, id: o.id, tab: o.tab };
+    const kit = { st, find, active, say, call, api, gate, showPlaylists, post, ensureFrame, localReady, isReady, cantPlay, heard, dropFrame, setNow, pos, renderNow, isLiked, popClose, popOpen, popIs, popItem, out, rows, list, title, cards, note, head, more, searchBox, go, stop, art, ensure, wake, frameDo, linkTo: (kind, id) => o.link(kind, id), name: o.name, id: o.id, tab: o.tab };
     streams.push(kit);
     return kit;
   }
@@ -15064,7 +15108,7 @@ let refreshReasoning = () => {};
   // web/spotify.js on the Worker holds the person's sign-in and makes every
   // Web API call (POST /spotify/api). The player frame shows up in Spotify as a
   // device named "Saints Service"; any other device (a phone) can be picked too.
-  const { st: sp, find: spq, active: spActive, say: spSay, call: spCall, api: spApi, showPlaylists: spShowPlaylists, post: spPost, ensureFrame: spEnsureFrame, localReady: spLocalReady, isReady: spIsReady, cantPlay: spCantPlay, heard: spHeard,
+  const { st: sp, find: spq, active: spActive, say: spSay, call: spCall, api: spApi, showPlaylists: spShowPlaylists, post: spPost, ensureFrame: spEnsureFrame, localReady: spLocalReady, isReady: spIsReady, cantPlay: spCantPlay, heard: spHeard, dropFrame: spDropFrame,
     setNow: spSetNow, pos: spPos, renderNow: spRenderNow, isLiked: spIsLiked, popClose: spPopClose, popOpen: spPopOpen, popIs: spPopIs, popItem: spPopItem, out: spOut, rows: spRows, list: spList, title: spTitle, cards: spCards, note: spNote, head: spHead, more: spMore, searchBox: spSearchBox, go: spGo } = streamKit({
     name: 'Spotify', id: 'gsp', path: '/spotify', tab: 'spotify', msg: 'saintsSpotify', needs: 'Playing needs Spotify Premium.',
     setup(add, li, status) {
@@ -15078,43 +15122,162 @@ let refreshReasoning = () => {};
       li('In Cloudflare, open the Worker’s <b>Settings → Variables and Secrets</b> and add the app’s keys as secrets: <b>SPOTIFY_CLIENT_ID</b> and <b>SPOTIFY_CLIENT_SECRET</b>.', ol);
       li('Letting other people in? Add their Spotify email under the app’s <b>User Management</b> (Spotify allows five).', ol);
     },
-    starting: () => { sp.device = null; sp.here = false; },   // a picked device other than this tab: { id, name }; here: they picked this tab
+    starting: () => { sp.device = null; sp.here = false; sp.failFinal = false; sp.missed = sp.renews = sp.renewAt = sp.authTries = sp.initTries = 0; Object.assign(spQ, { list: [], cur: null, key: '', got: 0, fails: 0, until: 0, error: '' }); },   // a picked device other than this tab: { id, name }; here: they picked this tab
     start: () => {
       spApi('/me/playlists', { limit: 50 }).then((d) => spShowPlaylists(((d && d.items) || []).filter(Boolean)), () => { /* the Library view shows the reason */ });
       spEnsureFrame();
       spPoll();
+      spQueueStart();
     },
-    reopened: () => spPoll(),
-    rendered: () => spq('dev').classList.toggle('on', !!sp.device),
-    views: () => SP_VIEWS, menu: (t) => spTrackMenu(t), checkLiked: (uri) => spCheckLiked(uri),
+    reopened: () => { spPoll(); setTimeout(spQueueStart, 60); },
+    rendered: () => { spq('dev').classList.toggle('on', !!sp.device); spQueueTick(); },
+    add: (t, button) => spAddSong(t, button),
+    // The queue makes way for the page when it lies over it, and for its own page.
+    views: () => { if (spQOpen() && (sp.root.clientWidth <= 900 || sp.view[0] === 'queue')) spShowQueue(false); return SP_VIEWS; },
+    menu: (t) => spTrackMenu(t), checkLiked: (uri) => spCheckLiked(uri),
     seek: (ms) => { if (sp.now.local) spPost('seek', { value: ms }); else spDo('seek', 'PUT', { position_ms: ms }); },
     link: (kind, id) => 'https://open.spotify.com/' + kind + '/' + encodeURIComponent(id)
   });
 
+  // ---- When something fails: keep trying ----
+  // What Spotify's player does (tried with its real code): it tries three times
+  // to get its live connection back, then gives up without a word. The song it
+  // has goes on, but Spotify has forgotten the device, so the next command is
+  // refused with "no device". Its connect() never answers after that; only a
+  // new player (with a new device id) works. So: look at Spotify's device list
+  // (spPulse), put in a new player when ours is gone (spRenew, spRestore), and
+  // send again what didn't arrive (spPlay, spSend). What can't get better by
+  // itself (no Premium, no protected audio, signed out) ends it.
   const SP_FAIL = {
     account_error: 'Playing here needs Spotify Premium. You can still look around.',
     initialization_error: 'This browser can’t play Spotify (protected audio is off or missing). Pick another device in Devices.',
-    sdk_blocked: 'Spotify’s player didn’t load. Pick another device in Devices, or try again later.',
+    sdk_blocked: 'Spotify’s player didn’t load. It keeps trying; you can also pick another device in Devices.',
     authentication_error: 'Spotify didn’t accept the sign-in for playing here. Disconnect and connect again.'
   };
+  const SP_FINAL = ['account_error', 'initialization_error'];
+  const SP_WAIT = 'Reconnecting to Spotify…', SP_READY = 'Getting the player ready…', SP_OTHER = 'Something else was put on.';
+  const SP_NO = 'Spotify isn’t answering here right now. Press the song again in a moment, or pick another device in Devices.';
+  const SP_DEVICE = 'Saints Service';   // what our own player is called in Spotify
+  const SP_TRY_MS = 120000;             // how long pressing a song keeps trying
+  sp.oldIds = new Set();                // players this page had before
+  sp.missed = 0; sp.renews = 0; sp.renewAt = 0; sp.heardAt = 0; sp.authTries = 0; sp.initTries = 0;
+  // Waits, but not longer than it takes to be online again.
+  const spNap = (ms) => new Promise((res) => { const end = () => { clearTimeout(t); window.removeEventListener('online', end); res(); }, t = setTimeout(end, ms); window.addEventListener('online', end); });
+  const spBusy = (e) => !e.status || e.status === 429 || e.status >= 500;   // may be fine in a moment
+  const spClear = () => { if ([SP_WAIT, SP_READY, ...Object.values(SP_FAIL)].includes(sp.status.textContent)) spSay(''); };
+  async function spUntil(test, ms) {
+    for (const end = Date.now() + ms; ;) { if (test()) return true; if (Date.now() > end) return false; await new Promise((r) => setTimeout(r, 100)); }
+  }
+  const spAllDevices = async () => (((await spApi('/me/player/devices')) || {}).devices || []).filter((d) => d && d.id);
+  // Does Spotify still know this page's player? null: couldn't ask.
+  async function spListed() {
+    if (!sp.localId) return false;
+    try { return (await spAllDevices()).some((d) => d.id === sp.localId); } catch (e) { return null; }
+  }
+  // A new player in place of this one. → its id, or ''
+  let spRenewing = null;
+  function spRenew() {
+    return spRenewing || (spRenewing = (async () => {
+      if (sp.localId) sp.oldIds.add(sp.localId);
+      if (sp.now && sp.now.local && !sp.now.paused) { sp.now.pos = spPos(); sp.now.at = Date.now(); sp.now.paused = true; spRenderNow(); }   // its sound goes with it
+      if (!sp.failFinal) sp.localFail = '';
+      spDropFrame();
+      return spLocalReady(15000);
+    })().finally(() => { spRenewing = null; }));
+  }
+  // …with the music where it was. → is there a player again?
+  let spRestoring = null;
+  function spRestore() {
+    return spRestoring || (spRestoring = (async () => {
+      const n = sp.now && sp.now.local ? { ...sp.now, pos: spPos() } : null, run = spRun, next = spQ.list.map((t) => t.uri);
+      const id = await spRenew();
+      if (!id || !n || run !== spRun || !sp.on) return !!id;
+      const since = Date.now(), back = (ms) => spUntil(() => sp.heardAt >= since || run !== spRun, ms);
+      // Spotify remembers what the account was playing, with its queue.
+      try { await spApi('/me/player', {}, 'PUT', { device_ids: [id], play: !n.paused }); if (await back(5000)) return true; } catch (e) { /* then we tell it */ }
+      if (n.paused || run !== spRun) return true;
+      const body = /^spotify:(?:playlist|album|show):/.test(n.context || '') ? { context_uri: n.context, offset: { uri: n.uri } } : { uris: [n.uri, ...next] };
+      try { await spApi('/me/player/play', { device_id: id }, 'PUT', { ...body, position_ms: Math.round(n.pos) }); return await back(8000); } catch (e) { return false; }
+    })().finally(() => { spRestoring = null; }));
+  }
+  // Looks after the player while nobody presses anything.
+  let spPulsing = false, spPulsed = 0;
+  async function spPulse() {
+    if (!sp.on || spPulsing || spRenewing || spRestoring || !sp.frame || sp.localFail || navigator.onLine === false) return;
+    spPulsing = true; spPulsed = Date.now();
+    try {
+      if (!sp.localId) { if (Date.now() - sp.frameAt < 30000) return; sp.missed = 2; }   // never got ready
+      else {
+        const listed = await spListed();
+        if (listed === null || spRenewing || spRestoring) return;
+        if (listed) { sp.missed = 0; sp.renews = 0; return; }
+        if (++sp.missed < 2) { setTimeout(spPulse, 5000); return; }   // a second look
+      }
+      if (spHere() && !sp.now.paused) return;   // the song it has plays to the end: spCarryOn
+      if (Date.now() < sp.renewAt) return;
+      sp.renewAt = Date.now() + Math.min(600000, 30000 * 2 ** sp.renews++);
+      if (sp.now && sp.now.local) await spRestore(); else await spRenew();
+      spClear();
+    } finally { spPulsing = false; }
+  }
+  // The last song of a player that lost Spotify is over: a new player goes on.
+  async function spCarryOn() {
+    const was = sp.now.uri, run = spRun;
+    sp.missed = 0; spSay(SP_WAIT);
+    const back = await spRestore();
+    if (run !== spRun) return;
+    if (back && sp.now && sp.now.uri === was) await spSend('next', 'POST', {}, { once: true }).catch(() => {});
+    if (back) spClear(); else spSay(SP_NO);
+  }
+  setInterval(() => {
+    if (!sp.on) return;
+    if (sp.missed > 1 && spHere() && !sp.now.paused && spPos() >= sp.now.dur - 400 && !spRestoring) { spCarryOn(); return; }
+    if (Date.now() - spPulsed > 60000 && (spActive() || (spHere() && !sp.now.paused))) spPulse();
+  }, 3000);
+  onWin('online', () => setTimeout(spPulse, 5000));
+  { const back = () => { if (!document.hidden && Date.now() - spPulsed > 15000) setTimeout(spPulse, 1500); }; document.addEventListener('visibilitychange', back); gpaCleanups.push(() => document.removeEventListener('visibilitychange', back)); }
+
+  // ---- What the player says ----
   spHeard(async (type, data) => {
     if (type === 'token') {
-      const fresh = sp.freshToken; sp.freshToken = false;
-      try { const d = await spCall('/token' + (fresh ? '?fresh=1' : '')); spPost('token', { token: d.token }); } catch (err) { spSay(err.message); }
-    } else if (type === 'ready') spIsReady(data);
-    else if (type === 'not_ready') sp.localId = '';
-    else if (type === 'error') {
-      if (data.kind === 'playback_error') { spSay('Spotify couldn’t play that one.'); return; }
-      if (data.kind === 'authentication_error' && !sp.triedFresh) { sp.triedFresh = true; sp.freshToken = true; spPost('connect'); return; }
+      const fresh = sp.freshToken, frame = sp.frame; sp.freshToken = false;
+      for (let i = 0; sp.on && sp.frame === frame; i++) {
+        try { const d = await spCall('/token' + (fresh ? '?fresh=1' : '')); if (sp.frame === frame) spPost('token', { token: d.token }); return; }
+        catch (err) { if (!spBusy(err)) { spSay(err.message); return; } await spNap(Math.min(15000, 1000 * 2 ** i)); }
+      }
+    } else if (type === 'ready') {
+      spIsReady(data);
+      sp.missed = 0; sp.initTries = 0;
+      if (sp.device && sp.device.id === data) sp.device = null;   // that was us
+      if (sp.now && !sp.now.local && sp.now.deviceId === data) sp.now = null;
+      spClear(); spRenderNow();
+    } else if (type === 'error') {
+      if (data.kind === 'playback_error') {
+        // One more go: more often the connection than the song.
+        const p = sp.asked;
+        if (p && p.run === spRun && !p.again && !sp.device && Date.now() - p.at < 60000) {
+          p.again = true;
+          setTimeout(() => { if (p.run === spRun && sp.on && !(sp.now && sp.now.local && !sp.now.paused && sp.heardAt > p.at + 1500)) p.go(); }, 1500);
+        } else spSay('Spotify couldn’t play that one.');
+        return;
+      }
+      if (data.kind === 'authentication_error' && sp.authTries < 3) { sp.freshToken = true; if (sp.authTries++) { await spNap(2000 * sp.authTries); if (sp.on) spRenew(); } else spPost('connect'); return; }
+      if (data.kind === 'initialization_error' && sp.initTries < 2) { sp.initTries++; await spNap(1500 * sp.initTries); if (sp.on) spRenew(); return; }   // protected audio may still be starting
+      sp.failFinal = SP_FINAL.includes(data.kind);
       spCantPlay(SP_FAIL[data.kind] || 'Playing here isn’t working.');
     } else if (type === 'state') {
-      if (!data || !data.track) { if (sp.now && sp.now.local) { sp.now = null; spRenderNow(); spPoll(); } return; }
+      if (!data || !data.track) {
+        if (!sp.now || !sp.now.local) return;
+        if (sp.missed > 1 && !sp.now.paused && !sp.device) { spCarryOn(); return; }
+        sp.now = null; spRenderNow(); spPoll(); return;
+      }
+      sp.heardAt = Date.now(); sp.authTries = 0;
       // A last word from this tab after the sound moved to another device.
       if (sp.device && data.paused) return;
       const t = data.track;
       sp.device = null;
       spSetNow({ id: t.id, uri: t.uri, altId: t.linked, name: t.name, artists: spNames(t.artists), images: (t.album && t.album.images) || [], dur: data.duration, pos: data.position, paused: data.paused,
-        shuffle: data.shuffle, repeat: ['off', 'context', 'track'][data.repeat] || 'off', local: true });
+        shuffle: data.shuffle, repeat: ['off', 'context', 'track'][data.repeat] || 'off', context: data.context || '', local: true });
       if (!data.paused) { sp.frame.classList.remove('ask'); if (!sp.localFail) spSay(''); }
     }
   });
@@ -15128,13 +15291,16 @@ let refreshReasoning = () => {};
   async function spAskState() {
     try {
       const d = await spApi('/me/player');
-      if (d && d.item && d.device && d.device.id !== sp.localId) {
+      if (d && d.item && d.device && d.device.id !== sp.localId && !sp.oldIds.has(d.device.id)) {
         // Something playing elsewhere: show it, and send the buttons there.
         if (d.is_playing || sp.device || !sp.now) {
-          if (d.is_playing || (sp.device && sp.device.id === d.device.id)) sp.device = { id: d.device.id, name: d.device.name };
+          // Songs pressed here go there too, but not to another window of ours
+          // (or what Spotify still remembers of one): those play here.
+          const picked = sp.device && sp.device.id === d.device.id;
+          if (picked || (d.is_playing && d.device.name !== SP_DEVICE)) sp.device = { id: d.device.id, name: d.device.name };
           if (typeof d.device.volume_percent === 'number' && !sp.volHeld) spq('vol').value = d.device.volume_percent;
           spSetNow({ id: d.item.id, uri: d.item.uri, name: d.item.name, artists: spNames(d.item.artists) || (d.item.show && d.item.show.name) || '', images: (d.item.album && d.item.album.images) || d.item.images || [], dur: d.item.duration_ms, pos: d.progress_ms || 0,
-            paused: !d.is_playing, shuffle: d.shuffle_state, repeat: d.repeat_state, local: false, where: d.device.name, deviceId: d.device.id });
+            paused: !d.is_playing, shuffle: d.shuffle_state, repeat: d.repeat_state, context: (d.context && d.context.uri) || '', local: false, where: d.device.name === SP_DEVICE ? 'another Saints Service window' : d.device.name, deviceId: d.device.id });
         }
       } else if (!d && sp.now && !sp.now.local) { sp.now = null; spRenderNow(); }
     } catch (e) { if (e.status !== 429 && sp.on && !sp.now) spSay(e.message); }
@@ -15146,53 +15312,305 @@ let refreshReasoning = () => {};
   // this web app is closed, which no web page can. Spotify lists it while it's
   // open or was a moment ago.
   const ON_PHONE = APP_MODE && (ENV.os === 'ios' || ENV.os === 'android');
-  const spDevices = async () => (((await spApi('/me/player/devices')) || {}).devices || []).filter((d) => d && d.id && d.id !== sp.localId && !d.is_restricted);
+  const spDevices = async () => (await spAllDevices()).filter((d) => d.id !== sp.localId && !sp.oldIds.has(d.id) && !d.is_restricted);
   async function spPhoneApp() {
     try { const all = (await spDevices()).filter((d) => /^(smartphone|tablet)$/i.test(d.type || '')); return all.find((d) => d.is_active) || all[0] || null; } catch (e) { return null; }
   }
-  // Resolves to '' once Spotify has taken it, or to what went wrong.
+  // Resolves to '' once Spotify has taken it, or to what went wrong. Until then
+  // it keeps trying, unless another song is pressed.
+  let spRun = 0;
   async function spPlay(body) {
-    const no = (text) => { spSay(text); return text; };
+    const run = ++spRun, old = () => run !== spRun || !sp.on;
     spSay('');
-    if (!sp.device && !sp.here && ON_PHONE) { const d = await spPhoneApp(); if (d) { sp.device = { id: d.id, name: d.name }; spRenderNow(); } }
-    let id = sp.device ? sp.device.id : '';
-    if (!id) {
-      if ((!sp.localId || Date.now() > sp.frameUntil) && !sp.localFail) spSay('Getting the player ready…');
-      id = await spLocalReady();
-      if (!id) return no(sp.localFail || 'The player didn’t start. Try again, or pick another device in Devices.');
-      spSay('');
+    if (sp.localFail && !sp.failFinal && !sp.device) spRenew();   // it couldn't before; maybe now
+    // (Not when the music is already in this player: it stays here.)
+    if (!sp.device && !sp.here && ON_PHONE && !(sp.now && sp.now.local)) {
+      const d = await spPhoneApp();
+      if (old()) return SP_OTHER;
+      if (d) { sp.device = { id: d.id, name: d.name }; spRenderNow(); }
     }
-    // A brand-new device can take a moment to be known everywhere at Spotify.
-    for (let i = 0; ; i++) {
-      try { await spApi('/me/player/play', { device_id: id }, 'PUT', body); break; }
-      catch (e) {
-        if (e.status === 404 && i < 3) { await new Promise((r) => setTimeout(r, 700 * (i + 1))); continue; }
-        if (e.status === 404 && sp.device) { sp.device = null; spRenderNow(); return no('That device went away. Press play again to listen here.'); }
-        return no(e.message);
+    sp.asked = { run, at: Date.now(), go: () => spStart(body, old, 1) };
+    return spStart(body, old, 2);
+  }
+  // `looks`: how often it may find out later that nothing came of it.
+  async function spStart(body, old, looks) {
+    const no = (text) => { if (!old()) spSay(text); return text; };
+    const end = Date.now() + SP_TRY_MS;
+    for (let lost = 0, slow = 0, news = 0; ;) {
+      if (old()) return SP_OTHER;
+      let id = sp.device ? sp.device.id : '';
+      if (!id) {
+        if ((!sp.localId || Date.now() > sp.frameUntil) && !sp.localFail) spSay(news ? SP_WAIT : SP_READY);
+        id = await spLocalReady();
+        if (old()) return SP_OTHER;
+        if (sp.localFail) return no(sp.localFail);
+        if (!id) {
+          if (Date.now() > end) return no(SP_NO);
+          spSay(SP_WAIT); await spNap(Math.min(8000, 1000 * news++)); if (!old() && !sp.localId) await spRenew();
+          continue;
+        }
       }
+      const since = Date.now();
+      try { await spApi('/me/player/play', { device_id: id }, 'PUT', body); }
+      catch (e) {
+        if (old()) return SP_OTHER;
+        const gone = e.status === 404;
+        if (!gone && !spBusy(e)) return no(e.message);
+        if (Date.now() > end || e.retryAfter > 30) return no(gone ? SP_NO : e.message);
+        if (!gone) { spSay(SP_WAIT); await spNap(Math.max((e.retryAfter || 0) * 1000, Math.min(8000, 500 * 2 ** slow++))); continue; }
+        lost++;
+        if (sp.device) {
+          if (lost < 3) { await spNap(700 * lost); continue; }
+          showToast(sp.device.name + ' isn’t there any more, so it plays here.');
+          sp.device = null; sp.here = true; lost = 0; spRenderNow();
+          continue;
+        }
+        // A brand-new player can take a moment to be known everywhere at
+        // Spotify; one it has forgotten needs replacing.
+        if (lost === 1) { await spNap(600); continue; }
+        const listed = await spListed();
+        if (listed && lost > 3 && e.reason !== 'NO_ACTIVE_DEVICE') return no(e.message);   // it's the song that's gone
+        if (listed && lost < 5) { await spNap(700 * lost); continue; }
+        spSay(SP_WAIT); lost = 0; await spNap(Math.min(8000, 1000 * news++));
+        if (!old()) await spRenew();
+        continue;
+      }
+      if (old()) return SP_OTHER;
+      spSay('');
+      if (sp.device) { setTimeout(spPoll, 700); return ''; }
+      // Taken, but did it reach the player?
+      setTimeout(async () => {
+        if (old() || sp.device || sp.heardAt >= since || spRestoring || (sp.frame && sp.frame.classList.contains('ask'))) return;
+        if (looks < 2) { no(SP_NO); return; }
+        spSay(SP_WAIT); await spRenew();
+        if (!old()) spStart(body, old, looks - 1);
+      }, 12000);
+      return '';
     }
-    if (sp.device) setTimeout(spPoll, 700);
-    return '';
   }
   // (sp.device with this tab's song still showing: it was just moved there.)
   const spHere = () => !!sp.now && sp.now.local && !sp.device;
   const spDevice = () => (spHere() ? sp.localId : (sp.now && sp.now.deviceId) || (sp.device && sp.device.id) || sp.localId);
-  async function spDo(verb, method, query, after) {
-    try { await spApi('/me/player/' + verb, { ...query, device_id: spDevice() }, method); if (after) after(); if (!sp.now || !sp.now.local) setTimeout(spPoll, 600); }
-    catch (e) { spSay(e.message); }
+  // A player command for wherever it plays, sent until it arrives. Throws what
+  // can't be helped. once: sending it twice would do it twice.
+  async function spSend(verb, method, query, { once } = {}) {
+    for (let i = 1; ; i++) {
+      const here = spHere();
+      try { await spApi('/me/player/' + verb, { ...query, device_id: spDevice() }, method); return; }
+      catch (e) {
+        if (!sp.on || i > 4) throw e;
+        if (e.status === 404 && here) {
+          if (i === 1 || (await spListed()) !== false) { await spNap(600 * i); continue; }
+          spSay(SP_WAIT);
+          const back = await spRestore();
+          spClear();
+          if (!back) throw Object.assign(new Error(SP_NO), { status: 503 });
+        } else if (e.status === 404) {
+          if ((sp.now || sp.device) && i < 3) { await spNap(600 * i); continue; }
+          sp.device = null; if (sp.now && !sp.now.local) { sp.now = null; spRenderNow(); }   // that device was closed
+          throw e;
+        } else if (spBusy(e) && !(once && e.status !== 429) && !(e.retryAfter > 10)) await spNap(Math.max((e.retryAfter || 0) * 1000, 400 * 2 ** i));
+        else throw e;
+      }
+    }
+  }
+  async function spDo(verb, method, query, after, opt) {
+    try { await spSend(verb, method, query, opt); if (after) after(); if (!sp.now || !sp.now.local) setTimeout(spPoll, 600); }
+    catch (e) { spSay(e.status === 404 ? 'Nothing is playing right now. Pick a song.' : e.message); }
+  }
+  // A button for the player here. When it doesn't react, it goes through Spotify.
+  function spHop(what) {
+    const since = Date.now(), run = spRun, stop = !!sp.now && !sp.now.paused;
+    spPost(what);
+    setTimeout(() => {
+      if (sp.heardAt >= since || !spHere() || run !== spRun || sp.frame.classList.contains('ask')) return;
+      if (what === 'toggle') spDo(stop ? 'pause' : 'play', 'PUT', {}); else spDo(what, 'POST', {}, null, { once: true });
+    }, 5000);
   }
   spq('pp').addEventListener('click', () => {
     if (!sp.now) return;
-    if (sp.now.local) { spPost('toggle'); return; }
+    if (sp.now.local) { spHop('toggle'); return; }
     const paused = sp.now.paused;
     spDo(paused ? 'play' : 'pause', 'PUT', {}, () => { if (!sp.now) return; sp.now.pos = spPos(); sp.now.at = Date.now(); sp.now.paused = !paused; spRenderNow(); });
   });
-  spq('next').addEventListener('click', () => { if (sp.now && sp.now.local) spPost('next'); else spDo('next', 'POST', {}); });
-  spq('prev').addEventListener('click', () => { if (sp.now && sp.now.local) spPost('previous'); else spDo('previous', 'POST', {}); });
+  spq('next').addEventListener('click', () => { if (sp.now && sp.now.local) spHop('next'); else spDo('next', 'POST', {}, null, { once: true }); });
+  spq('prev').addEventListener('click', () => { if (sp.now && sp.now.local) spHop('previous'); else spDo('previous', 'POST', {}, null, { once: true }); });
   spq('shuffle').addEventListener('click', () => { const v = !sp.now.shuffle; spDo('shuffle', 'PUT', { state: v }, () => { if (sp.now) { sp.now.shuffle = v; spRenderNow(); } }); });
   spq('repeat').addEventListener('click', () => { const v = { off: 'context', context: 'track', track: 'off' }[sp.now.repeat || 'off']; spDo('repeat', 'PUT', { state: v }, () => { if (sp.now) { sp.now.repeat = v; spRenderNow(); } }); });
   spq('vol').addEventListener('input', () => { sp.volHeld = true; if (!sp.now || sp.now.local) spPost('volume', { value: spq('vol').value / 100 }); });
   spq('vol').addEventListener('change', () => { sp.volHeld = false; if (sp.now && !sp.now.local) spDo('volume', 'PUT', { volume_percent: spq('vol').value }); });
+
+  // ---- The live queue ----
+  // Drawn in two places: beside everything else (the button next to Devices)
+  // and as the Queue page. Spotify is asked every few seconds while it shows,
+  // and right after anything that changes it.
+  const spQ = { list: [], cur: null, key: '', got: 0, fails: 0, until: 0, busy: false, error: '', views: [] };
+  const spQOpen = () => !spq('q').hidden;
+  const spQShown = () => sp.on && spActive() && (spQOpen() || (sp.view && sp.view[0] === 'queue'));
+  // Spotify fills its answer up to 20 by going round and round: once is enough.
+  function spTrimQueue(list, cur, repeat) {
+    const n = list.length, same = (a, b) => a.uri === b.uri;
+    if (n < 16) return list;
+    for (let keep = 1; keep <= n - 8; keep++) {
+      for (let p = 1; p <= keep && keep + p <= n; p++) {
+        let round = true;
+        for (let k = keep; k < n && round; k++) round = same(list[k], list[k - p]);
+        if (!round) continue;
+        const from = keep - p, at = cur ? list.findIndex((t, k) => k >= from && k < keep && t.uri === cur) : -1;
+        return at >= 0 && repeat !== 'context' ? list.slice(0, at) : list.slice(0, keep);   // with repeat off it ends before the song that plays now
+      }
+    }
+    return list;
+  }
+  let spQTimer = 0;
+  const spQSoon = (ms) => { clearTimeout(spQTimer); spQTimer = setTimeout(spLoadQueue, ms); };
+  async function spLoadQueue() {
+    if (!spQShown() || spQ.busy || Date.now() < spQ.until) return;
+    spQ.busy = true;
+    try {
+      const d = (await spApi('/me/player/queue')) || {}, now = sp.now;
+      let list = (d.queue || []).filter((t) => t && t.uri);
+      const cur = d.currently_playing || null;
+      // The player here is ahead of Spotify's answer: catch up with it.
+      if (now && cur && cur.uri !== now.uri && cur.id !== now.altId) { const at = list.findIndex((t) => t.uri === now.uri); if (at >= 0) list = list.slice(at + 1); if (Date.now() - now.at < 8000) spQSoon(1500); }
+      spQ.list = now || cur ? spTrimQueue(list, (now || cur).uri, now ? now.repeat : 'off') : [];
+      spQ.cur = cur; spQ.got = Date.now(); spQ.fails = 0; spQ.error = '';
+    } catch (e) {
+      spQ.fails++;
+      spQ.until = Date.now() + Math.max((e.retryAfter || 0) * 1000, Math.min(30000, 2000 * 2 ** spQ.fails));
+      if (spQ.fails > 1 || !spBusy(e)) spQ.error = e.message;
+    }
+    spQ.busy = false;
+    spDrawQueue();
+  }
+  setInterval(() => { if (spQShown() && Date.now() - spQ.got > 4000) spLoadQueue(); }, 2500);
+  // Called whenever the bar is drawn: a new song leaves the queue at once.
+  function spQueueTick() {
+    const n = sp.now, key = n ? [n.uri, n.shuffle, n.repeat, n.context, n.deviceId || ''].join('|') : '';
+    if (key === spQ.key) return;
+    spQ.key = key;
+    if (n) { const at = spQ.list.findIndex((t) => t.uri === n.uri || (n.altId && t.id === n.altId)); if (at >= 0) spQ.list = spQ.list.slice(at + 1); }
+    spDrawQueue();
+    spQSoon(600); setTimeout(() => spQSoon(0), 2600);   // Spotify's own list takes a moment
+  }
+  function spDrawQueue() {
+    spQ.views = spQ.views.filter((v) => v.el.isConnected);
+    const n = sp.now, now = n ? { id: n.id, uri: n.uri, name: n.name, artists: [{ name: n.artists }], album: { images: n.images }, duration_ms: n.dur } : spQ.cur;
+    const sig = JSON.stringify([now && now.uri, n && n.where, spQ.list.map((t) => t.uri), spQ.error, !spQ.got]);
+    spQ.views.forEach((v) => {
+      if (v.sig === sig) return;
+      v.sig = sig;
+      const all = () => [...v.body.querySelectorAll('button')], focus = all().indexOf(root.activeElement);
+      const part = (text, songs, press) => { v.body.appendChild(spEl('h3', '', text)); const ul = spEl('ul', 'gsp-list'); v.body.appendChild(ul); spRows(ul, songs, press, { add: false }); return ul; };
+      v.body.innerHTML = '';
+      if (now) part('Now playing' + (n && !n.local && n.where ? ' on ' + n.where : ''), [now], () => spq('pp').click());
+      if (spQ.list.length) part('Next up', spQ.list, (i) => spSkipTo(i, spQ.list[i]));
+      v.body.appendChild(spEl('p', 'gsp-note', spQ.error ? spQ.error + ' Trying again…' : !spQ.got ? 'Loading…' : spQ.list.length ? '' : now ? 'Nothing after this one yet. Search above, or press + on any song.' : 'Nothing is playing. Search above, or press + on any song: it starts right away.'));
+      if (!v.body.lastChild.textContent) v.body.lastChild.remove();
+      if (focus >= 0) { const b = all(); if (b.length) b[Math.min(focus, b.length - 1)].focus({ preventScroll: true }); }
+    });
+  }
+  // The search box that adds songs, and the list under it.
+  function spQueueView() {
+    const el = spEl('div', 'gsp-qv'), box = spEl('div', 'gsp-search'), input = spEl('input', 'gpa-input'), found = spEl('div', 'gsp-qf'), body = spEl('div', 'gsp-qb');
+    input.type = 'search'; input.placeholder = 'Add a song to the queue'; input.autocomplete = 'off'; input.setAttribute('aria-label', 'Search for a song to add to the queue');
+    box.appendChild(input); el.append(box, found, body);
+    let timer = 0, turn = 0;
+    const look = async () => {
+      const q = input.value.trim(), mine = ++turn;
+      if (!q) { found.innerHTML = ''; return; }
+      let songs = [], problem = '';
+      try { songs = (((await spApi('/search', { q, type: 'track', limit: 6 })) || {}).tracks || {}).items || []; } catch (e) { problem = e.message; }
+      if (mine !== turn) return;
+      songs = songs.filter((t) => t && t.uri); found.innerHTML = '';
+      if (!songs.length) { found.appendChild(spEl('p', 'gsp-note', problem || 'Nothing on Spotify matches “' + q + '”.')); return; }
+      const ul = spEl('ul', 'gsp-list'); found.appendChild(ul);
+      spRows(ul, songs, (i) => spAddSong(songs[i], ul.children[i].querySelector('.gsp-add')), { menu: false });
+    };
+    input.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(look, 350); });
+    input.addEventListener('keydown', (e) => { if (e.key === 'Enter') { clearTimeout(timer); look(); } });
+    const v = { el, body, sig: '' };
+    spQ.views.push(v);
+    return v;
+  }
+  const SP_QKEY = 'gpa_sp_queue';
+  function spShowQueue(on, keep) {
+    const q = spq('q');
+    if (on && !q.firstChild) {
+      const h = spEl('div', 'gsp-qh'), x = spEl('button', 'gsp-ib'); x.innerHTML = GPS_ICONS.x; x.setAttribute('aria-label', 'Close the queue');
+      x.addEventListener('click', () => { spShowQueue(false, true); spq('qb').focus(); });
+      h.append(spEl('h2', '', 'Queue'), x); q.append(h, spQueueView().el);
+    }
+    q.hidden = !on;
+    spq('qb').classList.toggle('on', on); spq('qb').setAttribute('aria-expanded', String(on));
+    if (keep) { try { localStorage.setItem(SP_QKEY, on ? '1' : '0'); } catch (e) { /* only for this visit */ } }
+    if (on) { spDrawQueue(); spLoadQueue(); }
+  }
+  spq('qb').addEventListener('click', () => spShowQueue(!spQOpen(), true));
+  // Open from the start where there's room, unless they closed it.
+  function spQueueStart() {
+    if (!sp.on || !sp.root.clientWidth) return;
+    let was = null; try { was = localStorage.getItem(SP_QKEY); } catch (e) { /* never asked */ }
+    const wide = sp.root.clientWidth > 1000;
+    if (!sp.queueSet) { sp.queueSet = true; if (wide && was !== '0') spShowQueue(true); }
+    if (spQOpen()) spLoadQueue();
+  }
+  // Puts songs in line behind the current one. → '', 'idle' (there is no
+  // music to put them behind) or what went wrong.
+  const spCount = (uri) => spQ.list.filter((t) => t.uri === uri).length;
+  async function spQueue(uris) {
+    for (const uri of uris) {
+      const had = spCount(uri);
+      for (let i = 0; ; i++) {
+        try { await spSend('queue', 'POST', { uri }, { once: true }); break; }
+        catch (e) {
+          if (e.status === 404) return uri === uris[0] ? 'idle' : 'Spotify only took some of the songs.';
+          if (!spBusy(e) || e.status === 429 || i > 2) return e.message;
+          // No clear answer: it may be in there already.
+          await spNap(900 * (i + 1));
+          try { const d = await spApi('/me/player/queue'); if (((d && d.queue) || []).slice(0, 15).filter((t) => t && t.uri === uri).length > had) break; } catch (e2) { /* then once more */ }
+        }
+      }
+    }
+    spQSoon(500); setTimeout(() => spQSoon(0), 2500);
+    return '';
+  }
+  // The + on a song. One after the other, so they end up in the order pressed.
+  let spAdding = Promise.resolve();
+  function spAddSong(t, button) {
+    if (button) button.disabled = true;
+    spAdding = spAdding.then(async () => {
+      if (!sp.now) await spPoll();
+      let bad = sp.now || sp.device ? await spQueue([t.uri]) : 'idle';
+      const idle = bad === 'idle';
+      if (idle) bad = await spPlay({ uris: [t.uri] });   // nothing to put it behind: it plays
+      showToast(bad ? '“' + t.name + '” wasn’t added. ' + bad : idle ? 'Nothing was playing, so “' + t.name + '” plays now.' : 'Added “' + t.name + '” to the queue.', bad ? { type: 'danger' } : undefined);
+      if (button) {
+        button.disabled = false;
+        if (!bad) { button.innerHTML = GPS_ICONS.check; button.classList.add('done'); setTimeout(() => { button.innerHTML = GPS_ICONS.plus; button.classList.remove('done'); }, 1800); }
+      }
+    }).catch((e) => { if (button) button.disabled = false; showToast(e.message, { type: 'danger' }); });
+    return spAdding;
+  }
+  // Pressing a song in the queue skips to it, so what comes after it stays.
+  async function spSkipTo(i, t) {
+    const run = ++spRun, rest = spQ.list.slice(i).map((x) => x.uri), there = () => !!sp.now && (sp.now.uri === t.uri || (!!sp.now.altId && sp.now.altId === t.id));
+    spSay('Skipping to “' + t.name + '”…');
+    for (let k = 0; k <= i && run === spRun; k++) {
+      const was = sp.now && sp.now.uri;
+      let moved = false;
+      if (spHere()) { spPost('next'); moved = await spUntil(() => run !== spRun || (sp.now && sp.now.uri !== was), 5000); }
+      else {
+        try { await spSend('next', 'POST', {}, { once: true }); } catch (e) { break; }
+        for (let j = 0; j < 6 && !moved && run === spRun; j++) { await new Promise((r) => setTimeout(r, 500)); await spPoll(); moved = !!sp.now && sp.now.uri !== was; }
+      }
+      if (run !== spRun || there()) break;
+      if (!moved) break;
+    }
+    if (run !== spRun) return;
+    spSay('');
+    if (!there()) spPlay({ uris: rest });   // the player didn't follow: play it from there
+  }
 
   // ---- Liked Songs ----
   async function spCheckLiked(uri) {
@@ -15210,23 +15628,36 @@ let refreshReasoning = () => {};
     try { list = await spDevices(); } catch (e) { problem = e.message; }
     if (!spPopIs(spq('dev'))) return;
     sp.pop.innerHTML = '';
-    spPopItem('This tab' + (sp.localFail ? ' (not available)' : ''), () => { spPopClose(true); if (sp.localFail) { spSay(sp.localFail); return; } spMove(null); }, !sp.device);
+    spPopItem('This tab' + (sp.localFail ? ' (not available)' : ''), () => {
+      spPopClose(true);
+      if (sp.localFail) { sp.failFinal = false; sp.initTries = sp.authTries = 0; spSay(SP_READY); spRenew(); }   // they want it here: try again
+      spMove(null);
+    }, !sp.device);
     list.forEach((d) => spPopItem(d.name, () => { spPopClose(true); spMove({ id: d.id, name: d.name }); }, !!sp.device && sp.device.id === d.id));
     sp.pop.appendChild(spEl('p', '', problem || (ON_PHONE ? 'The Spotify app on this phone keeps playing when Saints Service is closed. Open it once to see it here.' : 'Open Spotify on a phone or computer to see it here.')));
     sp.pop.replaced();
   }));
   async function spMove(device) {
-    const id = device ? device.id : await spLocalReady();
-    if (!id) { spSay(sp.localFail || 'The player isn’t ready yet.'); return; }
+    const run = ++spRun, old = () => run !== spRun || !sp.on;
+    let id = device ? device.id : (await spLocalReady()) || (!old() && !sp.localFail && (await spRenew())) || '';
+    if (old()) return;
+    if (!id) { spSay(sp.localFail || SP_NO); return; }
+    spClear();
     sp.device = device; sp.here = !device;
-    if (sp.now) {
-      try { await spApi('/me/player', {}, 'PUT', { device_ids: [id], play: !sp.now.paused }); if (sp.now) { sp.now.local = false; sp.now.deviceId = id; } setTimeout(spPoll, 900); }
-      catch (e) { spSay(e.message); }
+    for (let i = 1; sp.now; i++) {
+      try { await spApi('/me/player', {}, 'PUT', { device_ids: [id], play: !sp.now.paused }); if (sp.now) { sp.now.local = false; sp.now.deviceId = id; } setTimeout(spPoll, 900); break; }
+      catch (e) {
+        if (old()) return;
+        if (i > 4 || !(spBusy(e) || e.status === 404)) { spSay(e.status === 404 ? (device ? device.name + ' isn’t there any more.' : SP_NO) : e.message); if (device) sp.device = null; break; }
+        await spNap(500 * i);
+        if (!device && e.status === 404 && i > 1 && (await spListed()) === false) id = (await spRenew()) || id;
+        if (old()) return;
+      }
     }
     spRenderNow();
   }
   function spTrackMenu(t) {
-    spPopItem('Add to queue', async () => { spPopClose(true); const dev = spDevice(); try { await spApi('/me/player/queue', { uri: t.uri, device_id: dev }, 'POST'); showToast('Added to the queue.'); } catch (e) { showToast(e.status === 404 ? 'Play something first, then add to the queue.' : e.message, { type: 'danger' }); } });
+    spPopItem('Add to queue', () => { spPopClose(true); spAddSong(t); });
     spPopItem('Save to Liked Songs', () => { spPopClose(true); spSave(t.uri, true); });
     const mine = sp.playlists.filter((p) => p.collaborative || (p.owner && sp.me && p.owner.id === sp.me.id));
     if (mine.length) spPopItem('Add to a playlist…', () => {
@@ -15289,14 +15720,10 @@ let refreshReasoning = () => {};
       const got = [spCards('Playlists', pls && pls.items, spCardOf.playlist), spCards('Albums', ((albums && albums.items) || []).map((x) => x && x.album), spCardOf.album), spCards('Artists', artists && artists.artists && artists.artists.items, spCardOf.artist)];
       if (!got.some(Boolean)) { if (pls && pls.failed) throw pls.failed; spNote('Playlists, albums and artists you save show up here.'); }
     },
-    async queue(live) {
-      const d = (await spApi('/me/player/queue')) || {};
-      if (!live()) return;
+    async queue() {
       spTitle('Queue', 'h2');
-      const next = (d.queue || []).filter(Boolean);
-      if (d.currently_playing) { spTitle('Now playing'); spRows(spList(), [d.currently_playing], () => spq('pp').click()); }
-      if (next.length) { spTitle('Next up'); spRows(spList(), next, (i) => spPlayFrom(next, i)); }
-      if (!d.currently_playing && !next.length) spNote('Nothing is queued. Play something, then add songs with ⋮.');
+      sp.main.appendChild(spQueueView().el);
+      spDrawQueue(); spLoadQueue();
     },
     async playlist(live, id) {
       const p = await spApi('/playlists/' + id);
@@ -15603,7 +16030,7 @@ let refreshReasoning = () => {};
         const n = st.now, fail = st.status.textContent;
         const done = n && !n.paused && n.at > since && (n.uri !== before || Date.now() - since > 1500) ? 'playing'
           : st.frame && st.frame.classList.contains('ask') ? 'tap'
-            : fail && !/^Getting the player/.test(fail) ? fail : Date.now() > end ? 'It was asked to play, but the sound hasn’t started yet.' : '';
+            : fail && ![SP_READY, SP_WAIT].includes(fail) ? fail : Date.now() > end ? 'It was asked to play, but the sound hasn’t started yet.' : '';
         if (done) { clearInterval(t); res(done); }
       }, 120);
     });
@@ -15705,21 +16132,6 @@ let refreshReasoning = () => {};
     }
   }
   const byOf = (x) => x.name + (x.by ? ' by ' + x.by : '');
-  // Puts songs in line behind the current one. → '', 'idle' (there is no
-  // music to put them behind) or what went wrong.
-  async function spQueue(uris) {
-    for (const uri of uris) {
-      for (let i = 0; ; i++) {
-        try { await spApi('/me/player/queue', { uri, device_id: spDevice() }, 'POST'); break; }
-        catch (e) {
-          if (e.status !== 404) return e.message;
-          if (i > 1) return uri === uris[0] ? 'idle' : 'Spotify only took some of the songs.';
-          await new Promise((r) => setTimeout(r, 700));   // it may only just have started
-        }
-      }
-    }
-    return '';
-  }
   let adding = 0;
   function amQueue(songs, next) {
     if (!am.frame || !am.localId) return Promise.resolve('idle');
@@ -15777,14 +16189,14 @@ let refreshReasoning = () => {};
     // Sent to the player here, or through Spotify to wherever it plays.
     const failed = (why) => ({ say: 'That didn’t work: ' + (why || name + ' didn’t answer.') });
     const viaSpotify = async (verb, method, query) => {
-      try { await spApi('/me/player/' + verb, { ...query, device_id: spDevice() }, method); return ''; }
+      try { await spSend(verb, method, query, { once: method === 'POST' }); return ''; }
       catch (e) { return e.status === 404 ? 'nothing is playing on Spotify right now.' : e.message; }
     };
     const set = (k, v) => { if (st.now) { st.now[k] = v; kit.renderNow(); } };
     if (act === 'pause' || act === 'resume') {
       const stop = act === 'pause';
       if (st.now.paused !== stop) {
-        if (mine) kit.post('toggle'); else { const bad = await viaSpotify(stop ? 'pause' : 'play', 'PUT', {}); if (bad) return failed(bad); set('paused', stop); }
+        if (mine) (kit === spKit ? spHop : kit.post)('toggle'); else { const bad = await viaSpotify(stop ? 'pause' : 'play', 'PUT', {}); if (bad) return failed(bad); set('paused', stop); }
         if (mine && !(await streamUntil(kit, (n) => n.paused === stop))) {
           if (stop) return failed();
           return (await streamInsist(kit)) === 'playing' ? tell('Now playing ' + song() + ' on ' + name) : tell(song() + ' on ' + name + ' starts at your next touch');
@@ -15793,7 +16205,7 @@ let refreshReasoning = () => {};
       return tell((stop ? 'Paused ' : 'Now playing ') + song() + ' on ' + name);
     }
     if (SKIPS.includes(act)) {
-      if (mine) kit.post(act); else { const bad = await viaSpotify(act, 'POST', {}); if (bad) return failed(bad); }
+      if (mine) (kit === spKit ? spHop : kit.post)(act); else { const bad = await viaSpotify(act, 'POST', {}); if (bad) return failed(bad); }
       const moved = await streamUntil(kit, (n) => n.uri !== was && !n.paused, act === 'next' ? 5000 : 2500);
       if (!st.now) return tell('That was the last song on ' + name);
       return moved || act === 'previous' ? tell('Now playing ' + song() + ' on ' + name) : tell('Skipped ahead on ' + name);

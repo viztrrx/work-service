@@ -24,6 +24,10 @@
 // ends, they disconnect, or they lose the role, so this is not a relay for
 // anyone who finds the address. A browser may only use it from the player page
 // itself (sameSite below), and it reaches the service's own hosts only.
+//
+// When something fails on the way, it is tried again: by the shim when the
+// Worker can't be reached, by the Worker when the service can't (persist), and
+// a song that breaks off halfway is picked up where it stopped (steady).
 
 const MAX_UP = 4 * 1024 * 1024;   // the player sends small things: licences, clicks
 
@@ -41,15 +45,27 @@ function map(u){
   if(x.origin===O||x.origin===W)return x.pathname.indexOf(B)===0?u:out+B+SDK+rest;
   return (ws||/^https?:$/.test(x.protocol))&&H.test(x.hostname)?out+B+x.hostname+rest:u;
 }
-var F=G.fetch;
+var F0=G.fetch;
+function off(s){return !!(s&&s.aborted);}
+function F(g,i,o){
+  var R=G.Request&&i instanceof G.Request,b=o&&o.body,sig=(o&&o.signal)||(R&&i.signal);
+  if(b&&G.ReadableStream&&b instanceof G.ReadableStream)return F0.call(G,i,o);
+  function go(n){
+    return F0.call(G,R&&n<3?i.clone():i,o).catch(function(e){
+      if(n>=3||off(sig)||(e&&e.name==='AbortError'))throw e;
+      return new Promise(function(r){setTimeout(r,[400,1200,3000][n]);}).then(function(){if(off(sig))throw e;return go(n+1);});
+    });
+  }
+  return go(0);
+}
 G.fetch=function(i,o){
   if(G.Request&&i instanceof G.Request){
     var m=map(i.url);
-    if(m===i.url)return F.call(G,i,o);
-    if(!i.body)return F.call(G,new Request(m,i),o);
-    return i.arrayBuffer().then(function(b){return F.call(G,m,Object.assign({method:i.method,headers:i.headers,body:b,credentials:i.credentials,signal:i.signal},o||{}));});
+    if(m===i.url)return F(G,i,o);
+    if(!i.body)return F(G,new Request(m,i),o);
+    return i.arrayBuffer().then(function(b){return F(G,m,Object.assign({method:i.method,headers:i.headers,body:b,credentials:i.credentials,signal:i.signal},o||{}));});
   }
-  return F.call(G,map(i),o);
+  return F(G,map(i),o);
 };
 if(G.XMLHttpRequest){var open=XMLHttpRequest.prototype.open;XMLHttpRequest.prototype.open=function(){var a=[].slice.call(arguments);a[1]=map(a[1]);return open.apply(this,a);};}
 ['WebSocket','EventSource','Worker','SharedWorker'].forEach(function(n){if(G[n])G[n]=new Proxy(G[n],{construct:function(T,a){a=[].slice.call(a);a[0]=map(a[0]);return Reflect.construct(T,a);}});});
@@ -73,6 +89,68 @@ export const RELAY_CSP = "default-src 'none'; script-src 'self' 'unsafe-inline' 
 const DROP_UP = /^(?:host|cookie|origin|referer|connection|upgrade|content-length|accept-encoding|cf-.*|x-forwarded-.*|x-real-ip|true-client-ip|cdn-loop|x-gpa-.*|sec-.*)$/i;
 // … and what never comes back from it onto our address.
 const DROP_DOWN = /^(?:set-cookie|content-encoding|content-length|transfer-encoding|content-security-policy.*|x-frame-options|x-xss-protection|access-control-.*|cross-origin-.*|strict-transport-security|service-worker-allowed|clear-site-data|report-to|reporting-endpoints|nel|alt-svc|link|refresh|location|permissions-policy|server-timing)$/i;
+
+// ---- Trying again ----
+const nap = (ms) => new Promise((res) => setTimeout(res, ms));
+const NAPS = [250, 800, 2000];
+const HEAD_MS = 20e3;   // how long the service may take to start answering
+// One request, sent again when the service can't be reached or is having a bad
+// moment. What the player sends is safe to send twice, but a POST it did get
+// (it answered, with an error) only for licences.
+export async function persist(target, init) {
+  const twice = init.method !== 'POST' || /licen[sc]e/i.test(target);
+  for (let i = 0; ; i++) {
+    const stop = new AbortController(), t = setTimeout(() => stop.abort(), HEAD_MS);
+    let r = null, bad = null;
+    try { r = await fetch(target, { ...init, signal: stop.signal }); } catch (e) { bad = e; }
+    clearTimeout(t);
+    const wait = r && r.status === 429 ? Number(r.headers.get('Retry-After') || 1) * 1000 : NAPS[i];
+    const again = bad || (twice && /^(?:429|500|502|503|504|52\d)$/.test(r.status) && wait <= 3000);
+    if (!again || i >= NAPS.length) { if (bad) throw bad; return r; }
+    if (r && r.body) r.body.cancel().catch(() => {});
+    await nap(Math.max(wait, NAPS[i]));
+  }
+}
+// A song's bytes. If the connection to the service breaks halfway, the rest is
+// asked for from where it stopped, so the player never notices.
+function steady(up, target, headers) {
+  const size = Number(up.headers.get('Content-Length')), range = /^bytes (\d+)-(\d+)\//.exec(up.headers.get('Content-Range') || '');
+  const whole = up.status === 200 && /bytes/i.test(up.headers.get('Accept-Ranges') || '');
+  if (!up.body || !size || up.headers.get('Content-Encoding') || !(whole || (up.status === 206 && range))) return up.body;
+  const first = range ? Number(range[1]) : 0, last = first + size - 1, tag = up.headers.get('ETag');
+  const { readable, writable } = typeof FixedLengthStream === 'function' ? new FixedLengthStream(size) : new TransformStream();
+  (async () => {
+    const out = writable.getWriter();
+    let reader = up.body.getReader(), got = 0, left = 4;
+    for (;;) {
+      let part;
+      try {
+        part = await reader.read();
+        if (part.done && got < size) throw new Error('cut off');
+      } catch (e) {
+        let next = null;
+        while (!next && left-- > 0) {
+          await nap(NAPS[3 - left] || 250);
+          const h = new Headers(headers);
+          h.set('Range', 'bytes=' + (first + got) + '-' + last);
+          if (tag && !/^W\//.test(tag)) h.set('If-Range', tag);
+          try { next = await fetch(target, { headers: h, redirect: 'manual' }); } catch (e2) { continue; }
+          const from = /^bytes (\d+)-/.exec(next.headers.get('Content-Range') || '');
+          if (next.status !== 206 || !from || Number(from[1]) !== first + got || !next.body) { if (next.body) next.body.cancel().catch(() => {}); next = null; }
+        }
+        if (!next) { out.abort(e).catch(() => {}); return; }
+        reader = next.body.getReader();
+        continue;
+      }
+      if (part.done) { out.close().catch(() => {}); return; }
+      const bytes = part.value.subarray(0, size - got);
+      try { await out.write(bytes); } catch (e) { reader.cancel().catch(() => {}); return; }   // the player doesn't want it any more
+      got += bytes.byteLength;
+      if (got >= size) { reader.cancel().catch(() => {}); out.close().catch(() => {}); return; }
+    }
+  })();
+  return readable;
+}
 export const refuse = (status, text) => new Response(text, { status, headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' } });
 
 // Browsers say where a request came from, and a page can't change that: only
@@ -126,8 +204,13 @@ export function makeRelay(o) {
       headers.set('Upgrade', 'websocket');
       const proto = req.headers.get('Sec-WebSocket-Protocol');
       if (proto) headers.set('Sec-WebSocket-Protocol', proto);
-      let up;
-      try { up = await fetch(target, { headers }); } catch (e) { return refuse(502, 'Couldn’t reach ' + o.name + '.'); }
+      let up = null;
+      for (let i = 0; ; i++) {
+        try { up = await fetch(target, { headers }); } catch (e) { up = null; }
+        if ((up && (up.webSocket || up.status < 500)) || i >= NAPS.length) break;
+        await nap(NAPS[i]);
+      }
+      if (!up) return refuse(502, 'Couldn’t reach ' + o.name + '.');
       if (!up.webSocket) return refuse(502, o.name + ' didn’t open the connection (' + up.status + ').');
       const back = up.headers.get('Sec-WebSocket-Protocol');
       return new Response(null, { status: 101, webSocket: up.webSocket, headers: back ? { 'Sec-WebSocket-Protocol': back } : {} });
@@ -136,7 +219,7 @@ export function makeRelay(o) {
     const body = req.method === 'GET' || req.method === 'HEAD' ? undefined : await req.arrayBuffer();
     if (body && body.byteLength > MAX_UP) return refuse(413, 'Too big.');
     let up;
-    try { up = await fetch(target, { method: req.method, headers, body, redirect: 'manual' }); } catch (e) { return refuse(502, 'Couldn’t reach ' + o.name + '.'); }
+    try { up = await persist(target, { method: req.method, headers, body, redirect: 'manual' }); } catch (e) { return refuse(502, 'Couldn’t reach ' + o.name + '.'); }
     const out = new Headers();
     for (const [k, v] of up.headers) if (!DROP_DOWN.test(k)) out.append(k, v);
     if (!up.headers.get('Content-Encoding') && up.headers.get('Content-Length')) out.set('Content-Length', up.headers.get('Content-Length'));
@@ -175,7 +258,8 @@ export function makeRelay(o) {
       out.delete('Content-Length');
       return new Response(mapList(await up.text(), base, host), { status: up.status, headers: out });
     }
-    return new Response([204, 205, 304].includes(up.status) ? null : up.body, { status: up.status, headers: out });
+    const sound = req.method === 'GET' && up.ok && /^(?:audio|video)\/|octet-stream/.test(type);
+    return new Response([204, 205, 304].includes(up.status) ? null : sound ? steady(up, target, headers) : up.body, { status: up.status, headers: out });
   }
   return { relay, relayHost, relayShim };
 }
