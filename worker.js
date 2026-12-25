@@ -9,6 +9,7 @@ import { parseYouTubeLink, videoDetails, rightsNote } from './web/mp3.js';
 import { smsReady, normPhone, prettyPhone, sendSms, telnyxSignatureOk, smsKeyword, namesList } from './web/sms.js';
 import { appleApi, applePages, userKey as appleKey } from './web/apple.js';
 import { spotifyApi, spotifyPages, userKey as spotifyKey } from './web/spotify.js';
+import { forgetMcp, mcpApi, mcpPages } from './web/mcp.js';
 import { readPlaylist, readLists, writeLists, newList, listSummary, publicList, searchYouTube, matchCacheKey, LISTS_MAX, MATCH_BATCH, MATCH_SCAN } from './web/playlists.js';
 import { audiusSearch, audiusStream, listLibrary, addToLibrary, removeFromLibrary, serveLibraryFile, audioKind, listMine, mineUsage, addToMine, removeFromMine, editMine, editLibrary, MINE_DAILY_UPLOADS } from './web/music.js';
 import { PUSH_CATEGORIES, userAlertDefs, getUserPrefs, setUserPrefs, vapidKeys, validSubscription, addSubscription, updateSubscription, removeSubscription, getSubscription, sendPush, notifyOwner, ownerTime, cleanCategories, anySubscriberWants,
@@ -255,7 +256,9 @@ const aiToolsOf = (cfg) => {
 // Only these tools reach OpenAI (never code_interpreter, file_search,
 // computer use or remote MCP servers, which would run on the owner's key).
 // Ask AI's own tools that go to the web: off together with web search.
-const WEB_FUNCTIONS = new Set(['open_page', 'find_images', 'show_images']);
+const WEB_FUNCTIONS = new Set(['open_page', 'find_images', 'show_images', 'view_image']);
+// How many tools one request may offer (Ask AI's own, and those it fetched from connections).
+const AI_TOOLS_MAX = 72;
 const AI_TOOL_TYPES = new Set(['web_search', 'web_search_preview', 'image_generation', 'function']);
 // Pictures for a few words: [{ url, thumb, title, page, by, license }].
 // Wikimedia serves small versions in these widths only (others: 429).
@@ -1220,6 +1223,138 @@ async function streamMayUse(env, user) {
   return !!acct && !acct.disabled && acct.role === 'admin' && !(mod && mod.state === 'blocked');
 }
 
+// /read fetches a URL on the server's behalf, which makes it an obvious
+// lever for reaching things the caller cannot reach directly: cloud
+// metadata endpoints, private RFC1918 addresses, loopback, and internal
+// hostnames resolvable only from inside a network the worker can see.
+// Only public http(s) hosts are allowed, and every redirect hop is
+// re-checked rather than trusted.
+// Names that resolve somewhere private. Matched after the trailing root dot
+// is stripped — "metadata.google.internal." and "localhost." resolve to the
+// same place as the dotless spellings, and an anchored pattern that forgets
+// that is defeated by one character.
+const PRIVATE_HOST_RE = /^(localhost|.*\.local|.*\.internal|.*\.localdomain|.*\.home\.arpa|metadata(\..*)?|instance-data(\..*)?)$/i;
+
+// Decides whether a 32-bit IPv4 value is somewhere we refuse to fetch from.
+const isPrivateIPv4Value = (v) => {
+  const a = (v >>> 24) & 255, b = (v >>> 16) & 255;
+  if (a === 0 || a === 10 || a === 127) return true;   // this-network, private, loopback
+  if (a === 169 && b === 254) return true;             // link-local, incl. 169.254.169.254
+  if (a === 172 && b >= 16 && b <= 31) return true;    // private
+  if (a === 192 && b === 168) return true;             // private
+  if (a === 192 && b === 0) return true;               // 192.0.0.0/24, 192.0.2.0/24
+  if (a === 100 && b >= 64 && b <= 127) return true;   // carrier-grade NAT
+  if (a >= 224) return true;                           // multicast and reserved
+  return false;
+};
+// Parses the shorthand forms a resolver accepts — "127.1", "0177.0.0.1",
+// "0x7f000001", "2130706433". The URL parser normalizes most of these
+// already, but it is the only thing that does, so this does not rely on it.
+// Returns a 32-bit value, or null when the host is not an IPv4 literal.
+const parseIPv4Loose = (host) => {
+  const parts = host.split('.');
+  if (parts.length < 1 || parts.length > 4) return null;
+  const nums = [];
+  for (const p of parts) {
+    if (p === '') return null;
+    let n;
+    if (/^0x[0-9a-f]+$/i.test(p)) n = parseInt(p.slice(2), 16);
+    else if (/^0[0-7]+$/.test(p)) n = parseInt(p, 8);
+    else if (/^[0-9]+$/.test(p)) n = parseInt(p, 10);
+    else return null;
+    if (!Number.isFinite(n) || n < 0) return null;
+    nums.push(n);
+  }
+  for (let i = 0; i < nums.length - 1; i++) if (nums[i] > 255) return null;
+  const lastMax = Math.pow(256, 4 - (nums.length - 1)) - 1;
+  if (nums[nums.length - 1] > lastMax) return null;
+  let value = 0;
+  for (let i = 0; i < nums.length - 1; i++) value += nums[i] * Math.pow(256, 3 - i);
+  value += nums[nums.length - 1];
+  return value >>> 0;
+};
+// Expands an IPv6 literal (with or without brackets, "::" compression, or a
+// trailing dotted-quad) into its eight 16-bit groups. Returns null if it
+// isn't a well-formed IPv6 address.
+const parseIPv6 = (raw) => {
+  let h = String(raw).replace(/^\[|\]$/g, '').toLowerCase();
+  if (!h.includes(':')) return null;
+  h = h.split('%')[0];                                   // drop any zone id
+  let tail4 = null;
+  const lastColon = h.lastIndexOf(':');
+  const afterColon = h.slice(lastColon + 1);
+  if (afterColon.includes('.')) {
+    const v4 = parseIPv4Loose(afterColon);
+    if (v4 === null) return null;
+    tail4 = [(v4 >>> 16) & 0xffff, v4 & 0xffff];
+    h = h.slice(0, lastColon + 1) + '0:0';
+  }
+  const halves = h.split('::');
+  if (halves.length > 2) return null;
+  const toGroups = (s) => (s === '' ? [] : s.split(':').map((g) => {
+    if (!/^[0-9a-f]{1,4}$/.test(g)) return NaN;
+    return parseInt(g, 16);
+  }));
+  let groups;
+  if (halves.length === 2) {
+    const head = toGroups(halves[0]);
+    const tail = toGroups(halves[1]);
+    const fill = 8 - head.length - tail.length;
+    if (fill < 0) return null;
+    groups = [...head, ...new Array(fill).fill(0), ...tail];
+  } else {
+    groups = toGroups(halves[0]);
+  }
+  if (groups.length !== 8 || groups.some((g) => !Number.isFinite(g))) return null;
+  if (tail4) { groups[6] = tail4[0]; groups[7] = tail4[1]; }
+  return groups;
+};
+const isPrivateIPv6Groups = (g) => {
+  const allZeroPrefix = g.slice(0, 5).every((x) => x === 0);
+  if (g.every((x) => x === 0)) return true;                      // ::
+  if (allZeroPrefix && g[5] === 0 && g[6] === 0 && g[7] === 1) return true;  // ::1
+  // IPv4-mapped (::ffff:a.b.c.d) and IPv4-compatible (::a.b.c.d): the
+  // address that actually gets dialled is the embedded IPv4 one, so it has
+  // to be judged as IPv4. new URL() rewrites ::ffff:127.0.0.1 into
+  // ::ffff:7f00:1, so string-matching on "::ffff:" misses it entirely.
+  if (allZeroPrefix && (g[5] === 0xffff || g[5] === 0)) {
+    return isPrivateIPv4Value((((g[6] << 16) >>> 0) + g[7]) >>> 0);
+  }
+  if (g[0] === 0x64 && g[1] === 0xff9b) {                        // NAT64 translation
+    return isPrivateIPv4Value((((g[6] << 16) >>> 0) + g[7]) >>> 0);
+  }
+  if ((g[0] & 0xfe00) === 0xfc00) return true;                   // unique local fc00::/7
+  if ((g[0] & 0xffc0) === 0xfe80) return true;                   // link-local fe80::/10
+  if ((g[0] & 0xff00) === 0xff00) return true;                   // multicast ff00::/8
+  return false;
+};
+// Returns a URL object to fetch, or null when the target must be refused.
+// Everything ambiguous fails closed: a host that looks like a number but
+// cannot be parsed as one is refused rather than passed through as a name.
+const safeTargetUrl = (raw) => {
+  let u;
+  try { u = new URL(String(raw)); } catch (e) { return null; }
+  if (u.protocol !== 'http:' && u.protocol !== 'https:') return null;
+  if (u.username || u.password) return null;
+  let host = u.hostname.toLowerCase();
+  if (!host) return null;
+  if (host.startsWith('[')) {                                    // IPv6 literal
+    const groups = parseIPv6(host);
+    if (!groups) return null;
+    return isPrivateIPv6Groups(groups) ? null : u;
+  }
+  host = host.replace(/\.+$/, '');                               // "localhost." === "localhost"
+  if (!host) return null;
+  const lastLabel = host.slice(host.lastIndexOf('.') + 1);
+  if (/^(0x[0-9a-f]+|[0-9]+)$/i.test(lastLabel)) {               // numeric host = IPv4 literal
+    const v = parseIPv4Loose(host);
+    if (v === null) return null;
+    return isPrivateIPv4Value(v) ? null : u;
+  }
+  if (PRIVATE_HOST_RE.test(host)) return null;
+  return u;
+};
+
 const reqPath = (req) => new URL(req.url).pathname;
 async function handleRequest(req, env, ctx, operationReserved = false) {
     const proxy = await proxyRoute(req, env, ctx);
@@ -1236,6 +1371,11 @@ async function handleRequest(req, env, ctx, operationReserved = false) {
     const streamPages = { spotify: spotifyPages, apple: applePages }[(/^\/(spotify|apple)\//.exec(reqPath(req)) || [])[1]];
     if (streamPages && req.method !== 'OPTIONS') {
       const page = await streamPages(req, env, new URL(req.url), { mayUse: (u) => streamMayUse(env, u) });
+      if (page) return page;
+    }
+    // Ask AI's connections: signing in to one (the rest of /mcp/* is further down).
+    if (reqPath(req).startsWith('/mcp/oauth/') && req.method !== 'OPTIONS') {
+      const page = await mcpPages(req, env, new URL(req.url), { mayUse: (u) => streamMayUse(env, u), safeUrl: safeTargetUrl });
       if (page) return page;
     }
     const cors = CORS_HEADERS;
@@ -1947,138 +2087,6 @@ async function handleRequest(req, env, ctx, operationReserved = false) {
     };
 
     // ---- SSRF guard for /read ----------------------------------------------
-    // /read fetches a URL on the server's behalf, which makes it an obvious
-    // lever for reaching things the caller cannot reach directly: cloud
-    // metadata endpoints, private RFC1918 addresses, loopback, and internal
-    // hostnames resolvable only from inside a network the worker can see.
-    // Only public http(s) hosts are allowed, and every redirect hop is
-    // re-checked rather than trusted.
-    // Names that resolve somewhere private. Matched after the trailing root dot
-    // is stripped — "metadata.google.internal." and "localhost." resolve to the
-    // same place as the dotless spellings, and an anchored pattern that forgets
-    // that is defeated by one character.
-    const PRIVATE_HOST_RE = /^(localhost|.*\.local|.*\.internal|.*\.localdomain|.*\.home\.arpa|metadata(\..*)?|instance-data(\..*)?)$/i;
-
-    // Decides whether a 32-bit IPv4 value is somewhere we refuse to fetch from.
-    const isPrivateIPv4Value = (v) => {
-      const a = (v >>> 24) & 255, b = (v >>> 16) & 255;
-      if (a === 0 || a === 10 || a === 127) return true;   // this-network, private, loopback
-      if (a === 169 && b === 254) return true;             // link-local, incl. 169.254.169.254
-      if (a === 172 && b >= 16 && b <= 31) return true;    // private
-      if (a === 192 && b === 168) return true;             // private
-      if (a === 192 && b === 0) return true;               // 192.0.0.0/24, 192.0.2.0/24
-      if (a === 100 && b >= 64 && b <= 127) return true;   // carrier-grade NAT
-      if (a >= 224) return true;                           // multicast and reserved
-      return false;
-    };
-    // Parses the shorthand forms a resolver accepts — "127.1", "0177.0.0.1",
-    // "0x7f000001", "2130706433". The URL parser normalizes most of these
-    // already, but it is the only thing that does, so this does not rely on it.
-    // Returns a 32-bit value, or null when the host is not an IPv4 literal.
-    const parseIPv4Loose = (host) => {
-      const parts = host.split('.');
-      if (parts.length < 1 || parts.length > 4) return null;
-      const nums = [];
-      for (const p of parts) {
-        if (p === '') return null;
-        let n;
-        if (/^0x[0-9a-f]+$/i.test(p)) n = parseInt(p.slice(2), 16);
-        else if (/^0[0-7]+$/.test(p)) n = parseInt(p, 8);
-        else if (/^[0-9]+$/.test(p)) n = parseInt(p, 10);
-        else return null;
-        if (!Number.isFinite(n) || n < 0) return null;
-        nums.push(n);
-      }
-      for (let i = 0; i < nums.length - 1; i++) if (nums[i] > 255) return null;
-      const lastMax = Math.pow(256, 4 - (nums.length - 1)) - 1;
-      if (nums[nums.length - 1] > lastMax) return null;
-      let value = 0;
-      for (let i = 0; i < nums.length - 1; i++) value += nums[i] * Math.pow(256, 3 - i);
-      value += nums[nums.length - 1];
-      return value >>> 0;
-    };
-    // Expands an IPv6 literal (with or without brackets, "::" compression, or a
-    // trailing dotted-quad) into its eight 16-bit groups. Returns null if it
-    // isn't a well-formed IPv6 address.
-    const parseIPv6 = (raw) => {
-      let h = String(raw).replace(/^\[|\]$/g, '').toLowerCase();
-      if (!h.includes(':')) return null;
-      h = h.split('%')[0];                                   // drop any zone id
-      let tail4 = null;
-      const lastColon = h.lastIndexOf(':');
-      const afterColon = h.slice(lastColon + 1);
-      if (afterColon.includes('.')) {
-        const v4 = parseIPv4Loose(afterColon);
-        if (v4 === null) return null;
-        tail4 = [(v4 >>> 16) & 0xffff, v4 & 0xffff];
-        h = h.slice(0, lastColon + 1) + '0:0';
-      }
-      const halves = h.split('::');
-      if (halves.length > 2) return null;
-      const toGroups = (s) => (s === '' ? [] : s.split(':').map((g) => {
-        if (!/^[0-9a-f]{1,4}$/.test(g)) return NaN;
-        return parseInt(g, 16);
-      }));
-      let groups;
-      if (halves.length === 2) {
-        const head = toGroups(halves[0]);
-        const tail = toGroups(halves[1]);
-        const fill = 8 - head.length - tail.length;
-        if (fill < 0) return null;
-        groups = [...head, ...new Array(fill).fill(0), ...tail];
-      } else {
-        groups = toGroups(halves[0]);
-      }
-      if (groups.length !== 8 || groups.some((g) => !Number.isFinite(g))) return null;
-      if (tail4) { groups[6] = tail4[0]; groups[7] = tail4[1]; }
-      return groups;
-    };
-    const isPrivateIPv6Groups = (g) => {
-      const allZeroPrefix = g.slice(0, 5).every((x) => x === 0);
-      if (g.every((x) => x === 0)) return true;                      // ::
-      if (allZeroPrefix && g[5] === 0 && g[6] === 0 && g[7] === 1) return true;  // ::1
-      // IPv4-mapped (::ffff:a.b.c.d) and IPv4-compatible (::a.b.c.d): the
-      // address that actually gets dialled is the embedded IPv4 one, so it has
-      // to be judged as IPv4. new URL() rewrites ::ffff:127.0.0.1 into
-      // ::ffff:7f00:1, so string-matching on "::ffff:" misses it entirely.
-      if (allZeroPrefix && (g[5] === 0xffff || g[5] === 0)) {
-        return isPrivateIPv4Value((((g[6] << 16) >>> 0) + g[7]) >>> 0);
-      }
-      if (g[0] === 0x64 && g[1] === 0xff9b) {                        // NAT64 translation
-        return isPrivateIPv4Value((((g[6] << 16) >>> 0) + g[7]) >>> 0);
-      }
-      if ((g[0] & 0xfe00) === 0xfc00) return true;                   // unique local fc00::/7
-      if ((g[0] & 0xffc0) === 0xfe80) return true;                   // link-local fe80::/10
-      if ((g[0] & 0xff00) === 0xff00) return true;                   // multicast ff00::/8
-      return false;
-    };
-    // Returns a URL object to fetch, or null when the target must be refused.
-    // Everything ambiguous fails closed: a host that looks like a number but
-    // cannot be parsed as one is refused rather than passed through as a name.
-    const safeTargetUrl = (raw) => {
-      let u;
-      try { u = new URL(String(raw)); } catch (e) { return null; }
-      if (u.protocol !== 'http:' && u.protocol !== 'https:') return null;
-      if (u.username || u.password) return null;
-      let host = u.hostname.toLowerCase();
-      if (!host) return null;
-      if (host.startsWith('[')) {                                    // IPv6 literal
-        const groups = parseIPv6(host);
-        if (!groups) return null;
-        return isPrivateIPv6Groups(groups) ? null : u;
-      }
-      host = host.replace(/\.+$/, '');                               // "localhost." === "localhost"
-      if (!host) return null;
-      const lastLabel = host.slice(host.lastIndexOf('.') + 1);
-      if (/^(0x[0-9a-f]+|[0-9]+)$/i.test(lastLabel)) {               // numeric host = IPv4 literal
-        const v = parseIPv4Loose(host);
-        if (v === null) return null;
-        return isPrivateIPv4Value(v) ? null : u;
-      }
-      if (PRIVATE_HOST_RE.test(host)) return null;
-      return u;
-    };
-
     // Human-friendly code: uppercase, no 0/O/1/I/L ambiguity.
     const genCode = () => {
       const chars = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
@@ -3962,7 +3970,7 @@ async function handleRequest(req, env, ctx, operationReserved = false) {
         // The Scramjet proxy served here (see proxyRoute); ready once built.
         proxy: { base: PROXY_BASE, ready: await proxyReady(env) },
         routes: [
-          '/spotify/*', '/apple/*',
+          '/spotify/*', '/apple/*', '/mcp/*',
           '/v1/*', '/read', '/images', '/track', '/proxy/log', '/status', '/active-count', '/health',
           '/chat/poll', '/chat/send', '/chat/react', '/chat/unsend', '/chat/report', '/chat/extras', '/games/score', '/games/leaderboard', '/unlock',
           '/dm/list', '/dm/people', '/dm/start', '/dm/group', '/dm/manage', '/dm/review', '/stats/public', '/notify/claim',
@@ -5132,7 +5140,8 @@ async function handleRequest(req, env, ctx, operationReserved = false) {
     // Tied to a Saints Service account, so it always takes a verified sign-in.
     // For the owner and admins, in the web app (/console/) and the downloaded
     // file (its requests say Origin: null). Connecting only starts in the app.
-    const stream = { '/spotify/': ['Spotify', spotifyApi], '/apple/': ['Apple Music', appleApi] }[(/^\/(?:spotify|apple)\//.exec(url.pathname) || [])[0]];
+    // The same goes for Ask AI's connections (web/mcp.js).
+    const stream = { '/spotify/': ['Spotify', spotifyApi], '/apple/': ['Apple Music', appleApi], '/mcp/': ['Connections', mcpApi] }[(/^\/(?:spotify|apple|mcp)\//.exec(url.pathname) || [])[0]];
     if (stream) {
       const [name, api] = stream;
       const kv = env && env.TELEMETRY;
@@ -5144,9 +5153,9 @@ async function handleRequest(req, env, ctx, operationReserved = false) {
       if ((await resolve(kv, me)).state === 'blocked') return json({ ok: false, error: 'blocked by the owner' }, 403);
       // Verified without a session = the owner's own token or code.
       const session = await resolveSession();
-      if (!appStaffRole(session ? session.role : 'owner')) return json({ ok: false, staffOnly: true, error: name + ' is only for the owner and admins.' }, 403);
-      if (!fromApp() && req.headers.get('Origin') !== 'null') return json({ ok: false, error: name + ' works in the Saints Service web app and the downloaded file.' }, 403);
-      return api(req, env, url, { who: me, inApp: fromApp(), json });
+      if (!appStaffRole(session ? session.role : 'owner')) return json({ ok: false, staffOnly: true, error: name + (name === 'Connections' ? ' are' : ' is') + ' only for the owner and admins.' }, 403);
+      if (!fromApp() && req.headers.get('Origin') !== 'null') return json({ ok: false, error: name + (name === 'Connections' ? ' work' : ' works') + ' in the Saints Service web app and the downloaded file.' }, 403);
+      return api(req, env, url, { who: me, inApp: fromApp(), json, safeUrl: safeTargetUrl });
     }
 
     // ---- Music (Music tab): Audius search/streams and the shared library ----
@@ -6646,12 +6655,14 @@ async function handleRequest(req, env, ctx, operationReserved = false) {
           if (!a) return json({ error: 'no account' }, 404);
           await kv.delete(acctKey(u));
           for (const k of [spotifyKey(u), appleKey(u)]) await kv.delete(k);   // the next person with this name must not get their music
+          await forgetMcp(kv, u);   // … or their connections
           await logAudit(kv, { route: url.pathname, action: 'release', target: u });
           return json({ ok: true });
         }
         if (action === 'delete') {
           if (String(body.confirm || '') !== u) return json({ error: `type the username (${u}) to confirm` }, 400);
           for (const k of [acctKey(u), 'mem:u:' + u, 'mod:' + u, 'user:' + u, 'key:openai:' + u, 'proxylog:' + u, spotifyKey(u), appleKey(u)]) await kv.delete(k);
+          await forgetMcp(kv, u);
           await logAudit(kv, { route: url.pathname, action: 'delete', target: u });
           return json({ ok: true });
         }
@@ -7292,7 +7303,7 @@ async function handleRequest(req, env, ctx, operationReserved = false) {
           upstream = await fetch(safe.toString(), {
             headers: {
               'User-Agent': 'Mozilla/5.0 (compatible; AgentConsole/1.0; research reader)',
-              'Accept': 'text/html, text/plain;q=0.9'
+              'Accept': 'text/html, text/plain;q=0.9, application/json;q=0.8, */*;q=0.1'
             },
             redirect: 'manual',
             signal: AbortSignal.timeout(15000)
@@ -7311,7 +7322,7 @@ async function handleRequest(req, env, ctx, operationReserved = false) {
       if (!upstream) return json({ error: 'too many redirects' }, 502);
       if (upstream.status >= 400) return json({ error: `upstream returned ${upstream.status}` }, 502);
       const type = upstream.headers.get('content-type') || '';
-      if (!type.includes('text/html') && !type.includes('text/plain')) {
+      if (!/^\s*(?:text\/(?!event-stream)|application\/(?:[\w.+-]+\+)?(?:json|xml|x-ndjson|yaml|x-yaml)\b)/i.test(type)) {
         return json({ error: 'not an HTML/text page: ' + type.slice(0, 80) }, 415);
       }
       // Read at most MAX_BYTES and stop: a huge page or file must never be
@@ -7557,7 +7568,7 @@ async function handleRequest(req, env, ctx, operationReserved = false) {
           model = fallback;
         } else {
           await Promise.all([[keys.h, h, 7200], [keys.d, d, 3 * 86400], [keys.t, t, 3 * 86400]].map(([k, n, ttl]) => kv.put(k, String(n + 1), { expirationTtl: ttl })));
-          if (turnKey) await kv.put(turnKey, '16', { expirationTtl: 1800 });
+          if (turnKey) await kv.put(turnKey, '24', { expirationTtl: 1800 });
         }
       }
       if (model !== asked) {
@@ -7598,7 +7609,7 @@ async function handleRequest(req, env, ctx, operationReserved = false) {
       const asked = new Set(parsedBody.tools.map((t) => t && t.type));
       parsedBody.tools = parsedBody.tools.filter((t) => t && AI_TOOL_TYPES.has(t.type)
         && !((/^web_search/.test(t.type) || (t.type === 'function' && WEB_FUNCTIONS.has(t.name))) && !tools.webSearch) && !(t.type === 'image_generation' && imgWhy))
-        .slice(0, 20)
+        .slice(0, AI_TOOLS_MAX)
         .map((t) => (t.type === 'image_generation'
           ? { type: 'image_generation', partial_images: Math.min(3, Math.max(0, parseInt(t.partial_images, 10) || 0)),
             ...(/^(1024x1024|1024x1536|1536x1024|auto)$/.test(t.size || '') ? { size: t.size } : {}),

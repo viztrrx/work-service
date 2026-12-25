@@ -78,11 +78,23 @@ list (rounds 1–3) was finished and pushed.
   `SHELL_MODE` only; never in the profile/sync. The Worker's memory of facts
   (`mem:u:`) is unchanged: the harness has nothing like it.
   `tests/browser/ask-context.mjs`.
+- **Ask AI connections (MCP) + more tools (2026-12-24)**: owner and admins,
+  app and file only (same gate as Spotify in worker.js). `web/mcp-client.js` =
+  protocol (new 2026-07-28 stateless, old with session, SSE), `web/mcp.js` =
+  routes, KV (`mcp:` list, `mcps:` sealed secrets, `mcpt:` cached tools,
+  `mcpo:` sign-ins under way), OAuth (client.json document, then dynamic
+  registration, then own client ID). Console: search `mcpLoad`, `askRunner`,
+  `toolsOpen`. Tools are fetched (`tool_search`, `askFetched`, `askOffer`), so
+  `opts.tools` is a function; Worker takes up to `AI_TOOLS_MAX`. A connection's
+  tool OpenAI refuses goes to `badTools`. `test_page` = frame inside a frame
+  with `frame-src 'none'`, so a page can't leave with data; `guardLoops` stops
+  endless loops. Rounds are 24 now (also `prem:q:`). **Not yet run against the
+  real services in `MCP_KNOWN`** (their addresses are from their own docs).
 - **Ask AI tools + "play …" (2026-12-24)**: function tools in Ask AI only,
   modelled on DeepSeek Harness (MIT, credited). Pure parts in
   `web/ask-tools.js`, copied into script.js between `ask-tools` markers (test
   keeps them identical). Loop: `callOpenAIStream` → `openAITurn` (`opts.run`,
-  up to 16 rounds, sealed reasoning sent along, `toolRefusals` for models that
+  up to 24 rounds, sealed reasoning sent along, `toolRefusals` for models that
   refuse tools, then the `PLAY_MUSIC:` text line). `askRunner` runs the tools;
   `runSealed` = sandboxed frame + Worker, no network. Music: `playMusic()`,
   owner's rules: starts BY ITSELF, no play button and no "is this the one?";

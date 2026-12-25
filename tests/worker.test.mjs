@@ -520,7 +520,7 @@ test('a question that uses the console’s tools counts once against the big-mod
   assert.deepEqual(over.input.map((x) => x.type || x.role), ['user', 'function_call', 'function_call_output']);
   // Question one can go on, but not for ever.
   let went = 0; while (went < 40 && (await ask([user('one'), ...step])).model === 'gpt-6-astra') went++;
-  assert.equal(went, 10, '16 more in all');
+  assert.equal(went, 18, '24 more in all');
 });
 
 test('models OpenAI retired: a request, a saved setting or an allowlist naming one uses its replacement', async () => {
