@@ -52,11 +52,15 @@ function localProxyBase64(code) {
 // gives the file its Proxy tab: Saints Search running on the computer that
 // opened the file, through the Wisp server, with no web origin in between.
 // Left out, the file has no Proxy tab.
+// The loading screen's sky, stars and planet are the ones inside script.js
+// (scripts/embed-planet.mjs), so the console opens over the same picture.
 export function offlineHtml(code, { iconBase64 = '', built = '', devtools = '', localProxy = '' } = {}) {
   const b64 = textToBase64(code + '\n//# sourceURL=saints-service.js\n');
   const devB64 = devtools ? textToBase64(devtools + '\n//# sourceURL=eruda.js\n') : '';
   const localB64 = localProxy ? localProxyBase64(localProxy) : '';
-  const icon = iconBase64 ? 'data:image/png;base64,' + iconBase64 : '';
+  const pic = (name) => (code.match(new RegExp(`const ${name} = '(data:image/webp;base64,[A-Za-z0-9+/=]+)'`)) || [])[1] || '';
+  const sky = pic('PLANET_NIGHT'), stars = pic('PLANET_STARS'), planet = pic('PLANET_STILL');
+  const icon = planet || (iconBase64 ? 'data:image/png;base64,' + iconBase64 : '');
   return `<!doctype html>
 <html lang="en">
 <head>
@@ -67,14 +71,23 @@ export function offlineHtml(code, { iconBase64 = '', built = '', devtools = '', 
 <title>${TAB_TITLE}</title>
 <link rel="icon" type="image/gif" href="${BLANK_ICON}">
 <style>
-  :root { color-scheme: dark; }
-  html, body { margin: 0; height: 100%; background: #0b0c0f; color: #e8eaed; overflow: hidden;
+  :root { color-scheme: dark; background: #0d1030${sky ? ` url(${sky}) 50% 100% / 100% 100% no-repeat fixed` : ''}; }
+  html, body { margin: 0; height: 100%; color: #f3f2ff; overflow: hidden;
     font: 15px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif; }
   .boot { min-height: 100%; box-sizing: border-box; display: flex; flex-direction: column; align-items: center;
     justify-content: center; gap: 10px; padding: 24px; text-align: center; }
-  .boot img { width: 72px; height: 72px; border-radius: 18px; }
+  .boot img { width: ${planet ? '184px' : '72px'}; height: auto; }
+${stars ? `  .boot::before, .boot::after { content: ""; position: fixed; inset: 0; z-index: -1; pointer-events: none; background: url(${stars}) 0 0 / 420px;
+    -webkit-mask-image: linear-gradient(#000 55%, transparent 88%); mask-image: linear-gradient(#000 55%, transparent 88%); }
+  .boot::after { background-size: 560px; background-position: 130px 60px; }
+  @media (prefers-reduced-motion: no-preference) {
+    .boot::before { animation: glow 2.6s ease-in-out infinite alternate; }
+    .boot::after { animation: glow 3.4s ease-in-out -3.4s infinite alternate-reverse; }
+    @keyframes glow { from { opacity: 0.2; } to { opacity: 1; } }
+  }
+` : ''}  .boot h1, .boot p { text-shadow: 0 1px 12px rgba(8, 7, 30, 0.7); }
   .boot h1 { margin: 6px 0 0; font-size: 22px; font-weight: 650; letter-spacing: -0.02em; }
-  .boot p { margin: 0; color: #9aa3ad; max-width: 46ch; }
+  .boot p { margin: 0; color: #c6c5ea; max-width: 46ch; }
   .boot pre { margin: 6px 0 0; max-width: 90vw; white-space: pre-wrap; color: #f2a39b; font-size: 12px; }
 </style>
 </head>
@@ -104,21 +117,29 @@ ${devB64 ? `<script id="saints-devtools-code" type="application/octet-stream">${
     for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
     return new TextDecoder('utf-8').decode(bytes);
   }
-  // The dev tools (Eruda) first; the console sets them up behind its ⋮.
-  // They're extra: if they fail, the console still starts.
-  if (document.getElementById('saints-devtools-code')) {
-    try { (0, eval)(decode('saints-devtools-code')); } catch (e) { try { console.warn('Dev tools failed to load', e); } catch (_) {} }
+  // The loading screen is painted first: reading the console keeps the page busy.
+  var gone = false;
+  function start() {
+    if (gone) return;
+    gone = true;
+    // The dev tools (Eruda) first; the console sets them up behind its ⋮.
+    // They're extra: if they fail, the console still starts.
+    if (document.getElementById('saints-devtools-code')) {
+      try { (0, eval)(decode('saints-devtools-code')); } catch (e) { try { console.warn('Dev tools failed to load', e); } catch (_) {} }
+    }
+    // The local proxy engine (window.SaintsLocalProxy) before the console, which
+    // shows its Proxy tab only when the engine is there. Also extra.
+    if (document.getElementById('saints-local-code')) {
+      try { (0, eval)(decode('saints-local-code')); } catch (e) { try { console.warn('The local proxy failed to load', e); } catch (_) {} }
+    }
+    try {
+      (0, eval)(decode('saints-service-code'));
+      if (document.getElementById('gpa-root-host')) boot.remove();
+      else fail('script.js ran but did not mount the console.');
+    } catch (e) { fail(e); }
   }
-  // The local proxy engine (window.SaintsLocalProxy) before the console, which
-  // shows its Proxy tab only when the engine is there. Also extra.
-  if (document.getElementById('saints-local-code')) {
-    try { (0, eval)(decode('saints-local-code')); } catch (e) { try { console.warn('The local proxy failed to load', e); } catch (_) {} }
-  }
-  try {
-    (0, eval)(decode('saints-service-code'));
-    if (document.getElementById('gpa-root-host')) boot.remove();
-    else fail('script.js ran but did not mount the console.');
-  } catch (e) { fail(e); }
+  requestAnimationFrame(function () { setTimeout(start, 0); });
+  setTimeout(start, 300);   // a background tab paints nothing
 })();
 </script>
 </body>
@@ -138,20 +159,26 @@ export function downloadPage() {
 <title>${TAB_TITLE}</title>
 <link rel="icon" type="image/gif" href="${BLANK_ICON}">
 <style>
-  html, body { margin: 0; height: 100%; background: #0b0c0f; color: #e8eaed;
+  :root { background: #0d1030 url(/console/night.webp) 50% 100% / 100% 100% no-repeat fixed; }
+  html, body { margin: 0; height: 100%; color: #f3f2ff;
     font: 15px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif; }
   main { min-height: 100%; box-sizing: border-box; display: flex; flex-direction: column; align-items: center;
     justify-content: center; gap: 10px; padding: 24px; text-align: center; }
   h1 { margin: 0; font-size: 22px; font-weight: 650; letter-spacing: -0.02em; }
-  p { margin: 0; color: #9aa3ad; max-width: 48ch; }
-  a { color: #2dd4bf; }
-  .btn { display: inline-block; margin-top: 8px; padding: 10px 18px; border-radius: 12px; border: 1px solid #2b313a;
-    background: #171a20; color: #e8eaed; text-decoration: none; font-weight: 600; }
-  .btn:focus-visible { outline: 2px solid #2dd4bf; outline-offset: 2px; }
+  main::before { content: ""; position: fixed; inset: 0; z-index: -1; pointer-events: none; background: url(/console/stars.webp) 0 0 / 420px;
+    -webkit-mask-image: linear-gradient(#000 55%, transparent 88%); mask-image: linear-gradient(#000 55%, transparent 88%); }
+  @media (prefers-reduced-motion: no-preference) { main::before { animation: glow 3s ease-in-out infinite alternate; } @keyframes glow { from { opacity: 0.25; } to { opacity: 1; } } }
+  main img { width: 184px; height: auto; }
+  p { margin: 0; color: #c6c5ea; max-width: 48ch; }
+  a { color: #b0a9ff; }
+  .btn { display: inline-block; margin-top: 8px; padding: 10px 18px; border-radius: 12px; border: 1px solid rgba(178, 172, 255, 0.3);
+    background: rgba(24, 23, 66, 0.82); color: #f3f2ff; text-decoration: none; font-weight: 600; }
+  .btn:focus-visible { outline: 2px solid #b0a9ff; outline-offset: 2px; }
 </style>
 </head>
 <body>
 <main>
+  <img src="/console/planet.webp" alt="" width="184" height="103">
   <h1>Saints Service</h1>
   <p id="msg">Downloading <b>${OFFLINE_FILENAME}</b>…</p>
   <p>When it's done, open the file (double-click it, or drag it into Chrome).</p>

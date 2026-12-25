@@ -72,7 +72,7 @@ export async function offlineRoute(req, env) {
   if (path === '/') {
     return new Response(req.method === 'HEAD' ? null : downloadPage(), { headers: {
       ...baseHeaders, 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store',
-      'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+      'Content-Security-Policy': "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
     } });
   }
   const got = await consoleScript(env);

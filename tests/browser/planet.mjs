@@ -59,10 +59,11 @@ try {
   await page.goto(pathToFileURL(file).href);
   await signIn(page, true);
   check('file: the planet runs on Welcome and in the header', await live(page, 'gpa-planet-big') && await live(page, 'gpa-planet-mark'));
+  await page.mouse.move(5, 5); await page.waitForTimeout(700);   // it leans towards the pointer
   const a = await grab(page, 'gpa-planet-big'), a2 = await grab(page, 'gpa-planet-mark');
   await page.waitForTimeout(1500);
   const b = await grab(page, 'gpa-planet-big'), b2 = await grab(page, 'gpa-planet-mark');
-  check('file: it turns on its axis (the clouds move, the ring stays)', diff(a, b, 0.35, 0.65) > 4 && diff(a, b, 0, 0.2) < 0.5, diff(a, b, 0.35, 0.65) + ' / ' + diff(a, b, 0, 0.2));
+  check('file: it turns on its axis, and the ring with it', diff(a, b, 0.35, 0.65) > 4 && diff(a, b, 0, 0.2) > 1, diff(a, b, 0.35, 0.65) + ' / ' + diff(a, b, 0, 0.2));
   check('file: so does the small one', diff(a2, b2, 0.35, 0.65) > 1, String(diff(a2, b2, 0.35, 0.65)));
   const left = at(a, 0.06, 0.354), right = at(a, 0.93, 0.719), corner = at(a, 0.01, 0.01);
   check('file: the icon’s colours: ring teal on the left, violet on the right, nothing behind it', left[1] > left[0] * 1.5 && right[2] > right[1] * 1.3 && corner[3] === 0, JSON.stringify({ left, right, corner }));
@@ -79,8 +80,22 @@ try {
   const lum = (p) => p[0] + p[1] + p[2];
   const across = [0.36, 0.40, 0.44].map((x) => lum(at(a, x, 0.32))), night = [0.60, 0.64, 0.68].map((x) => lum(at(a, x, 0.62)));
   check('file: light from one side: day at the upper left, dark at the lower right', Math.min(...across) > Math.max(...night) * 1.15, JSON.stringify({ across, night }));
-  const shadowed = at(a, 0.835, 0.52), sunny = at(a, 0.885, 0.80);
+  // (Several places each: clumps and gaps go around with the ring.)
+  const over = (list) => { const p = list.map(([x, y]) => at(a, x, y)); return [0, 1, 2].map((i) => p.reduce((s, c) => s + c[i] * c[3] / 255, 0) / p.length); };
+  const shadowed = over([[0.85, 0.57], [0.86, 0.60], [0.87, 0.62], [0.88, 0.64], [0.885, 0.66]]), sunny = over([[0.86, 0.74], [0.87, 0.73], [0.88, 0.74], [0.89, 0.73], [0.90, 0.72]]);
   check('file: the planet’s shadow lies across the ring', lum(shadowed) < lum(sunny) * 0.6, JSON.stringify({ shadowed, sunny }));
+  // By hand: it follows the drag, runs on, and settles back to its own pace.
+  const spot = await (await page.$(sr('.gpa-planet-big'))).boundingBox(), mx = spot.x + spot.width / 2, my = spot.y + spot.height / 2;
+  const pace = async () => { const g = await grab(page, 'gpa-planet-big'); await page.waitForTimeout(90); return diff(g, await grab(page, 'gpa-planet-big'), 0.35, 0.65); };
+  const usual = await pace();
+  await page.mouse.move(mx - 40, my); await page.mouse.down();
+  const held = await R(page, (r) => r.querySelector('.gpa-planet-big').classList.contains('is-held'));
+  for (let i = 1; i <= 8; i++) await page.mouse.move(mx - 40 + i * 10, my);
+  await page.mouse.up();
+  const fast = await pace(), free = await R(page, (r) => !r.querySelector('.gpa-planet-big').classList.contains('is-held'));
+  await page.mouse.move(5, 5); await page.waitForTimeout(6500);
+  const after = await pace();
+  check('file: a drag spins it, and it goes back to its own pace', held && free && fast > usual * 1.2 && after < fast * 0.9, JSON.stringify({ held, free, usual, fast, after }));
   // Another tab: only the small one keeps going.
   const beats = () => page.evaluate(() => new Promise((ok) => { const r = document.getElementById('gpa-root-host').shadowRoot, n = { big: 0, mark: 0 }, real = CanvasRenderingContext2D.prototype.drawImage; CanvasRenderingContext2D.prototype.drawImage = function (...x) { const p = this.canvas.closest && this.canvas.closest('.gpa-planet'); if (p && r.contains(p)) n[p.classList.contains('gpa-planet-big') ? 'big' : 'mark']++; return real.apply(this, x); }; setTimeout(() => { CanvasRenderingContext2D.prototype.drawImage = real; ok(n); }, 1000); }));
   const home = await beats();

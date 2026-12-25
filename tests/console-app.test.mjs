@@ -78,7 +78,7 @@ test('console app: bundle matches web/console/public (run npm run build:web)', a
   const folder = new URL('../web/console/public/', import.meta.url);
   for (const file of await readdir(folder)) {
     const key = '/console/' + (file === 'index.html' ? '' : file);
-    const binary = file.endsWith('.png');
+    const binary = /\.(png|webp)$/.test(file);
     assert.equal(assets[key].body, await readFile(new URL(file, folder), binary ? 'base64' : 'utf8'), key + ' is stale');
   }
 });

@@ -2,9 +2,10 @@
 // app's own files are cached (shell, icons and the console script); API
 // calls, chat, AI answers and anything from other origins always go to the
 // network. Push messages come from the Worker (web/console/push.js).
-const CACHE = 'agent-console-app-v3';
+const CACHE = 'agent-console-app-v4';
 const SHELL = ['/console/', '/console/app.css', '/console/app.js', '/console/manifest.webmanifest',
-  '/console/icon-180.png', '/console/icon-192.png', '/console/icon-512.png', '/console/icon-maskable-512.png'];
+  '/console/icon-180.png', '/console/icon-192.png', '/console/icon-512.png', '/console/icon-maskable-512.png',
+  '/console/night.webp', '/console/stars.webp', '/console/planet.webp'];
 const SCRIPT = '/console/script.js';
 self.addEventListener('install', (event) => {
   event.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(SHELL)).then(() => self.skipWaiting()));

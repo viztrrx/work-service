@@ -1,28 +1,39 @@
-:root { color-scheme: dark; }
+/* The loading screen: the console's own night sky (its Horizon theme), so the
+   console fades in over the same picture. */
+:root { color-scheme: dark; background: #0d1030 url(/console/night.webp) 50% 100% / 100% 100% no-repeat fixed; }
 html, body {
-  margin: 0; height: 100%; background: #0b0c0f; color: #e8eaed;
+  margin: 0; height: 100%; color: #f3f2ff;
   font: 15px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
   -webkit-text-size-adjust: 100%; overscroll-behavior: none; overflow: hidden;
 }
+.boot::before, .boot::after {
+  content: ""; position: fixed; inset: 0; z-index: -1; pointer-events: none; background: url(/console/stars.webp) 0 0 / 420px;
+  -webkit-mask-image: linear-gradient(#000 55%, transparent 88%); mask-image: linear-gradient(#000 55%, transparent 88%);
+}
+.boot::after { background-size: 560px; background-position: 130px 60px; }
 .boot {
   min-height: 100%; box-sizing: border-box; display: flex; flex-direction: column; align-items: center; justify-content: center;
   gap: 10px; text-align: center;
   padding: calc(24px + env(safe-area-inset-top)) calc(24px + env(safe-area-inset-right)) calc(24px + env(safe-area-inset-bottom)) calc(24px + env(safe-area-inset-left));
 }
-.boot img { border-radius: 18px; box-shadow: 0 12px 32px -12px rgba(45, 212, 191, 0.45); }
+.boot img { width: 184px; height: auto; }
 .boot h1 { margin: 6px 0 0; font-size: 22px; font-weight: 650; letter-spacing: -0.02em; }
-.boot p { margin: 0; color: #9aa3ad; }
+.boot h1, .boot p { text-shadow: 0 1px 12px rgba(8, 7, 30, 0.7); }
+.boot p { margin: 0; color: #c6c5ea; }
 .boot button {
-  min-height: 44px; padding: 0 20px; border-radius: 12px; border: 1px solid #2b313a; background: #171a20; color: #e8eaed;
+  min-height: 44px; padding: 0 20px; border-radius: 12px; border: 1px solid rgba(178, 172, 255, 0.3); background: rgba(24, 23, 66, 0.82); color: #f3f2ff;
   font: inherit; font-weight: 600; cursor: pointer; touch-action: manipulation;
 }
-.boot button:focus-visible { outline: 2px solid #2dd4bf; outline-offset: 2px; }
-.install { margin-top: 18px; max-width: 340px; text-align: left; padding: 16px 18px; border-radius: 16px; border: 1px solid #23272f; background: #12151a; }
+.boot button:focus-visible { outline: 2px solid #b0a9ff; outline-offset: 2px; }
+.install { margin-top: 18px; max-width: 340px; text-align: left; padding: 16px 18px; border-radius: 16px; border: 1px solid rgba(178, 172, 255, 0.26); background: rgba(16, 15, 46, 0.82); }
 .install h2 { margin: 0 0 8px; font-size: 16px; }
-.install ol { margin: 0 0 14px; padding-left: 20px; color: #c3c9d0; }
+.install ol { margin: 0 0 14px; padding-left: 20px; color: #d6d5f2; }
 .install li { margin: 4px 0; }
 .install button { width: 100%; }
 @media (prefers-reduced-motion: no-preference) {
-  .boot img { animation: boot-pulse 1.6s ease-in-out infinite; }
-  @keyframes boot-pulse { 50% { transform: scale(0.96); opacity: 0.85; } }
+  .boot img { animation: boot-float 3.2s ease-in-out infinite; }
+  .boot::before { animation: boot-glow 2.6s ease-in-out infinite alternate; }
+  .boot::after { animation: boot-glow 3.4s ease-in-out -3.4s infinite alternate-reverse; }
+  @keyframes boot-float { 50% { transform: translateY(-5px); } }
+  @keyframes boot-glow { from { opacity: 0.2; } to { opacity: 1; } }
 }

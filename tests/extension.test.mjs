@@ -66,7 +66,7 @@ test('extension is versioned like the console and carries the Welcome planet ins
   assert.match(entries.get('popup.html'), new RegExp('v' + version.app.replace(/\./g, '\\.')));
   assert.match(entries.get('popup.js'), /files: \["script\.js"\]/);
   // The planet is made with web/console/planet/*.py and put there by scripts/embed-planet.mjs.
-  for (const f of ['planet.glb', 'planet.webp', 'sky.webp', 'stars.webp']) assert.ok(entries.get('script.js').includes(readFileSync(new URL('../web/console/planet/' + f, import.meta.url)).toString('base64')), f + ' in script.js is the current one');
+  for (const f of ['planet.glb', 'planet.webp', 'sky.webp', 'night.webp', 'stars.webp']) assert.ok(entries.get('script.js').includes(readFileSync(new URL('../web/console/planet/' + f, import.meta.url)).toString('base64')), f + ' in script.js is the current one');
   assert.match(entries.get('script.js'), /Update this Chrome extension by downloading/);
   assert.throws(() => buildSaintsExtensionZip(real.replace('async function reloadInterface(btn) {', 'async function reloadIt(btn) {')));
 });
