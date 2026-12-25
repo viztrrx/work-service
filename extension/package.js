@@ -44,15 +44,6 @@ export function scriptVersion(script) {
   return { app, chrome: app + '.' + Math.min(entries.length, 65535) };
 }
 
-// three.js for the Welcome globe. script.js loads it as a page <script>,
-// which defines THREE in the page's world, not the extension's, so the globe
-// never mounts (and strict-CSP pages refuse the CDN outright). routes.js
-// fetches this exact build and checks the hash; the popup injects it into the
-// extension's world before script.js, and loadThreeJs() finds THREE ready.
-export const THREE_JS = {
-  url: 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js',
-  sha256: '170c6789f43217c96b3170f4b42fafe135de7f7cd48497a4218f9757ee1d49fa'
-};
 const popupHtmlFor = (version) => `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Saints Service</title><style>
@@ -170,9 +161,7 @@ function zip(files) {
   put32(e, 12, centralSize); put32(e, 16, offset); put16(e, 20, 0);
   return new Blob([...localParts, ...centralParts, end], { type: 'application/zip' });
 }
-// `three` is the three.js build from THREE_JS (already hash-checked by the
-// caller). Without it the ZIP still works; only the Welcome globe is missing.
-export function buildSaintsExtensionZip(script, { three } = {}) {
+export function buildSaintsExtensionZip(script) {
   if (typeof script !== 'string' || script.length < 10000 || !script.includes('gpa-root-host')) {
     throw new Error('Invalid Saints Service script');
   }
@@ -187,13 +176,7 @@ export function buildSaintsExtensionZip(script, { three } = {}) {
     reloadHook + "\n    if (typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.id) {\n      showToast('Update this Chrome extension by downloading its latest ZIP from Settings → Account (or Admin → Extension & Access), then reload it in chrome://extensions.');\n      return;\n    }"
   );
   const version = scriptVersion(script);
-  const files = [];
-  if (typeof three === 'string' && three.includes('three.js')) {
-    // The r160 build opens with a console.warn about its own deprecation,
-    // joined to the bundle by a comma; `void 0` keeps the expression intact.
-    files.push(['three.min.js', three.replace(/^console\.warn\([^\n]*?\),\n/, 'void 0,\n')]);
-  }
-  files.push(['script.js', bundled]);
+  const files = [['script.js', bundled]];
   return zip([
     ['manifest.json', JSON.stringify(manifestFor(version), null, 2) + '\n'],
     ['popup.html', popupHtmlFor(version)],

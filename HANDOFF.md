@@ -40,6 +40,13 @@ list (rounds 1–3) was finished and pushed.
   serves fixed widths (`WIKI_WIDTHS`), others get a 429.
   `codeEditor` draws code. Field names follow OpenAI's SDK types; not yet seen
   against the real API.
+- **The planet (2026-12-24)**: Welcome's banner and the header mark
+  (`.gpa-planet`, the function `planet` in script.js: ~150 lines of plain WebGL,
+  one renderer copied into both canvases). Model, textures, sky and stars come
+  from Blender: `web/console/planet/make-*.py` → `scripts/embed-planet.mjs`
+  writes them into `PLANET_*` in script.js (the extension test fails when they
+  differ). Three.js is gone, also from the extension ZIP. The banner is night in
+  every theme (its own color variables on `.gpx-hero-welcome`).
 - **Ask AI: queue, shuffle, repeat and code colors (2026-12-24)**: tools
   `queue_music` and `music_control` (`web/ask-tools.js`), done by `queueMusic`
   and `musicControl` in script.js; `musicOn` picks the account for all three
