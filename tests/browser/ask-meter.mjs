@@ -52,8 +52,8 @@ async function open(app) {
 
 const admin = (p, body) => fetch(env.workerUrl + p, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer test-admin-token-0123456789abcdef' }, body: JSON.stringify(body) }).then((r) => r.json());
 const foot = async (pg) => { await pg.waitForTimeout(450); return R(pg, (r) => { const f = r.querySelector('#gpx-ask-foot'), m = f.querySelector('#gpx-model-btn'), c = f.querySelector('#gpx-ctx-btn'), i = c.querySelector('i'), box = f.getBoundingClientRect(), dock = r.querySelector('#gpa-ask-input').closest('.gpx-composer').getBoundingClientRect();
-  return { model: m.querySelector('b').textContent, tag: m.querySelector('small').textContent, menu: m.getAttribute('aria-haspopup'), num: c.querySelector('.gpx-ctx-num').textContent, width: parseFloat(i.style.width), color: getComputedStyle(i).backgroundColor, under: box.height > 0 && box.top >= dock.bottom - 1 && box.right <= innerWidth + 1 && f.scrollWidth <= f.clientWidth + 1 }; }); };
-const menu = (pg) => R(pg, (r) => { const m = r.querySelector('#gpx-model-menu'), b = m.getBoundingClientRect(), p = m.closest('.gpa-pane').getBoundingClientRect(); return { open: !m.hidden, ids: [...m.querySelectorAll('button')].map((x) => x.dataset.model), on: [...m.querySelectorAll('[aria-checked="true"]')].map((x) => x.dataset.model).join(), text: m.innerText, inside: b.top >= p.top && b.left >= 0 && b.right <= innerWidth && b.height > 100, focus: (r.activeElement || { dataset: {} }).dataset.model }; });
+  return { model: m.querySelector('b').textContent, tag: m.querySelector('small').textContent, menu: m.getAttribute('aria-haspopup'), effort: f.querySelector('#gpx-effort-btn b').textContent, unused: f.querySelector('#gpx-effort-btn').classList.contains('is-unused'), next: f.querySelector('#gpx-effort-btn').getBoundingClientRect().left - m.getBoundingClientRect().right, num: c.querySelector('.gpx-ctx-num').textContent, width: parseFloat(i.style.width), color: getComputedStyle(i).backgroundColor, under: box.height > 0 && box.top >= dock.bottom - 1 && box.right <= innerWidth + 1 && f.scrollWidth <= f.clientWidth + 1 }; }); };
+const menu = (pg) => R(pg, (r) => { const m = r.querySelector('#gpx-model-menu'), b = m.getBoundingClientRect(), p = m.closest('.gpa-pane').getBoundingClientRect(); return { open: !m.hidden, tabs: [...m.querySelectorAll('.gpx-model-tabs button')].map((x) => x.innerText.replace(/\n/g, ': ')), ids: [...m.querySelectorAll('.gpx-model-opt')].map((x) => x.dataset.model), on: [...m.querySelectorAll('[aria-checked="true"]')].map((x) => x.dataset.model).join(), text: m.innerText, inside: b.top >= p.top && b.left >= 0 && b.right <= innerWidth && b.height > 100, focus: (r.activeElement || { dataset: {} }).dataset.model }; });
 const BLUE = 'rgb(59, 130, 246)', RED = 'rgb(239, 68, 68)';
 const again = async (c) => { await c.load(); await waitFor(c.pg, (r) => getComputedStyle(r.querySelector('#gpa-login')).display === 'none'); await c.pg.waitForTimeout(1200); await c.toAsk(); await c.pg.waitForTimeout(300); };
 const run = Date.now().toString(36).slice(-5);
@@ -62,7 +62,7 @@ try {
   const c = await open(true), pg = c.pg;
   await c.signUp('stu' + run);
   let f = await foot(pg);
-  check('Under the box: the model’s name, and an empty blue meter', f.under && f.model === 'gpt-4.1-mini' && f.tag === 'Auto' && f.num === '0%' && f.width === 0 && f.color === BLUE, JSON.stringify(f));
+  check('Under the box: the model’s name, and an empty blue meter', f.under && f.model === 'gpt-4.1-mini' && f.tag === '+ gpt-5' && f.effort === 'Medium' && f.num === '0%' && f.width === 0 && f.color === BLUE, JSON.stringify(f));
   await R(pg, (r) => r.querySelector('#gpx-model-btn').click());
   check('A student sees the name, but can’t change it', !f.menu && !(await menu(pg)).open);
   await pg.evaluate((u) => localStorage.setItem('gpa_ask_model', JSON.stringify({ u, id: 'o3' })), 'stu' + run);
@@ -89,7 +89,17 @@ try {
   await R(pg, (r) => r.querySelector('#gpa-ask-new').click()); f = await foot(pg);
   check('New chat empties it', f.num === '0%' && f.color === BLUE, JSON.stringify(f));
   a = await c.ask('Prove the theorem step by step');
-  check('A hard question still goes to the smart model by itself', a.sent[0].model === 'gpt-5', a.sent[0].model);
+  check('A hard question still goes to the smart model by itself', a.sent[0].model === 'gpt-5' && a.sent[0].reasoning.effort === 'medium' && /auto-upgraded/.test(a.text), a.sent[0].model);
+  await pg.click(sr('#gpx-effort-btn'));
+  const eff = () => R(pg, (r) => { const m = r.querySelector('#gpx-effort-menu'); return { open: !m.hidden, on: [...m.querySelectorAll('[aria-checked="true"]')].map((x) => x.dataset.effort).join(), n: m.querySelectorAll('.gpx-model-opt').length, text: m.innerText, tray: [...r.querySelectorAll('.gpa-reason.primary')].map((x) => x.dataset.reason).join() }; });
+  let ef = await eff();
+  check('Thinking effort sits next to the model: Low, Medium, High, with a check', ef.open && ef.n === 3 && ef.on === 'medium' && /Used by gpt-5, on hard questions/.test(ef.text) && (await foot(pg)).next < 6, JSON.stringify(ef));
+  await pg.screenshot({ path: path.join(OUT, '04-effort.png') });
+  await pg.click(sr('#gpx-effort-menu [data-effort="high"]')); f = await foot(pg); ef = await eff();
+  a = await c.ask('Prove another theorem step by step');
+  check('Picked: shown there and in Study settings, and sent with the question', f.effort === 'High' && !ef.open && ef.tray === 'high' && a.sent[0].reasoning.effort === 'high', JSON.stringify([f, ef.tray, a.sent[0].reasoning]));
+  await R(pg, (r) => { r.querySelector('.gpa-reason[data-reason="low"]').click(); });
+  check('Changing it in Study settings shows there too', (await foot(pg)).effort === 'Low');
 
   // ---- 2: an admin ----
   await admin('/admin/user/action', { u: 'stu' + run, action: 'setrole', role: 'admin' });
@@ -99,17 +109,27 @@ try {
   await waitFor(pg, (r) => getComputedStyle(r.querySelector('#gpa-login')).display === 'none'); await pg.waitForTimeout(1500); await c.toAsk(); await pg.waitForTimeout(300);
   c.answer = () => ({ say: 'Fine.' });
   await pg.click(sr('#gpx-model-btn')); let m = await menu(pg);
-  check('An admin taps the name: the list opens above it, with a check on the current one', m.open && m.inside && m.ids.length === 18 && m.on === '' && m.ids[0] === '' && m.focus === '' && /Auto/.test(m.text) && /Strong/.test(m.text), JSON.stringify(m));
+  check('An admin taps the name: the list opens above it, with a check on the current one', m.open && m.inside && m.ids.length === 18 && m.on === '' && m.ids[0] === '' && m.focus === '' && m.tabs.join() === 'Model: gpt-4.1-mini,Hard questions: gpt-5' && /Default/.test(m.text) && /Strong/.test(m.text), JSON.stringify(m));
   await pg.screenshot({ path: path.join(OUT, '02-menu.png') });
   await pg.keyboard.press('ArrowDown'); await pg.keyboard.press('ArrowDown'); const moved = (await menu(pg)).focus; await pg.keyboard.press('Escape');
   check('Arrow keys move, Escape closes and gives the focus back', moved === 'gpt-4o-mini' && !(await menu(pg)).open && await R(pg, (r) => r.activeElement.id === 'gpx-model-btn'), moved);
   await pg.click(sr('#gpx-model-btn')); await pg.click(sr('#gpx-model-menu [data-model="gpt-4.1"]')); f = await foot(pg);
-  check('Picked: the name changes and the list closes', f.model === 'gpt-4.1' && f.tag === '' && !(await menu(pg)).open, JSON.stringify(f));
+  check('Picked: the name changes and the list closes', f.model === 'gpt-4.1' && f.tag === '+ gpt-5' && !(await menu(pg)).open, JSON.stringify(f));
   a = await c.ask('hello');
   let b = await c.ask('Prove the theorem step by step');
-  check('It answers every question, hard ones too', a.sent[0].model === 'gpt-4.1' && b.sent[0].model === 'gpt-4.1' && /gpt-4\.1 · OpenAI/.test(b.text), [a.sent[0].model, b.sent[0].model, b.text].join());
+check('It answers, and hard questions still go to the upgraded one', a.sent[0].model === 'gpt-4.1' && b.sent[0].model === 'gpt-5', [a.sent[0].model, b.sent[0].model].join());
+  await pg.click(sr('#gpx-model-btn')); await pg.click(sr('#gpx-model-menu [data-which="hard"]')); m = await menu(pg);
+  check('The second tab: the model for hard questions', m.open && m.inside && m.ids.length === 19 && m.ids[1] === 'off' && m.on === '' && /Don’t switch for hard questions/.test(m.text), JSON.stringify([m.ids, m.on, m.inside]));
+  await pg.screenshot({ path: path.join(OUT, '05-hard.png') });
+  await pg.click(sr('#gpx-model-menu [data-model="gpt-5.2"]')); f = await foot(pg);
+  b = await c.ask('Prove the theorem step by step');
+  check('Picked: hard questions go to it', f.model === 'gpt-4.1' && f.tag === '+ gpt-5.2' && b.sent[0].model === 'gpt-5.2' && b.sent[0].reasoning.effort === 'low' && /gpt-5\.2 · OpenAI · auto-upgraded/.test(b.text), JSON.stringify([f, b.sent[0].model, b.text]));
+  await pg.click(sr('#gpx-model-btn')); await pg.keyboard.press('ArrowRight'); const other = (await menu(pg)).on; await pg.click(sr('#gpx-model-menu [data-model="off"]')); f = await foot(pg);
+  b = await c.ask('Prove the theorem step by step');
+  check('Same model: hard questions stay with the first, and effort shows as not used', other === 'gpt-5.2' && f.tag === '' && f.unused && b.sent[0].model === 'gpt-4.1' && !b.sent[0].reasoning, JSON.stringify([other, f, b.sent[0].model]));
+  await pg.click(sr('#gpx-model-btn')); await pg.keyboard.press('ArrowRight'); await pg.click(sr('#gpx-model-menu [data-model="gpt-5.2"]'));
   await again(c); f = await foot(pg);
-  check('It’s still picked after a reload', f.model === 'gpt-4.1', JSON.stringify(f));
+  check('Both are still picked after a reload', f.model === 'gpt-4.1' && f.tag === '+ gpt-5.2' && f.effort === 'Low', JSON.stringify(f));
   await pg.click(sr('#gpx-model-btn')); await pg.click(sr('#gpa-ask-input'));
   check('A tap elsewhere closes the list', !(await menu(pg)).open);
   for (const [name, w, h] of [['phone', 390, 844], ['small', 320, 568]]) {
@@ -121,14 +141,14 @@ try {
   await pg.setViewportSize({ width: 1200, height: 900 });
   await pg.click(sr('#gpx-model-btn')); await pg.click(sr('#gpx-model-menu [data-model=""]'));
   a = await c.ask('hello again');
-  check('Auto puts it back', a.sent[0].model === 'gpt-4.1-mini' && (await foot(pg)).tag === 'Auto');
+  check('Default puts it back', a.sent[0].model === 'gpt-4.1-mini' && (await foot(pg)).model === 'gpt-4.1-mini');
 
   // ---- 3: an admin the owner gave models to ----
   await pg.click(sr('#gpx-model-btn')); await pg.click(sr('#gpx-model-menu [data-model="o3"]'));
   const set = await admin('/admin/models/set', { action: 'user', u: 'stu' + run, base: 'gpt-4o', smart: 'gpt-5-mini', autoUpgrade: 'on' });
   await again(c); await waitFor(pg, (r) => r.querySelector('#gpx-model-btn b').textContent === 'gpt-4o'); f = await foot(pg);
   await pg.click(sr('#gpx-model-btn')); m = await menu(pg);
-  check('An admin the owner gave models to picks among those only', set.ok && f.model === 'gpt-4o' && m.ids.join() === ',gpt-4o,gpt-5-mini' && /owner chose/.test(m.text), JSON.stringify([set.error, f, m]));
+  check('An admin the owner gave models to picks among those only', set.ok && f.model === 'gpt-4o' && m.ids.join() === ',gpt-4o,gpt-5-mini' && f.tag === '+ gpt-5-mini' && /owner chose/.test(m.text), JSON.stringify([set.error, f, m]));
   await pg.click(sr('#gpx-model-menu [data-model="gpt-5-mini"]')); a = await c.ask('hi');
   check('…and gets the one picked', a.sent[0].model === 'gpt-5-mini', a.sent[0].model);
   await c.ctx.close();

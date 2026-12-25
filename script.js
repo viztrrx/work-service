@@ -944,8 +944,8 @@ function modelSupportsReasoning(id) { return REASONING_MODELS.has((id || '').tri
       ask: ['fix', 'When a picture can’t be loaded, Ask AI now tries others: from its search, from the picture libraries and from the sites it found. It no longer draws one when you asked for real ones, and links in the thinking read as words'] } },
     { at: '2026-12-25T09:00:00-05:00', commit: '', title: 'Ask AI opens at your latest messages', parts: {
       ask: ['fix', 'Opening Ask AI shows the end of your chat, where the newest question and answer are, instead of the top'] } },
-    { at: '2026-12-25T12:00:00-05:00', commit: '', title: 'Ask AI: the model and a context meter under the box', parts: {
-      ask: ['feature', 'Under the message box you see which AI model answers and how full the chat’s memory is: a blue bar that turns red when it’s nearly full. Tap it for details or to condense the chat now. The owner and admins can tap the model’s name to pick another one'] } },
+    { at: '2026-12-25T12:00:00-05:00', commit: '', title: 'Ask AI: the model, thinking effort and a context meter under the box', parts: {
+      ask: ['feature', 'Under the message box you see which AI model answers and how full the chat’s memory is: a blue bar that turns red when it’s nearly full. Tap it for details or to condense the chat now. Next to it is the thinking effort: tap it for Low, Medium or High. The owner and admins can tap the model’s name to pick another one, and the one hard questions go to'] } },
   ];
   const PART_NAMES = {
     console: 'Console shell', selection: 'Selection assistant', welcome: 'Welcome', scan: 'Page Insights', ask: 'Ask AI', chat: 'Chat',
@@ -1964,7 +1964,7 @@ function modelSupportsReasoning(id) { return REASONING_MODELS.has((id || '').tri
       .gpa-panel.gpa-narrow .gpx-ask-send { width: 38px; min-width: 38px; padding: 0; justify-content: center; }
       .gpa-panel.gpa-narrow .gpx-ask-send span { display: none; }
       /* Under the box: which model answers, and how full the chat is */
-      .gpx-ask-foot { position: relative; display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-shrink: 0; min-height: 26px; margin-top: 4px; padding: 0 6px; }
+      .gpx-ask-foot { position: relative; display: flex; align-items: center; gap: 2px; flex-shrink: 0; min-height: 26px; margin-top: 4px; padding: 0 6px; }
       .gpx-foot-btn {
         appearance: none; display: inline-flex; align-items: center; gap: 6px; min-width: 0; min-height: 26px; margin: 0; padding: 3px 7px; border: 0; border-radius: 7px;
         background: transparent; color: var(--gpa-sub); font-size: 12px; line-height: 1.3; cursor: pointer;
@@ -1977,7 +1977,11 @@ function modelSupportsReasoning(id) { return REASONING_MODELS.has((id || '').tri
       .gpx-foot-btn svg { flex: none; transition: transform .15s ease; }
       .gpx-foot-btn[aria-expanded="true"] svg { transform: rotate(180deg); }
       #gpx-model-btn.is-fixed { cursor: default; background: transparent; color: var(--gpa-sub); }
-      .gpx-ctx { --ctx: #3b82f6; flex: none; }
+      #gpx-model-btn { flex: 0 1 auto; }
+      #gpx-effort-btn { flex: none; }
+      #gpx-effort-btn b { font-weight: 500; }
+      #gpx-effort-btn.is-unused { opacity: .5; }
+      .gpx-ctx { --ctx: #3b82f6; flex: none; margin-left: auto; }
       .gpx-ctx.is-near { --ctx: #ef4444; }
       .gpx-ctx-bar { display: block; width: 64px; height: 5px; border-radius: 999px; overflow: hidden; background: color-mix(in srgb, var(--gpa-text) 14%, transparent); }
       .gpx-ctx-bar i { display: block; width: 0; height: 100%; border-radius: inherit; background: var(--ctx); transition: width .4s ease, background-color .3s ease; }
@@ -1988,6 +1992,13 @@ function modelSupportsReasoning(id) { return REASONING_MODELS.has((id || '').tri
         padding: 5px; border: 1px solid var(--gpa-border); border-radius: 12px; background: var(--gpa-panel); color: var(--gpa-text); box-shadow: 0 12px 34px rgba(0, 0, 0, .38);
       }
       .gpx-foot-pop[hidden] { display: none; }
+      .gpx-effort-pop { width: min(250px, 100%); }
+      .gpx-model-tabs { position: sticky; top: -5px; z-index: 1; display: grid; grid-template-columns: 1fr 1fr; gap: 3px; margin: -5px -5px 4px; padding: 6px; background: var(--gpa-panel); border-bottom: 1px solid var(--gpa-border); }
+      .gpx-model-tabs button { appearance: none; min-width: 0; margin: 0; padding: 5px 8px; border: 0; border-radius: 7px; background: transparent; color: var(--gpa-sub); font-size: 12px; text-align: left; cursor: pointer; }
+      .gpx-model-tabs button[aria-selected="true"] { background: color-mix(in srgb, var(--gpa-text) 10%, transparent); color: var(--gpa-text); }
+      .gpx-model-tabs b, .gpx-model-tabs small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .gpx-model-tabs b { font-weight: 600; }
+      .gpx-model-tabs small { font-size: 11px; opacity: .8; }
       .gpx-pop-title { padding: 6px 9px 4px; font-size: 11px; font-weight: 600; color: var(--gpa-sub); }
       .gpx-pop-note { padding: 6px 9px; font-size: 11.5px; line-height: 1.4; color: var(--gpa-sub); }
       .gpx-model-opt {
@@ -2004,6 +2015,10 @@ function modelSupportsReasoning(id) { return REASONING_MODELS.has((id || '').tri
       .gpx-ctx-pop p:first-child { font-size: 13px; font-weight: 600; color: var(--gpa-text); }
       .gpx-ctx-pop .gpa-btn { width: 100%; }
       .gpa-panel.gpa-term .gpx-ask-foot * { font-family: 'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+      .gpa-panel.gpa-narrow .gpx-foot-btn { padding-left: 5px; padding-right: 5px; }
+      .gpa-panel.gpa-narrow .gpx-ctx-bar { width: 46px; }
+      @media (max-width: 460px) { .gpx-ctx-word { display: none; } }
+      @media (max-width: 350px) { #gpx-model-btn small { display: none; } }
       /* Files in this chat */
       .gpx-files { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 0 0 6px; }
       .gpx-files[hidden] { display: none; }
@@ -4446,8 +4461,10 @@ function modelSupportsReasoning(id) { return REASONING_MODELS.has((id || '').tri
           </div>
           <div id="gpx-ask-foot" class="gpx-ask-foot">
             <button id="gpx-model-btn" class="gpx-foot-btn" type="button"><b></b><small></small><svg viewBox="0 0 20 20" width="11" height="11" aria-hidden="true"><path d="M5 12l5-6 5 6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+            <button id="gpx-effort-btn" class="gpx-foot-btn" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="gpx-effort-menu"><b></b><svg viewBox="0 0 20 20" width="11" height="11" aria-hidden="true"><path d="M5 12l5-6 5 6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
             <button id="gpx-ctx-btn" class="gpx-foot-btn gpx-ctx" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="gpx-ctx-pop"><span class="gpx-ctx-word">Context</span><span class="gpx-ctx-bar" role="progressbar" aria-label="Context used" aria-valuemin="0" aria-valuemax="100"><i></i></span><span class="gpx-ctx-num"></span></button>
             <div id="gpx-model-menu" class="gpx-foot-pop" role="menu" aria-label="AI model" hidden></div>
+            <div id="gpx-effort-menu" class="gpx-foot-pop gpx-effort-pop" role="menu" aria-label="Thinking effort" hidden></div>
             <div id="gpx-ctx-pop" class="gpx-foot-pop gpx-ctx-pop" role="dialog" aria-label="Context" hidden></div>
           </div>
           <input id="gpa-ask-file" type="file" multiple style="display:none;" />
@@ -9125,6 +9142,7 @@ function modelSupportsReasoning(id) { return REASONING_MODELS.has((id || '').tri
     loadThreeJs();
   }
 
+let refreshReasoning = () => {};
 (function wireReasoning() {
   const btns = panel.querySelectorAll('.gpa-reason');
   const note = panel.querySelector('#gpa-reason-note');
@@ -9132,7 +9150,7 @@ function modelSupportsReasoning(id) { return REASONING_MODELS.has((id || '').tri
     // Active when either model can use it: the base model directly, or the
     // smart model that hard tasks switch to when auto-upgrade is on.
     const active = modelSupportsReasoning(effectiveModel(OPENAI_MODEL, false))
-      || (autoUpgradeOn() && modelSupportsReasoning(smartModel()));
+      || (autoUpgradeOn() && modelSupportsReasoning(smartModel())) || Object.values(askModels()).some(modelSupportsReasoning);
     btns.forEach((b) => {
       b.classList.toggle('primary', b.dataset.reason === reasoningEffort);
       b.disabled = !active;
@@ -9146,7 +9164,9 @@ function modelSupportsReasoning(id) { return REASONING_MODELS.has((id || '').tri
     reasoningEffort = b.dataset.reason;
     localStorage.setItem(REASON_KEY, reasoningEffort);
     refresh();
+    if (typeof syncAskFoot === 'function') syncAskFoot();
   }));
+  refreshReasoning = refresh;
   setTimeout(refresh, 0);
 })();
   // ---- Language ---------------------------------------------------------
@@ -9852,10 +9872,11 @@ function modelSupportsReasoning(id) { return REASONING_MODELS.has((id || '').tri
     const m = (admGet(ADMIN_KEYS.MODEL) || '').trim();
     return m || dflt;
   }
-  // The model picked under Ask AI's message box: for its questions only, by the
-  // owner and admins only. '' = automatic (the base model, and the smart one for
-  // hard questions). An admin the owner gave models to picks among those: the
-  // Worker wouldn't let another through.
+  // The models picked under Ask AI's message box, for its questions only, by
+  // the owner and admins only: { u, id, hard }. id: the model that answers, hard:
+  // the one hard questions go to ('' = the usual one, 'off' = the same model).
+  // An admin the owner gave models to picks among those: the Worker wouldn't
+  // let another through.
   const ASK_MODEL_KEY = 'gpa_ask_model';
   function askMayPick() { try { return ['owner', 'admin'].includes(sessionRole()); } catch (e) { return false; } }
   function askModelChoices() {
@@ -9865,13 +9886,22 @@ function modelSupportsReasoning(id) { return REASONING_MODELS.has((id || '').tri
     return [...new Set(ids)].map((id) => OPENAI_MODEL_LIST.find((x) => x[0] === id) || [id, id]);
   }
   function askModelPick() {
-    if (!askMayPick()) return '';
+    if (!askMayPick()) return { id: '', hard: '' };
     let v = null;
     try { v = JSON.parse(admGet(ASK_MODEL_KEY) || 'null'); } catch (e) { /* unreadable */ }
-    return v && v.u === String(currentUser || '').toLowerCase() && askModelChoices().some((x) => x[0] === v.id) ? v.id : '';
+    if (!v || v.u !== String(currentUser || '').toLowerCase()) return { id: '', hard: '' };
+    const ok = (id) => askModelChoices().some((x) => x[0] === id);
+    return { id: ok(v.id) ? v.id : '', hard: v.hard === 'off' || ok(v.hard) ? v.hard : '' };
   }
-  function setAskModelPick(id) {
-    try { if (id) localStorage.setItem(ASK_MODEL_KEY, JSON.stringify({ u: String(currentUser || '').toLowerCase(), id })); else localStorage.removeItem(ASK_MODEL_KEY); } catch (e) { /* storage blocked */ }
+  function setAskModelPick(change) {
+    const next = { ...askModelPick(), ...change };
+    try { if (next.id || next.hard) localStorage.setItem(ASK_MODEL_KEY, JSON.stringify({ u: String(currentUser || '').toLowerCase(), ...next })); else localStorage.removeItem(ASK_MODEL_KEY); } catch (e) { /* storage blocked */ }
+  }
+  // What Ask AI uses: hard is '' when hard questions get the same model.
+  function askModels() {
+    const pick = askModelPick(), base = pick.id || effectiveModel(OPENAI_MODEL, false);
+    const hard = pick.hard === 'off' ? '' : pick.hard || (autoUpgradeOn() ? smartModel() : '');
+    return { base, hard: hard === base ? '' : hard };
   }
   // Cheap difficulty heuristic: long prompts, several numbered items, math or
   // logic vocabulary, symbols, or LaTeX mark a question as "hard" and worth a
@@ -10127,7 +10157,7 @@ function modelSupportsReasoning(id) { return REASONING_MODELS.has((id || '').tri
     const own = opts && opts.model;
     payload.model = own || (opts && opts.use) || effectiveModel(OPENAI_MODEL, hard);
     if (modelSupportsReasoning(payload.model)) payload.reasoning_effort = reasoningEffort;
-    if (!own) noteModelUsed(payload.model, 'OpenAI', hard && !(opts && opts.use));
+    if (!own) noteModelUsed(payload.model, 'OpenAI', hard, opts && opts.use ? !!opts.upgraded : undefined);
     // Reasoning models (gpt-5 and friends) reject any temperature but the
     // default, so the admin temperature only applies to the others.
     const temp = effectiveTemp();
@@ -11300,7 +11330,7 @@ function modelSupportsReasoning(id) { return REASONING_MODELS.has((id || '').tri
   // 'function') and gives back its result as text; the model then goes on.
   // opts.final(calls): the finished answer, when a tool's result needs no more words.
   // opts.plain: instructions for a model that can't call tools at all.
-  // opts.use: the model to ask, when one was picked.
+  // opts.use: the model to ask; opts.upgraded: it is the one for hard questions.
   // opts.think: true to always have some thinking to show (THINK_FIRST).
   // opts.live(): false once nobody is waiting for the answer any more.
   // Resolves { text, thought, reasoning, citations: [{ url, title }], images: [b64] }.
@@ -11363,7 +11393,7 @@ function modelSupportsReasoning(id) { return REASONING_MODELS.has((id || '').tri
     if (noted) payload.instructions = (payload.instructions || '') + '\n\n' + THINK_FIRST;
     const plain = !!(opts && opts.plain && opts.tools && refused > 1);
     if (plain) payload.instructions = (payload.instructions || '') + '\n\n' + opts.plain;
-    if (!turn) { noteModelUsed(payload.model, 'OpenAI', hard && !opts?.use); if (h && h.onStart) h.onStart({ reasoning, model: payload.model }); }
+    if (!turn) { noteModelUsed(payload.model, 'OpenAI', hard, opts && opts.use ? !!opts.upgraded : undefined); if (h && h.onStart) h.onStart({ reasoning, model: payload.model }); }
     let answer = '', raw = '', thought = '', meta = null, failed = '';
     const thinking = () => { if (h && h.onThink) h.onThink((all.thoughts ? all.thoughts + '\n\n' : '') + thought); };
     const items = [], { citations, images } = all;
@@ -17857,18 +17887,25 @@ function modelSupportsReasoning(id) { return REASONING_MODELS.has((id || '').tri
   }
   // ---- Under the box: the model, and the context meter ----
   const footEl = panel.querySelector('#gpx-ask-foot'), modelBtn = panel.querySelector('#gpx-model-btn'), modelMenu = panel.querySelector('#gpx-model-menu');
+  const effortBtn = panel.querySelector('#gpx-effort-btn'), effortMenu = panel.querySelector('#gpx-effort-menu');
+  const EFFORTS = [['low', 'Low', 'Fastest, thinks a little'], ['medium', 'Medium', 'Balanced'], ['high', 'High', 'Thinks longest, slower and costs more']];
   const ctxBtn = panel.querySelector('#gpx-ctx-btn'), ctxPop = panel.querySelector('#gpx-ctx-pop');
   let ctxSaid = '';   // how condensing went, while the details are open
   let askComing = 0, askAnswering = '';   // characters of a question being answered, and the model at it
   function syncAskFoot() {
     try {
-      const pick = askModelPick(), may = askMayPick(), auto = !pick && autoUpgradeOn() && smartModel() !== effectiveModel(OPENAI_MODEL, false);
-      const now = askAnswering || pick || effectiveModel(OPENAI_MODEL, false);
+      const models = askModels(), may = askMayPick(), now = askAnswering || models.base;
       modelBtn.querySelector('b').textContent = now;
-      modelBtn.querySelector('small').textContent = auto ? 'Auto' : '';
+      modelBtn.querySelector('small').textContent = models.hard && !askAnswering ? '+ ' + models.hard : '';
+      const says = models.base + (models.hard ? ', and ' + models.hard + ' for hard questions' : ' for every question');
       modelBtn.classList.toggle('is-fixed', !may);
-      modelBtn.title = (auto ? 'Automatic: ' + effectiveModel(OPENAI_MODEL, false) + ', and ' + smartModel() + ' for hard questions' : 'The model that answers') + (may ? '. Tap to change it.' : '');
-      modelBtn.setAttribute('aria-label', 'AI model: ' + now + (auto ? ', automatic' : '') + (may ? '. Change it' : ''));
+      modelBtn.title = 'AI model: ' + says + (may ? '. Tap to change.' : '');
+      modelBtn.setAttribute('aria-label', 'AI model: ' + (askAnswering ? askAnswering + ' is answering' : says) + (may ? '. Change' : ''));
+      const thinks = [models.base, models.hard].filter(modelSupportsReasoning);
+      effortBtn.querySelector('b').textContent = (EFFORTS.find((x) => x[0] === reasoningEffort) || EFFORTS[1])[1];
+      effortBtn.classList.toggle('is-unused', !thinks.length);
+      effortBtn.title = thinks.length ? 'Thinking effort, for ' + thinks.join(' and ') : 'Thinking effort: ' + models.base + ' doesn’t use it';
+      effortBtn.setAttribute('aria-label', 'Thinking effort: ' + effortBtn.textContent + (thinks.length ? '' : ', not used by this model'));
       if (may) { modelBtn.setAttribute('aria-haspopup', 'menu'); modelBtn.setAttribute('aria-expanded', String(!modelMenu.hidden)); modelBtn.removeAttribute('aria-disabled'); }
       else { modelBtn.removeAttribute('aria-haspopup'); modelBtn.removeAttribute('aria-expanded'); modelBtn.setAttribute('aria-disabled', 'true'); if (!modelMenu.hidden) closeFoot(); }
     } catch (e) { /* the sign-in isn't ready yet */ }
@@ -17895,11 +17932,11 @@ function modelSupportsReasoning(id) { return REASONING_MODELS.has((id || '').tri
     });
     ctxPop.append(b);
   }
+  const footPops = [[modelMenu, modelBtn], [effortMenu, effortBtn], [ctxPop, ctxBtn]];
   function closeFoot(back) {
-    const from = modelMenu.hidden ? ctxBtn : modelBtn, was = !modelMenu.hidden || !ctxPop.hidden;
-    modelMenu.hidden = ctxPop.hidden = true;
-    modelBtn.setAttribute('aria-expanded', 'false'); ctxBtn.setAttribute('aria-expanded', 'false');
-    if (back && was) from.focus();
+    const open = footPops.find(([pop]) => !pop.hidden);
+    footPops.forEach(([pop, btn]) => { pop.hidden = true; if (btn.hasAttribute('aria-expanded')) btn.setAttribute('aria-expanded', 'false'); });
+    if (back && open) open[1].focus();
   }
   function openFoot(pop, btn) {
     closeFoot();
@@ -17907,37 +17944,70 @@ function modelSupportsReasoning(id) { return REASONING_MODELS.has((id || '').tri
     // Never taller than the room above it.
     pop.style.maxHeight = Math.max(140, Math.min(340, footEl.getBoundingClientRect().top - (footEl.closest('.gpa-pane') || panel).getBoundingClientRect().top - 12)) + 'px';
   }
-  function openModelMenu() {
-    const pick = askModelPick(), list = askModelChoices(), base = effectiveModel(OPENAI_MODEL, false);
+  // One line of a menu, with a check when it's the current one.
+  function footOption(menu, on, name, note, pick) {
+    const b = document.createElement('button');
+    b.type = 'button'; b.className = 'gpx-model-opt'; b.tabIndex = -1;
+    b.setAttribute('role', 'menuitemradio'); b.setAttribute('aria-checked', String(on));
+    b.append(Object.assign(document.createElement('b'), { textContent: name }));
+    if (note) b.append(Object.assign(document.createElement('small'), { textContent: note }));
+    b.insertAdjacentHTML('beforeend', GPS_ICONS.check);
+    b.addEventListener('click', () => { pick(); closeFoot(true); syncAskFoot(); refreshReasoning(); if (typeof termStatus === 'function') termStatus(); });
+    menu.append(b);
+    return b;
+  }
+  const popText = (cls, textContent) => Object.assign(document.createElement('div'), { className: cls, textContent });
+  function focusCurrent(menu) {
+    const on = menu.querySelector('[aria-checked="true"]') || menu.querySelector('.gpx-model-opt');
+    if (on) { on.focus({ preventScroll: true }); menu.scrollTop = Math.max(0, on.offsetTop - menu.clientHeight / 2); }
+  }
+  // which: 'id' = the model that answers, 'hard' = the one for hard questions.
+  function openModelMenu(which) {
+    const pick = askModelPick(), list = askModelChoices(), models = askModels(), usual = effectiveModel(OPENAI_MODEL, false);
+    const smart = autoUpgradeOn() ? smartModel() : '';
     modelMenu.textContent = '';
-    modelMenu.append(Object.assign(document.createElement('div'), { className: 'gpx-pop-title', textContent: 'Model for Ask AI' }));
-    const add = (id, name, note) => {
-      const b = document.createElement('button');
-      b.type = 'button'; b.className = 'gpx-model-opt'; b.dataset.model = id; b.tabIndex = -1;
-      b.setAttribute('role', 'menuitemradio'); b.setAttribute('aria-checked', String(id === pick));
-      b.append(Object.assign(document.createElement('b'), { textContent: name }));
-      if (note) b.append(Object.assign(document.createElement('small'), { textContent: note }));
-      b.insertAdjacentHTML('beforeend', GPS_ICONS.check);
-      b.addEventListener('click', () => { setAskModelPick(id); closeFoot(true); syncAskFoot(); if (typeof termStatus === 'function') termStatus(); });
-      modelMenu.append(b);
-    };
-    add('', 'Auto', autoUpgradeOn() ? base + ', and ' + smartModel() + ' for hard questions' : base);
+    const tabs = document.createElement('div'); tabs.className = 'gpx-model-tabs'; tabs.setAttribute('role', 'tablist');
+    [['id', 'Model', models.base], ['hard', 'Hard questions', models.hard || 'Same model']].forEach(([k, name, now]) => {
+      const t = document.createElement('button'); t.type = 'button'; t.dataset.which = k; t.tabIndex = -1;
+      t.setAttribute('role', 'tab'); t.setAttribute('aria-selected', String(k === which));
+      t.append(Object.assign(document.createElement('b'), { textContent: name }), Object.assign(document.createElement('small'), { textContent: now }));
+      t.addEventListener('click', () => openModelMenu(k));
+      tabs.append(t);
+    });
+    modelMenu.append(tabs);
+    const add = (id, name, note) => { footOption(modelMenu, id === pick[which], name, note, () => setAskModelPick({ [which]: id })).dataset.model = id; };
+    if (which === 'id') add('', 'Default', usual);
+    else { add('', 'Default', smart || 'Same model'); add('off', 'Same model', 'Don’t switch for hard questions'); }
     list.forEach(([id, label]) => {
       const says = label.replace(/^★\s*/, '').replace(id, '').replace(/^\s*—\s*/, ''), big = label.startsWith('★');
       add(id, id, (says ? says.charAt(0).toUpperCase() + says.slice(1) : '') + (big ? (says ? ' · ' : '') + 'Big model' + (sessionRole() === 'owner' ? '' : ', limited') : ''));
     });
-    if (list !== OPENAI_MODEL_LIST) modelMenu.append(Object.assign(document.createElement('div'), { className: 'gpx-pop-note', textContent: 'The owner chose which models you can use.' }));
+    if (list !== OPENAI_MODEL_LIST) modelMenu.append(popText('gpx-pop-note', 'The owner chose which models you can use.'));
     openFoot(modelMenu, modelBtn);
-    const on = modelMenu.querySelector('[aria-checked="true"]') || modelMenu.querySelector('button');
-    on.focus({ preventScroll: true }); modelMenu.scrollTop = Math.max(0, on.offsetTop - modelMenu.clientHeight / 2);
+    focusCurrent(modelMenu);
   }
-  modelBtn.addEventListener('click', () => { if (!askMayPick()) return; if (modelMenu.hidden) openModelMenu(); else closeFoot(); });
+  function openEffortMenu() {
+    const models = askModels(), thinks = [models.base, models.hard].filter(modelSupportsReasoning);
+    effortMenu.textContent = '';
+    effortMenu.append(popText('gpx-pop-title', 'Thinking effort'));
+    EFFORTS.forEach(([id, name, note]) => { footOption(effortMenu, id === reasoningEffort, name, note, () => { reasoningEffort = id; try { localStorage.setItem(REASON_KEY, id); } catch (e) { /* storage blocked */ } }).dataset.effort = id; });
+    effortMenu.append(popText('gpx-pop-note', !thinks.length ? models.base + ' doesn’t use this. It counts for models that think, such as gpt-5.' : thinks[0] === models.base ? 'How long the AI thinks before it answers.' : 'Used by ' + models.hard + ', on hard questions. ' + models.base + ' doesn’t use it.'));
+    openFoot(effortMenu, effortBtn);
+    focusCurrent(effortMenu);
+  }
+  modelBtn.addEventListener('click', () => { if (!askMayPick()) return; if (modelMenu.hidden) openModelMenu('id'); else closeFoot(); });
+  effortBtn.addEventListener('click', () => { if (effortMenu.hidden) openEffortMenu(); else closeFoot(); });
   ctxBtn.addEventListener('click', () => { if (!ctxPop.hidden) { closeFoot(); return; } ctxSaid = ''; drawContext(); openFoot(ctxPop, ctxBtn); });
   footEl.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape' && !(modelMenu.hidden && ctxPop.hidden)) { e.preventDefault(); e.stopPropagation(); closeFoot(true); return; }
-    if (modelMenu.hidden || !modelMenu.contains(e.target)) return;
-    const all = [...modelMenu.querySelectorAll('button')], k = all.indexOf(e.target);
-    const to = { ArrowDown: (k + 1) % all.length, ArrowUp: (k - 1 + all.length) % all.length, Home: 0, End: all.length - 1 }[e.key];
+    const open = footPops.find(([pop]) => !pop.hidden);
+    if (!open) return;
+    if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeFoot(true); return; }
+    const menu = open[0];
+    if (menu === ctxPop || !menu.contains(e.target)) return;
+    // Left and right: the other list of models.
+    if (menu === modelMenu && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) { e.preventDefault(); openModelMenu(menu.querySelector('[aria-selected="true"]').dataset.which === 'id' ? 'hard' : 'id'); return; }
+    const all = [...menu.querySelectorAll('.gpx-model-opt')], k = all.indexOf(e.target);
+    const to = { ArrowDown: (k + 1) % all.length, ArrowUp: (Math.max(k, 0) - 1 + all.length) % all.length, Home: 0, End: all.length - 1 }[e.key];
     if (to !== undefined) { e.preventDefault(); all[to].focus(); } else if (e.key === 'Tab') closeFoot();
   });
   root.addEventListener('pointerdown', (e) => { if (!footEl.contains(e.target)) closeFoot(); });
@@ -18592,8 +18662,8 @@ function modelSupportsReasoning(id) { return REASONING_MODELS.has((id || '').tri
     const extras = makeExtras(thinking);
     const web = askWeb; urlsIn([q, ...files.map((f) => f.text || ''), ...askHistory.filter((x) => x.role === 'user').map((x) => (typeof x.content === 'string' ? x.content : ''))].join('\n').slice(0, 400000)).forEach((u) => web.seen.add(u));
     const agent = askRunner({ think, extras, fs, bubble: thinking, live, web });
-    const use = askModelPick();
-    askComing = qForModel.length; askAnswering = use || effectiveModel(OPENAI_MODEL, hard); syncAskFoot();
+    const models = askModels(), upgraded = !!(hard && models.hard), use = upgraded ? models.hard : models.base;
+    askComing = qForModel.length; askAnswering = use; syncAskFoot();
     let plain = false;
     let streamed = false, out, reasons = false, painted = 0;
     const paint = (t) => {
@@ -18611,7 +18681,7 @@ function modelSupportsReasoning(id) { return REASONING_MODELS.has((id || '').tri
     };
     try {
       try {
-        const send = () => callAIStream(userText, sys, imgs.length ? imgs : null, hard, { memory: true, conversation: chatId, history: talkInput(askHistory, { tools: true }), files, use, tools: wantsRealPictures(q) ? ASK_TOOLS.filter((x) => x.type !== 'image_generation') : ASK_TOOLS, plain: ASK_PLAIN, think: true, run: agent.run, final: agent.final, live }, {
+        const send = () => callAIStream(userText, sys, imgs.length ? imgs : null, hard, { memory: true, conversation: chatId, history: talkInput(askHistory, { tools: true }), files, use, upgraded, tools: wantsRealPictures(q) ? ASK_TOOLS.filter((x) => x.type !== 'image_generation') : ASK_TOOLS, plain: ASK_PLAIN, think: true, run: agent.run, final: agent.final, live }, {
           onStart: (x) => { reasons = !!x.reasoning; if (live()) { askAnswering = x.model; syncAskFoot(); } },
           onThink: (t) => think.think(t),
           onTool: (x) => { if (x.kind !== 'image') agent.searched(x); think.step(x); },
@@ -18648,7 +18718,7 @@ function modelSupportsReasoning(id) { return REASONING_MODELS.has((id || '').tri
         const textFiles = files.filter((f) => f.kind === 'text').map((f) => '\n\nATTACHED FILE "' + f.name + '":\n' + f.text + '\nEND OF FILE').join('');
         // (Unless it already did something: not twice.)
         plain = !agent.used();
-        out = await callAI(userText + textFiles, (plain ? sys + ' ' + ASK_PLAIN : sys) + '\n\n' + THINK_FIRST, imgs.length ? imgs : null, hard, { memory: true, conversation: chatId, history: talkInput(askHistory), use });
+        out = await callAI(userText + textFiles, (plain ? sys + ' ' + ASK_PLAIN : sys) + '\n\n' + THINK_FIRST, imgs.length ? imgs : null, hard, { memory: true, conversation: chatId, history: talkInput(askHistory), use, upgraded });
         if (!live()) { think.fail(); return; }
         const p = takeThinking(out); out = p.text; if (p.think) think.think(p.think);
       }
@@ -18892,7 +18962,7 @@ function modelSupportsReasoning(id) { return REASONING_MODELS.has((id || '').tri
       b.line(`Unknown model "${id}". /model lists the ones you can pick.`, 'gpa-term-err'); b.done(); return;
     }
     try { localStorage.setItem(ADMIN_KEYS.MODEL, id); } catch (e) { /* storage blocked */ }
-    setAskModelPick(''); syncAskFoot();   // (this one counts now)
+    setAskModelPick({ id: '' }); syncAskFoot();   // (this one counts now)
     b.line(`Model set to ${id}. It applies to the next question and goes back to ${OPENAI_MODEL} when you sign in again.`);
     b.done();
     termStatus();
@@ -19106,9 +19176,9 @@ function modelSupportsReasoning(id) { return REASONING_MODELS.has((id || '').tri
   if (termMain) termMain.prepend(termBack);
   function termStatus() {
     const user = termUser();
-    const model = termSafe(() => askModelPick() || effectiveModel(OPENAI_MODEL, false), OPENAI_MODEL);
-    const parts = [user ? user : 'not signed in', model];
-    if (modelSupportsReasoning(model) || termSafe(() => autoUpgradeOn() && modelSupportsReasoning(smartModel()), false)) parts.push(reasoningEffort + ' effort');
+    const models = termSafe(askModels, { base: OPENAI_MODEL, hard: '' });
+    const parts = [user ? user : 'not signed in', models.base];
+    if (Object.values(models).some(modelSupportsReasoning)) parts.push(reasoningEffort + ' effort');
     termStatusEl.textContent = parts.join(' · ') + '   ? /help';
     const where = termBanner.querySelector('.gpa-term-where');
     if (where) where.textContent = 'on ' + (location.hostname || 'this page');
@@ -28040,11 +28110,11 @@ function modelSupportsReasoning(id) { return REASONING_MODELS.has((id || '').tri
   let lastAIProvider = '';
   let lastAIUpgraded = false;
 
-  function noteModelUsed(model, provider, hard) {
+  function noteModelUsed(model, provider, hard, upgraded) {
     lastAIModel = model || '';
     lastAIProvider = provider || '';
     // True when auto-upgrade actually swapped in the smart model for this call.
-    lastAIUpgraded = !!(hard && autoUpgradeOn() && smartModel() && model === smartModel());
+    lastAIUpgraded = typeof upgraded === 'boolean' ? upgraded : !!(hard && autoUpgradeOn() && smartModel() && model === smartModel());
   }
 
   // Appends "🤖 <model> · <provider>" under an answer. Safe to call anywhere;
