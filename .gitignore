@@ -35,3 +35,5 @@ proxy-dist/*
 !proxy-dist/.assetsignore
 __pycache__/
 *.pyc
+# Default output folder of tests/browser/own-computer.mjs
+own-computer-out/
