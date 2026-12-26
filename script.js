@@ -994,7 +994,9 @@ function modelSupportsReasoning(id) { return /^(gpt-[5-9]|o\d)/i.test((id || '')
     { at: '2026-12-26T10:45:00-05:00', commit: '', title: 'Update an old file before signing in', parts: {
       console: ['fix', 'The downloaded file’s Update now line also shows on the sign-in screen, so an old file can be updated without signing in first. If the browser may not save over the file, the new one is downloaded instead'] } },
     { at: '2026-12-26T11:46:00-05:00', commit: '', title: 'scan looks at the Wi-Fi you’re on', parts: {
-      admin: ['fix', 'Owner and admins: scan and lan are now about the Wi-Fi this device is on, wherever you open the file or the app. They work with no computer paired: the page asks its own network itself. A paired computer helps only when it’s on that same Wi-Fi, and the cloud computer never does. (Computers paired before need the agent downloaded again to help.)'] } }
+      admin: ['fix', 'Owner and admins: scan and lan are now about the Wi-Fi this device is on, wherever you open the file or the app. They work with no computer paired: the page asks its own network itself. A paired computer helps only when it’s on that same Wi-Fi, and the cloud computer never does. (Computers paired before need the agent downloaded again to help.)'] } },
+    { at: '2026-12-26T12:56:00-05:00', commit: '', title: 'No more solid strip on the queue', parts: {
+      music: ['fix', 'Spotify and Apple Music: the title and search box of the queue, and the search box on the Search page, no longer sit on a solid strip. The background shows through like the rest, and only the songs under them scroll'] } }
   ];
   const PART_NAMES = {
     console: 'Console shell', selection: 'Selection assistant', welcome: 'Welcome', scan: 'Page Insights', ask: 'Ask AI', chat: 'Chat',
@@ -2927,7 +2929,15 @@ function modelSupportsReasoning(id) { return /^(gpt-[5-9]|o\d)/i.test((id || '')
       .gsp-ib:hover { color: var(--gpa-text) !important; background: var(--gps-soft); }
       .gsp-ib.on { color: var(--gpa-accent) !important; }
       .gsp-ib:disabled { opacity: 0.4; cursor: default; }
-      .gsp-search { position: sticky; top: 0; z-index: 2; padding-bottom: 14px; background: var(--gpa-panel); }
+      /* A search box stays put and only what's under it scrolls (.gsp-roll), so nothing
+         passes behind it and the page's background shows, as everywhere else. */
+      .gsp-search { flex: none; padding-bottom: 6px; }
+      .gsp-main:has(.gsp-roll), .gsp-qv { display: flex; flex-direction: column; min-height: 0; }
+      .gsp-main:has(.gsp-roll) { overflow: visible; padding: 0; }   /* (nothing in it is too tall; the box's focus ring isn't cut) */
+      .gsp-main:has(.gsp-roll) > :not(.gsp-roll, .gsp-qv) { flex: none; }
+      .gsp-main:has(.gsp-roll) > .gsp-back { align-self: flex-start; }
+      .gsp-qv { flex: 1; }
+      .gsp-roll { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 10px 4px 12px 0; -webkit-mask-image: linear-gradient(transparent, #000 10px); mask-image: linear-gradient(transparent, #000 10px); }
       .gsp-search .gpa-input { width: 100%; min-height: 42px; border-radius: 999px; padding: 0 18px; }
       .gsp-note { margin: 0; padding: 18px 0; color: var(--gpa-sub); font-size: 13.5px; line-height: 1.55; }
       .gsp-more { margin-top: 10px; }
@@ -2953,19 +2963,20 @@ function modelSupportsReasoning(id) { return /^(gpt-[5-9]|o\d)/i.test((id || '')
       .gsp-frame.ask { width: 220px; height: 44px; opacity: 1; pointer-events: auto; right: 50%; transform: translateX(50%); bottom: 122px; z-index: 5; border-radius: 10px; color-scheme: dark; }
       /* Spotify's live queue: beside the page, or over it when there's no room. */
       .gsp-app:has(> .gsp-q:not([hidden])) { grid-template-columns: 210px minmax(0, 1fr) minmax(250px, 310px); }
-      .gsp-q { min-width: 0; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 0 4px 12px 16px; border-left: 1px solid var(--gpa-border); }
-      .gsp-qh { position: sticky; top: 0; z-index: 3; display: flex; align-items: center; gap: 8px; min-height: 40px; background: var(--gpa-panel); }
+      .gsp-q { min-width: 0; min-height: 0; display: flex; flex-direction: column; padding: 0 0 0 16px; border-left: 1px solid var(--gpa-border); }
+      .gsp-qh { flex: none; display: flex; align-items: center; gap: 8px; min-height: 40px; }
       .gsp-qh h2 { flex: 1; margin: 0; font-size: 17px; font-weight: 650; letter-spacing: -0.01em; }
-      .gsp-q .gsp-search { top: 40px; padding: 4px 0 10px; }
+      .gsp-q .gsp-search { padding: 4px 4px 6px 0; }
       .gsp-q .gsp-search .gpa-input { min-height: 38px; }
       .gsp-qv h3 { margin: 16px 0 6px; font-size: 13.5px; font-weight: 650; color: var(--gpa-sub); }
+      .gsp-qv .gsp-qb > h3:first-child { margin-top: 10px; }
       .gsp-qv .gsp-list + .gsp-note { padding: 10px 0; }
       .gsp-q .gsp-n, .gsp-q .gsp-d { display: none; }
       .gsp-add.done { color: var(--gpa-accent) !important; }
       @container gsp (max-width: 900px) {
         .gsp-app { position: relative; }
         .gsp-app:has(> .gsp-q:not([hidden])) { grid-template-columns: 210px minmax(0, 1fr); }
-        .gsp-q { position: absolute; z-index: 4; top: 0; right: 0; bottom: 0; width: min(330px, 100%); box-sizing: border-box; padding: 0 12px 12px; border: 1px solid var(--gpa-border); border-radius: var(--gps-r2); background: var(--gpa-panel); box-shadow: 0 18px 44px -14px rgba(0,0,0,0.6); }
+        .gsp-q { position: absolute; z-index: 4; top: 0; right: 0; bottom: 0; width: min(330px, 100%); box-sizing: border-box; padding: 0 4px 0 12px; border: 1px solid var(--gpa-border); border-radius: var(--gps-r2); background: var(--gpa-panel); box-shadow: 0 18px 44px -14px rgba(0,0,0,0.6); }
       }
       /* Lyrics that follow the song, in place of the page. */
       .gsp-ly { min-width: 0; min-height: 0; display: flex; flex-direction: column; outline: none; }
@@ -15449,7 +15460,7 @@ let refreshReasoning = () => {};
   function streamKit(o) {
     const find = (id) => panel.querySelector('#' + o.id + '-' + id);
     const st = {
-      root: panel.querySelector('#' + o.id), gate: find('gate'), app: find('app'), main: find('main'), bar: find('bar'), pop: find('pop'), status: find('status'), pls: find('pls'),
+      root: panel.querySelector('#' + o.id), gate: find('gate'), app: find('app'), main: find('main'), into: find('main'), bar: find('bar'), pop: find('pop'), status: find('status'), pls: find('pls'),
       user: '', on: false, me: null, playlists: [], stack: [], view: null, gen: 0, linkTimer: 0,
       frame: null, frameUntil: 0, localId: '', localWait: [], localFail: '',
       now: null, seeking: false, liked: false, likedFor: '', query: ''
@@ -15727,41 +15738,42 @@ let refreshReasoning = () => {};
       });
       mark();
     }
-    const list = () => { const ul = spEl('ul', 'gsp-list'); st.main.appendChild(ul); return ul; };
-    const title = (text, tag) => st.main.appendChild(spEl(tag || 'h3', '', text));
+    const list = () => { const ul = spEl('ul', 'gsp-list'); st.into.appendChild(ul); return ul; };
+    const title = (text, tag) => st.into.appendChild(spEl(tag || 'h3', '', text));
     function cards(heading, items, make) {
       const ok = (items || []).filter(Boolean);
       if (!ok.length) return false;
       if (heading) title(heading);
       const g = spEl('div', 'gsp-cards');
       ok.forEach((x) => { const c = make(x), b = spEl('button', 'gsp-card' + (c.round ? ' round' : '')); b.appendChild(art(c.images, 200, c.icon)); b.appendChild(spEl('b', '', c.name)); b.appendChild(spEl('small', '', c.sub || '')); b.addEventListener('click', c.open); g.appendChild(b); });
-      st.main.appendChild(g);
+      st.into.appendChild(g);
       return true;
     }
-    const note = (text) => { const p = spEl('p', 'gsp-note', text); st.main.appendChild(p); return p; };
+    const note = (text) => { const p = spEl('p', 'gsp-note', text); st.into.appendChild(p); return p; };
     function head(h) {
       const el = spEl('header', 'gsp-head' + (h.round ? ' round' : '')); el.appendChild(art(h.images, 300, h.icon));
       const d = spEl('div'); d.appendChild(spEl('h2', '', h.name)); if (h.sub) d.appendChild(spEl('p', '', h.sub));
       const acts = spEl('div', 'gsp-acts');
       if (h.play) { const b = spEl('button', 'gpa-btn primary'); b.innerHTML = gpxLbl('play', 'Play'); b.addEventListener('click', h.play); acts.appendChild(b); }
       if (APP_MODE && h.kind && o.link(h.kind, h.id)) acts.appendChild(out(h.kind, h.id, 'gpa-btn gpx-btn-ghost'));
-      d.appendChild(acts); el.appendChild(d); st.main.appendChild(el);
+      d.appendChild(acts); el.appendChild(d); st.into.appendChild(el);
     }
     // "Show more" under a list that comes in pages.
     function more(load) {
       const b = spEl('button', 'gpa-btn gsp-more', 'Show more');
       b.addEventListener('click', async () => { b.disabled = true; try { if (!(await load())) b.remove(); } catch (e) { say(e.message); } b.disabled = false; });
-      st.main.appendChild(b);
+      st.into.appendChild(b);
     }
     // The search box. look(q) asks the service; show(found, q) draws it.
     async function searchBox(live, look, show) {
       const box = spEl('div', 'gsp-search'), input = spEl('input', 'gpa-input');
       input.type = 'search'; input.placeholder = 'Songs, artists, albums or playlists'; input.setAttribute('aria-label', 'Search ' + o.name); input.value = st.query; input.autocomplete = 'off';
-      box.appendChild(input); st.main.appendChild(box);
+      const roll = st.into = spEl('div', 'gsp-roll');   // (what's found scrolls under the box)
+      box.appendChild(input); st.main.append(box, roll);
       let timer = 0, run = 0;
       const find = async () => {
         const q = input.value.trim(), mine = ++run; st.query = q;
-        const clear = () => { while (box.nextSibling) box.nextSibling.remove(); };
+        const clear = () => { roll.innerHTML = ''; roll.scrollTop = 0; };
         if (!q) { clear(); return; }
         let d;
         try { d = await look(q); } catch (e) { if (live() && mine === run) { clear(); note(e.message); } return; }
@@ -15782,7 +15794,7 @@ let refreshReasoning = () => {};
       const gen = ++st.gen, live = () => gen === st.gen && st.on;
       popClose();
       st.root.querySelectorAll('.gsp-nav').forEach((b) => { const on = b.dataset.sp === view; b.classList.toggle('on', on); if (on) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); });
-      st.main.innerHTML = ''; st.main.scrollTop = 0;
+      st.main.innerHTML = ''; st.main.scrollTop = 0; st.into = st.main;
       if (arg && st.stack.length) { const b = spEl('button', 'gsp-back'); b.innerHTML = gpxLbl('back', 'Back'); b.addEventListener('click', () => { const p = st.stack.pop(); if (p) go(p[0], p[1], true); }); st.main.appendChild(b); }
       const loading = view === 'search' ? null : note('Loading…');
       const body = new MutationObserver(() => { if (loading && loading.nextSibling) { loading.remove(); body.disconnect(); } });
@@ -16309,9 +16321,9 @@ let refreshReasoning = () => {};
   }
   // The search box that adds songs, and the list under it.
   function spQueueView() {
-    const el = spEl('div', 'gsp-qv'), box = spEl('div', 'gsp-search'), input = spEl('input', 'gpa-input'), found = spEl('div', 'gsp-qf'), body = spEl('div', 'gsp-qb');
+    const el = spEl('div', 'gsp-qv'), box = spEl('div', 'gsp-search'), input = spEl('input', 'gpa-input'), roll = spEl('div', 'gsp-roll'), found = spEl('div', 'gsp-qf'), body = spEl('div', 'gsp-qb');
     input.type = 'search'; input.placeholder = 'Add a song to the queue'; input.autocomplete = 'off'; input.setAttribute('aria-label', 'Search for a song to add to the queue');
-    box.appendChild(input); el.append(box, found, body);
+    box.appendChild(input); roll.append(found, body); el.append(box, roll);
     let timer = 0, turn = 0;
     const look = async () => {
       const q = input.value.trim(), mine = ++turn;

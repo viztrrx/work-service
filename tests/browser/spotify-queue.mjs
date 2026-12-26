@@ -96,6 +96,17 @@ const queueIs = (page, first, ms) => waitFor(page, (r, w) => { const u = [...r.q
 const song = (page, i) => page.click(sr(`#gsp-main .gsp-list .gsp-play >> nth=${i}`));
 const forget = () => { for (const [id, d] of devs) if (d.frame) devs.delete(id); };   // Spotify lets go of our players, silently
 
+// The title and search box stay put with nothing painted behind them, and the
+// songs, scrolled to their end, are below them and never behind.
+const clear = (page, inside) => R(page, (r, sel) => {
+  const el = r.querySelector(sel), roll = el.querySelector('.gsp-roll'), box = el.querySelector('.gsp-search'), top = box.getBoundingClientRect().top;
+  const bare = (e) => { const c = getComputedStyle(e); return /^(transparent|rgba\(0, 0, 0, 0\))$/.test(c.backgroundColor) && c.backgroundImage === 'none'; };
+  roll.scrollTop = 1e6;
+  const o = { bare: [...el.querySelectorAll('.gsp-qh, .gsp-search, .gsp-qv, .gsp-roll')].every(bare), moved: roll.scrollTop, still: box.getBoundingClientRect().top === top,
+    under: roll.getBoundingClientRect().top >= box.getBoundingClientRect().bottom - 0.5, one: el.scrollHeight <= el.clientHeight + 1, end: roll.getBoundingClientRect().bottom <= el.getBoundingClientRect().bottom + 0.5 };
+  roll.scrollTop = 0;
+  return { ok: o.bare && o.moved > 20 && o.still && o.under && o.one && o.end, ...o };
+}, inside);
 // Everything both places have to do.
 async function run(page, where) {
   const ids = () => [...devs].filter(([, d]) => d.frame).map(([id]) => id);
@@ -103,6 +114,7 @@ async function run(page, where) {
   check(where + ': a song plays here', await playing(page, NAMES[1]), await status(page));
   if (!(await R(page, (r) => !r.querySelector('#gsp-q').hidden))) await page.click(sr('#gsp-qb'));
   check(where + ': the queue shows what comes next, once (Spotify repeats itself up to 20)', await queueIs(page, NAMES.slice(2, 8)) && (await upcoming(page)).length === 6, String(await upcoming(page)));
+  await R(page, (r) => r.querySelectorAll('#gpa-toast-wrap > *, #gpa-spop-wrap > *, .gpa-toast-wrap > *').forEach((e) => e.remove()));   // (pop-ups over it)
   await page.screenshot({ path: path.join(OUT, where + '-1-queue.png') });
 
   // Add: the search box in the queue, twice.
@@ -230,10 +242,23 @@ try {
   check('file: Spotify’s player code doesn’t load at first: it’s fetched until it does', await until(() => devs.size > 0, 15000) && sdkFails === 0, String(sdkFails));
   check('file: with room for it, the queue is open from the start', await R(pg, (r) => !r.querySelector('#gsp-q').hidden));
   await run(pg, 'file');
+  await pg.setViewportSize({ width: 1280, height: 430 });
+  await queueIs(pg, [NAMES[7]]);   // (what's next comes a moment after the song)
+  const c1 = await clear(pg, '#gsp-q'); check('file: nothing solid behind the queue’s title and search box, and only the songs scroll', c1.ok, JSON.stringify(c1));
+  await R(pg, (r) => { r.querySelector('#gsp-q .gsp-roll').scrollTop = 60; }); await pg.screenshot({ path: path.join(OUT, 'file-2b-scrolled.png') });
+  await pg.setViewportSize({ width: 1280, height: 820 });
   check('file: never contacted Spotify itself', !went.some((u) => /spotify\.com|scdn|spotifycdn/.test(new URL(u).host)));
   await pg.click(sr('.gsp-nav[data-sp="queue"]'));
   check('file: the Queue page shows the same live list, in place of the panel', await R(pg, (r) => r.querySelector('#gsp-q').hidden) && await waitFor(pg, (r) => /Now playing/.test(r.querySelector('#gsp-main .gsp-qv').innerText) && /Next up/.test(r.querySelector('#gsp-main .gsp-qv').innerText)));
   await pg.screenshot({ path: path.join(OUT, 'file-3-page.png') });
+  await pg.setViewportSize({ width: 1280, height: 480 });
+  const c2 = await clear(pg, '#gsp-main'); check('file: …the same on the Queue page', c2.ok, JSON.stringify(c2));
+  await pg.click(sr('.gsp-nav[data-sp="search"]')); await pg.fill(sr('#gsp-main .gsp-search input'), 'a');
+  await waitFor(pg, (r) => r.querySelectorAll('#gsp-main .gsp-roll .gsp-row').length > 3);
+  const c3 = await clear(pg, '#gsp-main'); check('file: …and on the Search page', c3.ok, JSON.stringify(c3));
+  await R(pg, (r) => { r.querySelector('#gsp-main .gsp-roll').scrollTop = 60; }); await pg.screenshot({ path: path.join(OUT, 'file-4-search.png') });
+  await pg.click(sr('.gsp-nav[data-sp="home"]'));
+  check('file: other pages scroll as before', await waitFor(pg, (r) => /Your top songs/.test(r.querySelector('#gsp-main').innerText)) && await R(pg, (r) => { const m = r.querySelector('#gsp-main'); m.scrollTop = 1e6; return m.scrollTop > 20 && getComputedStyle(m).display === 'block'; }));
   check('No page errors', errors.length === 0, errors.slice(0, 3).join(' | '));
 } catch (e) { check('Ran to the end', false, String(e.stack || e).slice(0, 700)); }
 finally { await browser.close(); await env.close(); scriptHost.close?.(); srv.close(); srv.closeAllConnections?.(); }
