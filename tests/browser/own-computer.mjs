@@ -30,7 +30,7 @@ import net from 'node:net';
 import tls from 'node:tls';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { execFileSync, spawn } from 'node:child_process';
+import { execFile, execFileSync, spawn } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { chromium, launch, serve, ROOT } from './harness.mjs';
@@ -166,7 +166,8 @@ async function startCloud() {
     async setInactivityTimeout(ms) { this.keep = ms; }
     async snapshotContainer() {
       const id = 'saints-cloud-snap:' + run + '-' + (cloudBox.snaps.size + 1);
-      execFileSync('docker', ['commit', this.cid, id], { stdio: 'ignore' }); cloudBox.snaps.set(id, id); cloudBox.made.push('image:' + id);
+      await new Promise((ok, no) => execFile('docker', ['commit', this.cid, id], (e) => (e ? no(e) : ok())));   // (takes 10 s: don't block the browser's messages)
+      cloudBox.snaps.set(id, id); cloudBox.made.push('image:' + id);
       return { id, size: Number(execFileSync('docker', ['image', 'inspect', '-f', '{{.Size}}', id], { encoding: 'utf8' }).trim()) };
     }
   }
@@ -554,6 +555,14 @@ try {
     await enter(p, "clear; printf '\\e[32mHello from the cloud computer\\e[0m\\n'; git --version; node --version; npm --version; python3 --version");
     await onScreen(p, /Hello from the cloud computer/); await p.waitForTimeout(400);
     await shot(p, 'terminal', '06-cloud');
+    if (process.env.CLOUD_DOCKER) {
+      await enter(p, 'clear; claude --version; for c in gcc g++ make pnpm yarn pip pipx uv gh vim rg fd curl wget ssh; do command -v $c >/dev/null || echo missing: $c; done; echo looked-$((40+2))');
+      check('Claude Code runs there, and the other tools are there', await onScreen(p, /looked-42/, 30000) && /\d+\.\d+\.\d+ \(Claude Code\)/.test(await screen(p)) && !/missing: \w/.test((await screen(p)).split('looked-42')[0].split('(Claude Code)')[1] || 'missing: all'), await screen(p));
+      // (Docker gives up on an upload when the registry takes over 30 s to confirm one step: see cloud/Dockerfile.)
+      const steps = execFileSync('docker', ['history', '--no-trunc', '--human=false', '--format', '{{.Size}} {{.CreatedBy}}', process.env.CLOUD_DOCKER], { encoding: 'utf8' }).trim().split('\n');
+      const big = steps.filter((l) => parseInt(l, 10) > 200e6);
+      check('No step of its image is over 200 MB (too big for Cloudflare’s registry to confirm in time)', steps.length > 5 && !big.length, big.join('\n').slice(0, 400));
+    }
     await R(p, (r) => r.querySelector('.gtm-leave').click());
     const comps = await cmd(p, 'computers');
     check('computers lists it, running', /cloud\s+online/.test(comps) && /Your cloud computer/.test(comps), comps);

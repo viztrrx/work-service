@@ -38,9 +38,15 @@ list (rounds 1–3) was finished and pushed.
     saves and exits. Restore: `start({containerSnapshot})`, reruns start.sh.
   - Tests: `tests/cloud.test.mjs` (8, a fake container),
     `tests/browser/own-computer.mjs` part `cloud` (cloud/worker.js in Node,
-    the agent as a process; `CLOUD_DOCKER=<image>` for real containers: it
-    passed with an image from cloud/Dockerfile minus its apt step, which this
-    sandbox can't reach). The production image's apt step was not built here.
+    the agent as a process; `CLOUD_DOCKER=<image>` for real containers: 33/33
+    with the complete image, changed only to get through the sandbox's proxy).
+  - Its Workers Build (root directory `cloud`) failed twice: no
+    package-lock.json (PR 14), then `failed commit on ref … timeout awaiting
+    response headers` in `docker push`: containerd 2.3+ waits 30 s for the
+    registry to confirm a layer, and two were ~240 MB. Reproduced with a
+    stand-in registry that confirms layers over 100 MB after 35 s. Hence the
+    slim base, the many steps and Claude Code in parts (largest layer now
+    53 MB compressed).
 - **Terminal on your own computer, LAN scan, file updates (2026-12-26)**,
   merged to `main` (viztrrx/work-service PR 9) and deployed. README: "A terminal on your own computer" (#own-computer), "offline file →
   Updating".

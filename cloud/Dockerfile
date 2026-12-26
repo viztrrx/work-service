@@ -2,26 +2,65 @@
 # which connects out to the site's Worker (it's downloaded from there at each
 # start, so it's always the newest; see start.sh).
 #
-# node:24-trixie is Debian 13 with Node.js 24, npm, git, curl, wget, gcc, make.
-FROM node:24-trixie
+# Every step here has to stay small: under about 200 MB on disk (60 MB or so
+# as uploaded). Docker gives up on an upload when the registry takes more than
+# 30 seconds to confirm one step's files ("failed commit on ref … timeout
+# awaiting response headers"), and Cloudflare's did with steps of 240 MB. That
+# is why this starts from the slim image (node:24-trixie has one such step),
+# installs in several steps, and cuts Claude Code, one very big program, in
+# parts. tests/browser/own-computer.mjs checks the sizes (CLOUD_DOCKER).
+
+# Claude Code, from npm; its program in four parts (start.sh joins them).
+FROM node:24-trixie-slim AS claude
+RUN npm install -g @anthropic-ai/claude-code && claude --version \
+ && program=$(readlink -f /usr/local/bin/claude) && mkdir /parts \
+ && printf '%s' "$program" > /parts/path \
+ && split -n 4 -d -a 1 "$program" /parts/part. \
+ && find /usr/local/lib/node_modules/@anthropic-ai -samefile "$program" -delete
+
+# Debian 13 with Node.js 24, npm and Yarn.
+FROM node:24-trixie-slim
 
 ENV DEBIAN_FRONTEND=noninteractive
 RUN apt-get update \
  && apt-get install -y --no-install-recommends \
-      python3 python3-pip python3-venv pipx \
-      bash-completion tmux vim nano less htop tree jq ripgrep fd-find \
-      zip unzip xz-utils file sqlite3 \
-      openssh-client rsync dnsutils iputils-ping netcat-openbsd procps sudo \
-      locales ca-certificates gh \
+      ca-certificates curl wget git gnupg openssh-client rsync locales \
  && sed -i 's/^# *en_US.UTF-8/en_US.UTF-8/' /etc/locale.gen && locale-gen \
+ && rm -rf /var/lib/apt/lists/*
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends \
+      bash-completion tmux nano less htop tree jq ripgrep fd-find \
+      zip unzip bzip2 xz-utils file sqlite3 patch \
+      dnsutils iputils-ping netcat-openbsd procps sudo \
  && ln -sf /usr/bin/fdfind /usr/local/bin/fd \
  && rm -rf /var/lib/apt/lists/*
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends \
+      python3 python3-pip python3-venv pipx vim gh \
+ && rm -rf /var/lib/apt/lists/*
+# Compilers, in three steps, and the libraries programs are most often built with.
+RUN apt-get update && apt-get install -y --no-install-recommends cpp binutils make \
+ && rm -rf /var/lib/apt/lists/*
+RUN apt-get update && apt-get install -y --no-install-recommends gcc libc6-dev \
+ && rm -rf /var/lib/apt/lists/*
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends \
+      g++ pkg-config autoconf automake libtool \
+      libssl-dev libffi-dev zlib1g-dev libbz2-dev liblzma-dev \
+      libreadline-dev libsqlite3-dev \
+ && rm -rf /var/lib/apt/lists/*
 
-# Claude Code, pnpm and Yarn from npm; uv for Python projects.
-RUN npm install -g @anthropic-ai/claude-code pnpm \
- && (command -v yarn >/dev/null || npm install -g yarn) \
- && npm cache clean --force \
- && PIPX_HOME=/opt/pipx PIPX_BIN_DIR=/usr/local/bin pipx install uv
+# pnpm from npm; uv for Python projects.
+RUN npm install -g pnpm && npm cache clean --force
+RUN PIPX_HOME=/opt/pipx PIPX_BIN_DIR=/usr/local/bin pipx install uv \
+ && rm -rf /root/.cache
+
+COPY --from=claude /usr/local/lib/node_modules/@anthropic-ai /usr/local/lib/node_modules/@anthropic-ai
+COPY --from=claude /parts/path /parts/part.0 /opt/saints/claude/
+COPY --from=claude /parts/part.1 /opt/saints/claude/
+COPY --from=claude /parts/part.2 /opt/saints/claude/
+COPY --from=claude /parts/part.3 /opt/saints/claude/
+RUN program=$(cat /opt/saints/claude/path) && ln -s "..${program#/usr/local}" /usr/local/bin/claude
 
 # (A login shell sets PATH again from /etc/profile: ~/.local/bin, where pipx
 # and pip --user put programs, is added there.)
