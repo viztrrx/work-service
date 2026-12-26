@@ -8,6 +8,8 @@
 //   file   the downloaded file: ssh from it, the update banner (saved in place,
 //          and the download when the browser can't save in place)
 //   phone  an iPhone: the key bar (Esc, Ctrl, arrows, ^C)
+//   copy   selecting, copying and pasting with a mouse and a keyboard
+//   touch  the same with a finger: press and hold, the handles, Copy and Paste
 //   cloud  the cloud computer: cloud/worker.js in Node, with a stand-in for
 //          Cloudflare's container that runs the agent (--cloud) as a process
 //          (its disk a folder; a save copies it). start, tools, get, save,
@@ -19,7 +21,7 @@
 //          pyroute2; left out without them, LAB_PYTHON names another python3).
 //          From the file alone, by a paired computer on that Wi-Fi, and never by
 //          one that's elsewhere.
-//   node tests/browser/own-computer.mjs [outDir] [app | file | phone | cloud | wifi]
+//   node tests/browser/own-computer.mjs [outDir] [app | file | phone | copy | touch | cloud | wifi]
 // AGENT_PYTHON=python3.15 runs the paired computer's agent with that Python.
 // AGENT_MAC=1 runs it as if on a Mac (tests/fixtures/as-mac.py), started the way
 // a Mac does at login: with a bare PATH.
@@ -45,7 +47,7 @@ const LAB_PY = process.env.LAB_PYTHON || 'python3', LAB = path.join(ROOT, 'tests
 const canLab = () => { try { execFileSync(LAB_PY, ['-c', 'import os, pyroute2; assert os.getuid() == 0'], { stdio: 'ignore' }); return process.platform === 'linux'; } catch (e) { return false; } };
 if (!PART) {
   if (!canLab()) console.log('SKIP  [wifi] needs Linux, root and pyroute2 (LAB_PYTHON=<a python3 that has it>)');
-  const runs = await Promise.all(['app', 'file', 'phone', 'cloud', ...(canLab() ? ['wifi'] : [])].map((p) => new Promise((done) => {
+  const runs = await Promise.all(['app', 'file', 'phone', 'copy', 'touch', 'cloud', ...(canLab() ? ['wifi'] : [])].map((p) => new Promise((done) => {
     const c = spawn(process.execPath, [fileURLToPath(import.meta.url), OUT, p], { stdio: ['ignore', 'pipe', 'inherit'] }); let text = '';
     c.stdout.on('data', (d) => { text += d; }); c.on('close', (code) => done({ code, text }));
   })));
@@ -405,6 +407,21 @@ try {
     check('…and the agent stops: its key no longer works', await Promise.race([agent.exited.then((c) => c === 3 || c === 2), new Promise((r) => setTimeout(() => r(false), 15000))]), agentLog.slice(-400));
   }
 
+  // ---- Selecting, copying and pasting ----
+  // Where a piece of text is on the page (its first place from the bottom up), in pixels.
+  const place = (page, want) => R(page, (r, w) => {
+    const rows = [...r.querySelectorAll('.gtm-lines .gtm-r')].reverse(), el = rows.find((x) => x.offsetParent && x.textContent.includes(w)); if (!el) return null;
+    const b = el.getBoundingClientRect(), cw = parseFloat(r.querySelector('.gtm').style.getPropertyValue('--tm-cw')), i = el.textContent.indexOf(w);
+    return { x: b.left + i * cw, end: b.left + (i + w.length) * cw, y: b.top + b.height / 2, cw, ch: b.height };
+  }, want);
+  const clip = (page) => page.evaluate(() => navigator.clipboard.readText());
+  const setClip = (page, s) => page.evaluate((x) => navigator.clipboard.writeText(x), s);
+  const marked = (page) => R(page, (r) => [...r.querySelectorAll('.gtm-mark')].some((m) => m.getBoundingClientRect().width > 0));
+  const mayClip = { permissions: ['clipboard-read', 'clipboard-write'] };
+  // A program that prints $M, then exactly what it is sent, until q.
+  const SHOW = "stty raw -echo\npython3 -c '\nimport os\nos.write(1, os.environ[\"M\"].encode().decode(\"unicode_escape\").encode())\nwhile 1:\n d = os.read(0, 9999)\n os.write(1, (repr(d) + \"\\r\\n\").encode())\n if d == b\"q\": break\n'\nstty sane; printf '\\e[?1002l\\e[?1006l\\e[?2004l'";
+  fs.writeFileSync(path.join(home, 'show.sh'), SHOW + '\n');
+
   if (PART === 'file') {
     // A file from the Worker, as it is now: no banner
     const fresh = path.join(OUT, 'file-fresh.html');
@@ -423,6 +440,10 @@ try {
     check('ssh works in the downloaded file', await onScreen(fp, /me@homepc:~[#$]/, 15000), await screen(fp));
     await enter(fp, 'echo from-the-file-$((1+1))');
     check('…both ways', await onScreen(fp, /^from-the-file-2$/m), await screen(fp));
+    const ft = await place(fp, 'from-the-file-2');
+    await fp.mouse.move(ft.x, ft.y); await fp.mouse.down(); await fp.mouse.move(ft.end, ft.y, { steps: 4 }); await fp.mouse.up();
+    await fp.keyboard.press('Control+c'); await fp.waitForTimeout(200); await typeIn(fp, 'echo again-'); await fp.keyboard.press('Control+v'); await fp.waitForTimeout(200); await fp.keyboard.press('Enter');
+    check('…and select, copy and paste work there', await onScreen(fp, /^again-from-the-file-2$/m, 4000), await screen(fp));
     await R(fp, (r) => r.querySelector('.gtm-leave').click());
     await fp.context().close();
 
@@ -521,6 +542,197 @@ try {
     check('…and takes the height under the header', await R(p, (r) => { const b = r.querySelector('#gsh').getBoundingClientRect(); return b.bottom >= innerHeight - 1 && b.height >= innerHeight - 70; }));
     await enter(p, 'exit');
     await waitFor(p, (r) => !r.querySelector('#gsh').classList.contains('term'), null, 8000);
+  }
+  if (PART === 'copy') {
+    const p = await open(W + '/console/', 'ivan', { ...DESK, ...mayClip });
+    await p.keyboard.press('Control+Backquote'); await ready(p);
+    await pairFromShell(p); await cmd(p, 'ssh'); await onScreen(p, /me@homepc:~[#$]/, 15000);
+    const drag = async (a, b, y2) => { await p.mouse.move(a.x, a.y); await p.mouse.down(); await p.mouse.move((a.x + b) / 2, a.y, { steps: 3 }); await p.mouse.move(b, y2 == null ? a.y : y2, { steps: 3 }); await p.mouse.up(); };
+    const fresh = async () => { await p.keyboard.press('Control+l'); await p.waitForTimeout(250); };
+
+    // With the mouse
+    await enter(p, 'clear; echo "alpha beta gamma delta"');
+    await onScreen(p, /^alpha beta/m); await setClip(p, 'nothing yet');
+    let at = await place(p, 'beta gamma'); await drag(at, at.end);
+    check('Dragging over text selects it', await marked(p));
+    await shot(p, 'selected', '10-select');
+    await p.keyboard.press('Control+Shift+c');
+    check('…and Ctrl+Shift+C copies exactly that', (await clip(p)) === 'beta gamma', await clip(p));
+    await typeIn(p, 'echo typed-right-$((1+1))'); await p.keyboard.press('Enter');
+    check('…and typing goes on without a click (and lets go of it)', await onScreen(p, /^typed-right-2$/m, 4000) && !(await marked(p)), await screen(p));
+
+    // While a program prints
+    await enter(p, 'clear; echo keep-this-text; for i in $(seq 1 60); do echo line-$i; sleep 0.05; done; echo ALLDONE; sleep 20');
+    await onScreen(p, /^keep-this-text/m); await onScreen(p, /^line-2$/m); at = await place(p, 'keep-this-text'); await drag(at, at.end);
+    await onScreen(p, /^ALLDONE$/m, 15000); await p.waitForTimeout(200);
+    check('A selection stays on its text while lines go by', await marked(p));
+    await setClip(p, 'nothing yet'); await p.keyboard.press('Control+c'); await p.waitForTimeout(200);
+    check('…Ctrl+C with something selected copies it', (await clip(p)) === 'keep-this-text', await clip(p));
+    check('…and doesn’t stop the program', !/\^C/.test(await screen(p)) && !(await marked(p)));
+    await p.keyboard.press('Control+c');
+    check('…and the next Ctrl+C stops it, as always', await onScreen(p, /\^C/, 4000), await screen(p));
+
+    // Lines the terminal wrapped, several lines, words
+    const cols = await R(p, (r) => { const s = r.querySelector('.gtm-lines'); return Math.floor(s.clientWidth / parseFloat(r.querySelector('.gtm').style.getPropertyValue('--tm-cw'))); });
+    const url = 'https://claude.ai/oauth/authorize?code=true&x=' + 'abcdefghij'.repeat(Math.ceil((cols * 1.4) / 10)) + '&end=1';
+    fs.writeFileSync(path.join(home, 'url.txt'), 'Open (' + url + ').\n  two   \nthree 中文 four\n');
+    await enter(p, 'clear; cat url.txt'); await onScreen(p, /three/);
+    at = await place(p, 'claude.ai'); await p.mouse.dblclick(at.x + 5, at.y);
+    await p.keyboard.press('Control+Shift+c'); await p.waitForTimeout(100);
+    check('A double click takes a whole address, also over the edge of the window', (await clip(p)) === url, await clip(p));
+    await p.waitForTimeout(500); await p.mouse.click(at.x + 5, at.y, { clickCount: 3, delay: 20 });
+    await p.keyboard.press('Control+Shift+c'); await p.waitForTimeout(100);
+    check('A triple click takes the line, wrapped or not', (await clip(p)) === 'Open (' + url + ').', await clip(p));
+    await p.waitForTimeout(500); const to = await place(p, 'three'); await drag({ x: (await place(p, 'Open (')).x, y: at.y }, to.end, to.y);
+    await p.keyboard.press('Control+Shift+c'); await p.waitForTimeout(100);
+    check('Several lines come out as they were printed (no breaks in long ones, no spaces after)', (await clip(p)) === 'Open (' + url + ').\n  two\nthree', JSON.stringify(await clip(p)));
+    await p.waitForTimeout(500); await drag(to, to.x + to.cw * 10); await p.keyboard.press('Control+Shift+c'); await p.waitForTimeout(100);
+    check('Wide letters are copied whole', (await clip(p)) === 'three 中文', await clip(p));
+    await p.waitForTimeout(500); await p.mouse.click(to.x + 1, to.y); await p.keyboard.down('Shift'); await p.mouse.click(to.end, to.y); await p.keyboard.up('Shift');
+    await p.keyboard.press('Control+Insert'); await p.waitForTimeout(100);
+    check('Shift+click selects up to there; Ctrl+Insert copies too', (await clip(p)) === 'three', await clip(p));
+    await p.mouse.click(to.end + 200, to.y + 60);
+    check('A click lets go of it', !(await marked(p)));
+
+    // More than fits on the screen
+    await enter(p, 'clear; seq 1000 1300'); await onScreen(p, /^1300$/m); await p.waitForTimeout(150);
+    at = await place(p, '1300'); const top = await R(p, (r) => r.querySelector('.gtm-view').getBoundingClientRect().top);
+    await p.mouse.move(at.end, at.y); await p.mouse.down(); await p.mouse.move(at.x, top + 40, { steps: 4 }); await p.mouse.move(at.x, top - 30, { steps: 2 }); await p.waitForTimeout(900); await p.mouse.up();
+    await p.keyboard.press('Control+Shift+c'); await p.waitForTimeout(100);
+    const long = (await clip(p)).split('\n');
+    check('Dragging past the edge scrolls, and selects what comes', long.length > 60 && long.at(-1) === '1300' && long.every((x, i) => !i || Number(x) === Number(long[i - 1]) + 1), long.length + ' ' + long[0] + '…' + long.at(-1));
+    await p.keyboard.press('Control+Shift+a'); await p.keyboard.press('Control+Shift+c'); await p.waitForTimeout(100);
+    check('Ctrl+Shift+A selects everything, also what scrolled away', /(^|\n)1000\n1001\n/.test(await clip(p)) && /\n1300\n/.test(await clip(p)));
+
+    // Pasting
+    await fresh(); await enter(p, 'cat > pasted.txt'); await p.waitForTimeout(200);
+    const lines3 = 'first line\nsecond “line” 中文 ✓\n\tthird\n'; await setClip(p, lines3); await p.keyboard.press('Control+v'); await p.waitForTimeout(300);
+    await p.keyboard.press('Control+d'); await p.waitForTimeout(400);
+    check('Ctrl+V pastes, several lines too', fs.readFileSync(path.join(home, 'pasted.txt'), 'utf8') === lines3, JSON.stringify(fs.readFileSync(path.join(home, 'pasted.txt'), 'utf8')));
+    await fresh(); await setClip(p, 'echo pasted-$((40+2))'); await p.keyboard.press('Shift+Insert'); await p.waitForTimeout(200); await p.keyboard.press('Enter');
+    check('Shift+Insert pastes as well', await onScreen(p, /^pasted-42$/m, 4000), await screen(p));
+    await fresh(); await enter(p, 'stty -echo; cat > big.txt; stty echo'); await p.waitForTimeout(200);
+    const big = Array.from({ length: 4000 }, (_, i) => `${i} the quick brown fox jumps over the lazy dog 😀`).join('\n') + '\n'; await setClip(p, big); await p.keyboard.press('Control+Shift+v');
+    for (let i = 0; i < 40 && fs.statSync(path.join(home, 'big.txt')).size < Buffer.byteLength(big); i++) await p.waitForTimeout(150);
+    await p.keyboard.press('Control+d'); await p.waitForTimeout(300);
+    check('A big paste arrives whole (200 KB)', fs.readFileSync(path.join(home, 'big.txt'), 'utf8') === big, fs.statSync(path.join(home, 'big.txt')).size + ' of ' + Buffer.byteLength(big));
+
+    // The buttons at the top, and the right button's menu
+    await fresh(); await enter(p, 'echo from-a-button'); await onScreen(p, /^from-a-button$/m);
+    const btn = (c) => p.locator(sr('.gtm-acts .' + c));
+    check('Copy at the top waits for a selection', await btn('gtm-copy').isDisabled().catch(() => 'no button') === true);
+    at = await place(p, 'from-a-button'); await drag(at, at.end); await btn('gtm-copy').click({ timeout: 2000 }).catch(() => {}); await p.waitForTimeout(100);
+    check('…then copies it', (await clip(p)) === 'from-a-button', await clip(p));
+    await setClip(p, 'echo button-paste-$((3*3))'); await btn('gtm-paste').click({ timeout: 2000 }).catch(() => {}); await p.waitForTimeout(250); await p.keyboard.press('Enter');
+    check('Paste at the top pastes, and you can type on', await onScreen(p, /^button-paste-9$/m, 4000), await screen(p));
+    await fresh(); await enter(p, 'echo right here'); await onScreen(p, /^right here$/m); at = await place(p, 'right here'); at = { ...at }; await p.waitForTimeout(500); await drag(at, at.end);
+    await p.mouse.click(at.x + 20, at.y, { button: 'right' });
+    const under = await R(p, (r, [x, y]) => { const e = r.elementFromPoint(x, y); return { edit: !!e && e.matches('textarea.gtm-in'), sel: e && e.value ? e.value.slice(e.selectionStart, e.selectionEnd) : '' }; }, [at.x + 20, at.y]);
+    check('The right button opens the browser’s menu for a text box holding the selection (so it has Copy and Paste)', under.edit && under.sel === 'right here' && await marked(p), JSON.stringify(under));
+    await setClip(p, 'nothing yet'); await p.evaluate(() => document.execCommand('copy')); await p.waitForTimeout(100);
+    check('…Copy in it copies', (await clip(p)) === 'right here', await clip(p));
+    await p.mouse.click(at.x + 20, at.y, { button: 'right' }); await setClip(p, 'echo menu-$((5+5))'); await p.evaluate(() => document.execCommand('paste')); await p.keyboard.press('Control+v'); await p.waitForTimeout(200); await p.keyboard.press('Enter');
+    check('…and Paste pastes (the selection isn’t typed in)', await onScreen(p, /^menu-10$/m, 4000) && !/right here.*echo menu/.test(await screen(p)), await screen(p));
+
+    // Full-screen programs, and ones that take the mouse
+    await fresh(); await enter(p, 'vim -u NONE -N -i NONE url.txt'); await waitFor(p, (r) => r.querySelector('.gtm').classList.contains('alt'), null, 8000); await onScreen(p, /three/);
+    at = await place(p, 'three'); await drag(at, at.end); await p.keyboard.press('Control+Shift+c'); await p.waitForTimeout(100);
+    check('In vim too', (await clip(p)) === 'three', await clip(p));
+    await enter(p, ':q!'); await waitFor(p, (r) => !r.querySelector('.gtm').classList.contains('alt'), null, 8000);
+    check('…and the selection doesn’t stay behind when it ends', !(await marked(p)));
+    await fresh(); await enter(p, "M='\\x1b[?1002h\\x1b[?1006h\\x1b[?2004hSelect me now\\r\\n' bash show.sh"); await onScreen(p, /^Select me now/m); await p.waitForTimeout(150);
+    at = await place(p, 'Select me now'); await p.keyboard.down('Shift'); await drag(at, at.x + at.cw * 9); await p.keyboard.up('Shift'); await p.keyboard.press('Control+Shift+c'); await p.waitForTimeout(150);
+    check('Where a program uses the mouse itself, Shift+drag selects', (await clip(p)) === 'Select me' && !/\[</.test(await screen(p)), await clip(p) + ' ¦ ' + await screen(p));
+    await p.mouse.click(at.x + 300, at.y + 100);
+    check('…and a plain click is the program’s', await onScreen(p, /\[<0;\d+;\d+M/, 4000), await screen(p));
+    await drag(at, at.end);
+    check('…a plain drag too, and the console says how to select', await waitFor(p, (r) => [...r.querySelectorAll('.gpa-toast')].some((x) => /hold Shift/i.test(x.textContent)), null, 3000));
+    await setClip(p, 'a\x1b[201~b\nc'); await p.keyboard.press('Control+v');
+    check('A paste can’t end itself early (bracketed paste)', await onScreen(p, /\\x1b\[200~ab\\rc\\x1b\[201~/, 4000), await screen(p));
+    await typeIn(p, 'q'); await onScreen(p, /me@homepc:~[#$]\s*$/m);
+
+    // The program copies (OSC 52)
+    await fresh(); await enter(p, "printf '\\e]52;c;'$(printf 'from the program' | base64)'\\a'"); await p.waitForTimeout(400);
+    check('What a program copies lands on the clipboard', (await clip(p)) === 'from the program', await clip(p));
+
+    // The shell's own lines
+    await R(p, (r) => r.querySelector('.gtm-leave').click()); await cmd(p, 'whoami');
+    const w = await R(p, (r) => { const b = [...r.querySelectorAll('.gsh-l.cmd')].at(-1).getBoundingClientRect(); return { x: b.left + 20, y: b.top + b.height / 2 }; });
+    await p.mouse.move(w.x, w.y); await p.mouse.down(); await p.mouse.move(w.x + 60, w.y, { steps: 4 }); await p.mouse.up(); await p.keyboard.press('Control+c'); await p.waitForTimeout(100);
+    check('The command line’s answers can be selected and copied', (await clip(p)).length > 2 && 'whoami'.includes((await clip(p)).trim()), await clip(p));
+    await p.context().close();
+
+    // The browser refuses the clipboard (a managed Chromebook, or Block pressed): a box to paste into
+    const q = await open(W + '/console/', 'ivan', DESK, () => { const no = () => Promise.reject(new DOMException('no', 'NotAllowedError')); Object.defineProperty(navigator, 'clipboard', { value: { readText: no, writeText: no }, configurable: true }); });
+    await q.keyboard.press('Control+Backquote'); await ready(q); await cmd(q, 'ssh'); await onScreen(q, /me@homepc:~[#$]/, 15000);
+    await enter(q, 'clear; echo old-way'); await onScreen(q, /^old-way$/m); at = await place(q, 'old-way');
+    await q.mouse.move(at.x, at.y); await q.mouse.down(); await q.mouse.move(at.end, at.y, { steps: 4 }); await q.mouse.up(); await q.keyboard.press('Control+Shift+c'); await q.waitForTimeout(150);
+    await typeIn(q, 'echo got-'); await q.keyboard.press('Control+v'); await q.waitForTimeout(150); await q.keyboard.press('Enter');
+    check('Copy works where the browser refuses the clipboard to pages', await onScreen(q, /^got-old-way$/m, 4000), await screen(q));
+    await R(q, (r) => r.querySelectorAll('#gpa-spop-wrap > *').forEach((e) => e.remove()));   // ("new account" pop-ups, over the button)
+    await q.locator(sr('.gtm-acts .gtm-paste')).click({ timeout: 2000 }).catch(() => {});
+    check('…and Paste then opens a box to paste into', await waitFor(q, (r) => { const c = r.querySelector('.gtm-clip'); return !!c && !c.hidden && r.activeElement === c.querySelector('textarea'); }, null, 3000));
+    await shot(q, 'paste-box');
+    await q.keyboard.press('Control+v');
+    check('…which sends it on and closes', await onScreen(q, /me@homepc:~[#$] old-way\s*$/m, 4000) && await waitFor(q, (r) => r.querySelector('.gtm-clip').hidden && r.activeElement === r.querySelector('.gtm-in'), null, 2000), await screen(q));
+    // A program copies, but the browser wants a press from you first
+    await q.keyboard.press('Control+u'); await R(q, () => { document.execCommand = () => false; });
+    await enter(q, "clear; printf '\\e]52;c;'$(printf 'https://example.com/sign-in' | base64)'\\a'");
+    check('What a program copies is offered with a Copy button when the browser wants a press', await waitFor(q, (r) => { const c = r.querySelector('.gtm-clip'); return !c.hidden && c.querySelector('textarea').value === 'https://example.com/sign-in' && c.querySelector('.go').textContent === 'Copy'; }, null, 4000));
+    await typeIn(q, 'x');
+    check('…and doesn’t get in the way of typing', await onScreen(q, /me@homepc:~[#$] x\s*$/m, 3000) && await R(q, (r) => r.querySelector('.gtm-clip').hidden));
+    await q.setViewportSize({ width: 390, height: 700 }); await q.waitForTimeout(300);
+    check('In a narrow window the buttons at the top still fit', await R(q, (r) => { const x = r.querySelector('.gsh-x').getBoundingClientRect(); return x.right <= innerWidth && x.width > 0; }));
+    await q.context().close();
+  }
+
+  if (PART === 'touch') {
+    const p = await open(W + '/console/', 'ivan', { ...PHONES['iPhone 13'], ...mayClip });
+    await R(p, (r) => r.querySelector('#gpa-shell').click()); await ready(p);
+    await pairFromShell(p); await cmd(p, 'ssh'); await onScreen(p, /me@homepc:~[#$]/, 15000);
+    const cdp = await p.context().newCDPSession(p);
+    const touch = (type, x, y) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y }] });
+    const hold = async (x, y, to) => { await touch('touchStart', x, y); await p.waitForTimeout(650); for (const [a, b] of to || []) { await touch('touchMove', a, b); await p.waitForTimeout(40); } await touch('touchEnd'); await p.waitForTimeout(200); };
+    const bar = () => R(p, (r) => { const b = r.querySelector('.gtm-bar'); return b && !b.hidden ? [...b.querySelectorAll('button')].filter((x) => x.offsetParent).map((x) => x.textContent).join('|') : ''; });
+    const press = (t) => p.locator(sr('.gtm-bar button'), { hasText: t }).first().tap({ timeout: 2000 }).catch(() => {});
+    await p.tap(sr('.gtm-view')); await enter(p, 'clear; echo "alpha beta gamma"; echo "second line here"; seq 1 9'); await onScreen(p, /^9$/m); await p.waitForTimeout(200);
+    let at = await place(p, 'beta');
+    await hold(at.x + 10, at.y);
+    check('Press and hold selects the word under the finger', await marked(p) && (await bar()) === 'Copy|Paste|Select all', await bar());
+    const inside = await R(p, (r) => { const e = r.querySelector('.gtm-bar'); if (!e) return false; const b = e.getBoundingClientRect(), v = r.querySelector('.gtm').getBoundingClientRect(); return b.left >= v.left && b.right <= v.right && b.top >= v.top && b.bottom <= v.bottom; });
+    check('…with Copy, Paste and Select all beside it, on the screen', inside);
+    await shot(p, 'selected', '11-select-phone');
+    await press('Copy'); await p.waitForTimeout(150);
+    check('Copy copies it and puts the bar away', (await clip(p)) === 'beta' && !(await bar()) && !(await marked(p)), await clip(p) + await bar());
+    await hold(at.x + 10, at.y, [[at.x + 30, at.y], [at.end + at.cw * 3, at.y]]); await press('Copy'); await p.waitForTimeout(150);
+    check('Sliding on while you hold takes more words', (await clip(p)) === 'beta gamma', await clip(p));
+
+    await hold(at.x + 10, at.y);
+    const h = await R(p, (r) => [...r.querySelectorAll('.gtm-h')].map((e) => { const b = e.getBoundingClientRect(); return { x: b.left + b.width / 2, y: b.top + b.height / 2, w: b.width }; }));
+    check('It has two handles, big enough for a finger', h.length === 2 && h.every((x) => x.w >= 32), JSON.stringify(h));
+    const line2 = await place(p, 'second line'), move = async (from, x, y) => { await touch('touchStart', from.x, from.y); for (let i = 1; i <= 5; i++) { await touch('touchMove', from.x + (x - from.x) * i / 5, from.y + (y - from.y) * i / 5); await p.waitForTimeout(30); } await touch('touchEnd'); await p.waitForTimeout(150); };
+    if (h.length === 2) await move(h[1], line2.end, h[1].y + (line2.y - at.y));
+    await press('Copy'); await p.waitForTimeout(150);
+    check('Dragging one moves that end, over lines too', (await clip(p)) === 'beta gamma\nsecond line', JSON.stringify(await clip(p)));
+
+    await hold(at.x + 10, at.y); const keys = await R(p, (r) => r.activeElement === r.querySelector('.gtm-in'));
+    await p.touchscreen.tap(at.x + 10, at.y + at.ch * 6); await p.waitForTimeout(150);
+    check('A tap elsewhere lets go of it', !(await marked(p)) && !(await bar()));
+    check('…and the phone’s keyboard stayed up all along', keys && await R(p, (r) => r.activeElement === r.querySelector('.gtm-in')));
+    await setClip(p, 'echo thumb-$((6*7))'); await hold(at.x + 120, (await place(p, 'me@homepc')).y + at.ch * 3);
+    check('Holding on an empty place offers Paste', /Paste/.test(await bar()) && !(await marked(p)), await bar());
+    await press('Paste'); await p.waitForTimeout(250); await p.tap(sr('.gtm-view')); await p.keyboard.press('Enter');
+    check('…which pastes', await onScreen(p, /^thumb-42$/m, 4000), await screen(p));
+    await setClip(p, 'echo keybar-$((2+2))'); await p.tap(sr('.gtm-keys [data-paste]')); await p.waitForTimeout(250); await p.keyboard.press('Enter');
+    check('Paste in the key bar does too', await onScreen(p, /^keybar-4$/m, 4000), await screen(p));
+
+    // Swiping still scrolls
+    await enter(p, 'clear; seq 1 200'); await onScreen(p, /^200$/m); await p.waitForTimeout(200);
+    const v = await R(p, (r) => { const e = r.querySelector('.gtm-view'), b = e.getBoundingClientRect(); return { x: b.left + b.width / 2, y: b.top + b.height / 2, top: e.scrollTop }; });
+    await touch('touchStart', v.x, v.y - 100); for (let i = 1; i <= 12; i++) { await touch('touchMove', v.x, v.y - 100 + i * 20); await p.waitForTimeout(16); } await touch('touchEnd'); await p.waitForTimeout(400);
+    const after = await R(p, (r) => r.querySelector('.gtm-view').scrollTop);
+    check('A swipe still scrolls, and selects nothing', after < v.top - 100 && !(await marked(p)) && !(await bar()), v.top + ' → ' + after);
+    await p.context().close();
   }
   if (PART === 'cloud') {
     const box = () => cloudHost.container(), up = () => !!box() && box().running;

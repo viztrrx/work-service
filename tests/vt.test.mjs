@@ -9,7 +9,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { vtTerm, vtKey, vtPaste, vtMouse, vtWidth, vtPalette } from '../web/vt.js';
+import { vtTerm, vtKey, vtPaste, vtMouse, vtWidth, vtPalette, vtLineAt, vtWordAt, vtCopy } from '../web/vt.js';
 
 const term = (cols = 20, rows = 5, o = {}) => { const replies = []; const t = vtTerm({ cols, rows, reply: (s) => replies.push(s), ...o }); t.replies = replies; return t; };
 const lines = (t) => t.buf.map((r) => t.lineText(r));
@@ -154,6 +154,36 @@ test('keys', () => {
   assert.equal(vtMouse('down', 0, 0, 0, null, { mouse: 1000 }), '\x1b[M !!');
   assert.equal(vtMouse('move', -1, 0, 0, null, { mouse: 1000 }), '');
   assert.equal(vtMouse('down', 0, 0, 0, null, {}), '');
+});
+
+test('selecting: what lies between two places', () => {
+  const t = term(10, 6);
+  t.write('one two\r\n0123456789abcde\r\n  end');
+  const L = t.buf, whole = (a, b) => vtCopy(L, { line: a[0], col: a[1] }, { line: b[0], col: b[1] });
+  assert.equal(whole([0, 4], [0, 7]), 'two');
+  assert.equal(whole([0, 7], [0, 4]), 'two', 'made backwards');
+  assert.equal(whole([0, 0], [0, 10]), 'one two', 'the empty cells after it don’t count');
+  assert.equal(whole([0, 0], [0, 4]), 'one ', '…but a space in the line does');
+  assert.equal(whole([0, 4], [3, 5]), 'two\n0123456789abcde\n  end', 'a wrapped line has no break in it');
+  assert.equal(whole([0, 0], [5, 10]), 'one two\n0123456789abcde\n  end\n\n');
+  assert.equal(whole([3, 0], [9, 0]).trimEnd(), '  end', 'lines that aren’t there');
+  const s = term(10, 2); s.write('a\r\nb\r\nc'); assert.equal(vtCopy(s.sb.concat(s.buf), { line: 0, col: 0 }, { line: 2, col: 1 }), 'a\nb\nc', 'with what scrolled away');
+  const w = term(5, 3); w.write('abcd中文'); assert.equal(vtCopy(w.buf, { line: 0, col: 0 }, { line: 1, col: 4 }), 'abcd中文', 'a wide letter that didn’t fit at the edge leaves no space');
+});
+
+test('selecting: words and lines', () => {
+  const t = term(20, 6), L = t.buf;
+  t.write('see (https://a.example/x?y=1&z=2). ok\r\n中文 "it" ~/a-b.txt: │x│');
+  const word = (line, col) => { const w = vtWordAt(L, line, col); return w && vtCopy(L, w[0], w[1]); };
+  assert.equal(word(0, 1), 'see');
+  assert.equal(word(0, 9), 'https://a.example/x?y=1&z=2', 'an address, over the edge of the window');
+  assert.equal(word(1, 3), 'https://a.example/x?y=1&z=2', '…from its other row too');
+  assert.equal(word(0, 4), '(', 'a bracket is its own');
+  assert.equal(word(0, 3), null, 'nothing at a space'); assert.equal(word(5, 3), null); assert.equal(word(9, 0), null);
+  assert.equal(word(2, 0), '中文'); assert.equal(word(2, 3), '中文', 'the second half of a wide letter');
+  assert.equal(word(2, 6), 'it');
+  assert.equal(word(2, 12), '~/a-b.txt', 'without the colon after it');
+  const l = vtLineAt(L, 1); assert.equal(vtCopy(L, l[0], l[1]), 'see (https://a.example/x?y=1&z=2). ok');
 });
 
 // ---- The same screen as a real terminal ----

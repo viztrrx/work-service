@@ -11,6 +11,28 @@ list (rounds 1–3) was finished and pushed.
 ## 0. Read this first
 
 ### Status right now
+- **Select, copy and paste in the terminal (2026-12-26)**, on branch
+  `claude/vigilant-heisenberg-ir59kl`; not in `main` until the owner says so.
+  README: "Select, copy and paste" (#terminal-copy).
+  - It was the browser's selection: a drag took the keyboard from the hidden
+    text box, so Ctrl+Shift+C and typing did nothing until a click, and any
+    redraw or scroll dropped it. Now it's the terminal's own (`tm.sel`), drawn
+    over the rows (`.gtm-sel`) and held by the row objects of web/vt.js, which
+    move into the scrollback with their text (`tmFind`; gone = let go of).
+  - `vtWordAt`, `vtLineAt`, `vtCopy` in web/vt.js (and its copy) say what a
+    word, a line and the text between two places are.
+  - `tmSay` is for what a person types or pastes (lets go of the selection);
+    `tmIn` for what the terminal sends by itself.
+  - The right button: `tmMenu` puts the text box under the pointer, holding the
+    selection, so the browser's own menu has Copy and Paste (as xterm.js does).
+  - Clipboard refused: `tmCopy` falls back to execCommand, `tmPasteAsk` to the
+    `.gtm-clip` box, which also offers what a program copied (OSC 52) when the
+    browser wants a press first.
+  - `.gtm-sbk, .gtm-scr` take no pointer events: a row redrawn under a finger
+    would end its touch.
+  - Tests: `own-computer.mjs` parts `copy` (42) and `touch` (16), one in `file`,
+    two in `tests/vt.test.mjs`. Tried in Chrome only (touch as an emulated
+    iPhone), not in Safari, Firefox or on a real phone.
 - **Command-line tools and the cloud computer (2026-12-26)**, on branch
   `claude/jolly-cerf-rht3fv`; not in `main` until the owner says so. README:
   "Installing tools" (#get-tools), "A cloud computer" (#cloud-computer).

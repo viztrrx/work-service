@@ -876,7 +876,24 @@ The same account somewhere else, with a computer paired at home (same addresses,
 
 ![scan elsewhere: the computer at home isn't used](docs/screenshots/20-terminal/09-scan-elsewhere.png)
 
-**In the terminal:** typing goes to the computer, including **Esc**, **Ctrl+C**, **Ctrl+L** and the arrows. Copy with **Ctrl+Shift+C** (or Ctrl+C with text selected), paste with **Ctrl+V**. **A−/A+** change the text size. **←** (Leave) goes back to the command line; the terminal keeps running on the computer for 15 minutes and `ssh` brings it back as it was. Closing the shell or the console does the same. If Wi-Fi drops it reconnects by itself. On a phone, a row of keys the phone keyboard lacks sits under it: Esc, Tab, Ctrl and Alt (they stay down for the next key), arrows, `~ | / -`, ^C and Paste.
+**In the terminal:** typing goes to the computer, including **Esc**, **Ctrl+C**, **Ctrl+L** and the arrows. **A−/A+** change the text size. **←** (Leave) goes back to the command line; the terminal keeps running on the computer for 15 minutes and `ssh` brings it back as it was. Closing the shell or the console does the same. If Wi-Fi drops it reconnects by itself. On a phone, a row of keys the phone keyboard lacks sits under it: Esc, Tab, Ctrl and Alt (they stay down for the next key), arrows, `~ | / -`, ^C and Paste.
+
+**Select, copy and paste** {#terminal-copy}
+
+![Text selected in the terminal](docs/screenshots/20-terminal/10-select.png)
+
+| | With a mouse and keyboard | With a finger |
+| --- | --- | --- |
+| **Select** | Drag over it. Double-click takes a word or a whole address, a triple click the line, Shift+click up to there, **Ctrl+Shift+A** (⌘A) everything. Dragging past the edge scrolls | Press and hold a word, slide on for more, or move the two handles |
+| **Copy** | **Ctrl+C** (⌘C), Ctrl+Shift+C, the right button's menu, or **Copy** at the top | **Copy** in the bar beside it |
+| **Paste** | **Ctrl+V** (⌘V), Shift+Insert, the right button's menu, or **Paste** at the top | Hold on an empty place, then **Paste**; or Paste in the row of keys |
+
+- **Ctrl+C** copies only while something is selected, and lets go of it; the next one stops the program, as always. Typing lets go of it too.
+- What you selected stays on its text while a program prints. A line too long for the window is copied in one piece, unless the program broke it up itself.
+- **A program that uses the mouse itself** (`htop`, `tmux` or `vim` with the mouse on) gets your drags: hold **Shift** (or Option on a Mac) to select there.
+- **Paste** from a button makes the browser ask once whether the page may see the clipboard. If it's refused, or a managed computer doesn't allow it, a box opens to paste into; Ctrl+V needs no permission.
+
+<img src="docs/screenshots/20-terminal/11-select-phone.png" alt="A word selected on a phone, with its handles and Copy, Paste and Select all" width="300">
 
 <img src="docs/screenshots/20-terminal/05-phone.png" alt="The terminal on a phone, with its key bar" width="300">
 
@@ -909,7 +926,7 @@ On the computer itself, `python3 saints-agent.py --tools` lists the same, and `-
 
 **On Windows** the agent opens the Command Prompt in a simple mode, where line-by-line commands work but full-screen programs don't; `pip install pywinpty` gives it a real terminal.
 
-**Tests:** `node --test tests/vt.test.mjs tests/term.test.mjs tests/cloud.test.mjs`, and `node tests/browser/own-computer.mjs` (the web app with a real agent, vim and claude, tools and get; the downloaded file and its update banner; a phone; the cloud computer; and `wifi`: two homes with the same addresses, on Linux as root with pyroute2).
+**Tests:** `node --test tests/vt.test.mjs tests/term.test.mjs tests/cloud.test.mjs`, and `node tests/browser/own-computer.mjs` (the web app with a real agent, vim and claude, tools and get; the downloaded file and its update banner; a phone; `copy` and `touch`: selecting, copying and pasting; the cloud computer; and `wifi`: two homes with the same addresses, on Linux as root with pyroute2).
 
 ### A cloud computer {#cloud-computer}
 

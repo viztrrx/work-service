@@ -998,7 +998,9 @@ function modelSupportsReasoning(id) { return /^(gpt-[5-9]|o\d)/i.test((id || '')
     { at: '2026-12-26T12:56:00-05:00', commit: '', title: 'No more solid strip on the queue', parts: {
       music: ['fix', 'Spotify and Apple Music: the title and search box of the queue, and the search box on the Search page, no longer sit on a solid strip. The background shows through like the rest, and only the songs under them scroll'] } },
     { at: '2026-12-26T13:24:00-05:00', commit: '', title: 'Pairing a Mac works', parts: {
-      admin: ['fix', 'Owner and admins: pairing a Mac no longer stops with CERTIFICATE_VERIFY_FAILED when its Python came from python.org, and a problem while pairing is now one plain sentence. On a Mac, tools and get find Homebrew, node and claude when the agent starts at login, get says what to do when Homebrew or Apple’s developer tools are missing, and scan says when the Mac keeps the agent from its network. Leaving vim quickly no longer swallows the next command. Run the command from pair again on a computer to get the new agent.'] } }
+      admin: ['fix', 'Owner and admins: pairing a Mac no longer stops with CERTIFICATE_VERIFY_FAILED when its Python came from python.org, and a problem while pairing is now one plain sentence. On a Mac, tools and get find Homebrew, node and claude when the agent starts at login, get says what to do when Homebrew or Apple’s developer tools are missing, and scan says when the Mac keeps the agent from its network. Leaving vim quickly no longer swallows the next command. Run the command from pair again on a computer to get the new agent.'] } },
+    { at: '2026-12-26T16:39:00-05:00', commit: '', title: 'Select, copy and paste in the terminal', parts: {
+      admin: ['fix', 'Owner and admins: in the terminal, drag over text to select it (double-click for a word or a whole address, three clicks for a line), then Ctrl+C or the right button’s menu copies it and Ctrl+V pastes. Copy and Paste are also at the top. On a phone, press and hold a word, move the handles, and press Copy; hold on an empty place to paste. What you selected stays selected while a program prints, and a long line that didn’t fit is copied in one piece'] } }
   ];
   const PART_NAMES = {
     console: 'Console shell', selection: 'Selection assistant', welcome: 'Welcome', scan: 'Page Insights', ask: 'Ask AI', chat: 'Chat',
@@ -3145,15 +3147,36 @@ function modelSupportsReasoning(id) { return /^(gpt-[5-9]|o\d)/i.test((id || '')
       /* The terminal (ssh): a grid of cells drawn from web/vt.js. */
       .gsh.term :is(.gsh-out, .gsh-chips, .gsh-f) { display: none; }
       .gtm[hidden], .gtm-acts[hidden] { display: none; }
-      .gtm { flex: 1; min-height: 0; display: flex; flex-direction: column; --tm-fs: 13px; --tm-ch: 17px; --tm-cw: 8px; }
+      .gtm { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; --tm-fs: 13px; --tm-ch: 17px; --tm-cw: 8px; }
       .gtm-acts { display: flex; gap: 2px; }
       .gsh-h .gtm-acts button { width: auto; min-width: 32px; padding: 0 6px; font: 600 12px/1 'Geist Mono', ui-monospace, monospace; }
+      .gsh-h .gtm-acts button:disabled { opacity: 0.45; cursor: default; background: none; }
+      @media (pointer: coarse), (max-width: 480px) { .gsh-h .gtm-acts :is(.gtm-copy, .gtm-paste) { display: none; } }   /* (a finger has the bar, and the row of keys) */
       .gtm-view { position: relative; flex: 1; min-height: 0; overflow-y: auto; scrollbar-gutter: stable; overflow-x: hidden; overscroll-behavior: contain; padding: 4px 10px 6px; cursor: text;
         background: color-mix(in srgb, var(--gpa-bg) 88%, #000); color: var(--gpa-text); scrollbar-width: thin; scrollbar-color: var(--gpa-border) transparent; }
       .gtm.alt .gtm-view { overflow-y: hidden; }
       .gtm-lines, .gtm-lines * { font-family: 'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', monospace; }
       .gtm-lines { position: relative; font-size: var(--tm-fs);
-        line-height: var(--tm-ch); font-variant-ligatures: none; font-feature-settings: 'liga' 0, 'calt' 0; -webkit-font-smoothing: antialiased; user-select: text; -webkit-user-select: text; }
+        line-height: var(--tm-ch); font-variant-ligatures: none; font-feature-settings: 'liga' 0, 'calt' 0; -webkit-font-smoothing: antialiased; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+      /* What's selected: the terminal's own, drawn over the rows. (The rows
+         take no pointer events: one that's drawn again under a finger would end its touch.) */
+      .gtm-sbk, .gtm-scr { pointer-events: none; }
+      .gtm-sel[hidden], .gtm-bar[hidden], .gtm-clip[hidden] { display: none; }
+      .gtm-mark { position: absolute; left: 0; top: 0; pointer-events: none; background: color-mix(in srgb, var(--gpa-accent) 42%, transparent); }
+      .gtm-h { position: absolute; left: 0; top: 0; width: 44px; height: 44px; margin: -4px 0 0 -22px; display: none; touch-action: none; cursor: grab; }
+      .gtm-h::before { content: ''; position: absolute; left: 14px; top: 4px; width: 16px; height: 16px; border-radius: 50%; background: var(--gpa-accent); box-shadow: 0 0 0 2px color-mix(in srgb, var(--gpa-bg) 70%, transparent); }
+      .gtm-h.a::before { left: 6px; border-top-right-radius: 0; } .gtm-h.b::before { left: 22px; border-top-left-radius: 0; }
+      .gtm-sel.touch .gtm-h { display: block; }
+      .gtm-bar { position: absolute; z-index: 4; left: 0; top: 0; display: flex; padding: 3px; border-radius: 12px; border: 1px solid color-mix(in srgb, var(--gpa-accent) 45%, var(--gpa-border)); background: var(--gpa-panel); box-shadow: 0 10px 30px -10px #000; }
+      .gtm-bar button, .gtm-clip button { min-height: 40px; padding: 0 14px; border: 0; border-radius: 9px; background: none; color: var(--gpa-text); font-size: 14px; font-weight: 600; white-space: nowrap; touch-action: manipulation; cursor: pointer; }
+      .gtm-bar button:is(:hover, :active) { background: color-mix(in srgb, var(--gpa-accent) 24%, transparent); }
+      .gtm-bar.blank [data-do="copy"] { display: none; }
+      .gtm-clip { position: absolute; z-index: 5; top: 12px; left: 50%; transform: translateX(-50%); width: min(420px, calc(100% - 24px)); box-sizing: border-box; padding: 14px; border-radius: 14px; border: 1px solid color-mix(in srgb, var(--gpa-accent) 45%, var(--gpa-border)); background: var(--gpa-panel); box-shadow: 0 18px 50px -14px #000; }
+      .gtm-clip p { margin: 0 0 10px; font-size: 13.5px; line-height: 1.45; color: var(--gpa-text); }
+      .gtm-clip textarea { display: block; width: 100%; box-sizing: border-box; min-height: 64px; padding: 9px 11px; border-radius: 9px; border: 1px solid var(--gpa-border); background: var(--gpa-field); color: var(--gpa-text); font: 16px/1.4 'Geist Mono', ui-monospace, monospace; resize: none; }
+      .gtm-clip div { display: flex; justify-content: flex-end; gap: 8px; margin-top: 10px; }
+      .gtm-clip button { min-height: 36px; border: 1px solid var(--gpa-border); }
+      .gtm-clip .go { border-color: transparent; background: var(--gpa-accent); color: var(--gpa-accent-fg); }
       .gtm-r { height: var(--tm-ch); white-space: pre; overflow: hidden; }
       .gtm.alt .gtm-sbk { display: none; }
       .gtm-scr { position: relative; }
@@ -3169,6 +3192,7 @@ function modelSupportsReasoning(id) { return /^(gpt-[5-9]|o\d)/i.test((id || '')
       @media (prefers-reduced-motion: no-preference) { .gtm.focus.blink .gtm-cur { animation: gtm-blink 1.06s steps(1) infinite; } }
       @keyframes gtm-blink { 50% { opacity: 0; } }
       .gtm-in { position: absolute; left: 0; top: 0; width: 2px; height: var(--tm-ch); padding: 0; border: 0; margin: 0; opacity: 0; resize: none; overflow: hidden; color: transparent; background: transparent; caret-color: transparent; font-size: 16px; z-index: -1; }
+      .gtm-in.menu { width: 24px; height: 24px; z-index: 3; }   /* (under the pointer while the browser's own menu is open) */
       .gtm-keys { flex: none; display: none; gap: 5px; padding: 6px 10px calc(6px + env(safe-area-inset-bottom)); overflow-x: auto; scrollbar-width: none; border-top: 1px solid var(--gpa-border); }
       .gtm-keys::-webkit-scrollbar { display: none; }
       .gtm-keys button { flex: none; min-width: 40px; height: 36px; padding: 0 10px; border-radius: 9px; border: 1px solid var(--gpa-border); background: var(--gps-soft); color: var(--gpa-text);
@@ -6327,7 +6351,7 @@ function modelSupportsReasoning(id) { return /^(gpt-[5-9]|o\d)/i.test((id || '')
     </div>
     <section class="gsh" id="gsh" role="dialog" aria-label="Admin shell" tabindex="-1" translate="no" hidden>
       <header class="gsh-h"><b>${GPS_ICONS.shell}Shell</b><span class="gsh-who"></span>
-        <span class="gtm-acts" hidden><button type="button" class="gtm-font" data-d="-1" aria-label="Smaller text" title="Smaller text">A−</button><button type="button" class="gtm-font" data-d="1" aria-label="Bigger text" title="Bigger text">A+</button><button type="button" class="gtm-leave" aria-label="Leave the terminal (it keeps running for 15 minutes)" title="Leave (it keeps running; ssh brings it back)">${GPS_ICONS.back}</button></span>
+        <span class="gtm-acts" hidden><button type="button" class="gtm-copy" title="Copy what’s selected (Ctrl+Shift+C)" disabled>Copy</button><button type="button" class="gtm-paste" title="Paste (Ctrl+V)">Paste</button><button type="button" class="gtm-font" data-d="-1" aria-label="Smaller text" title="Smaller text">A−</button><button type="button" class="gtm-font" data-d="1" aria-label="Bigger text" title="Bigger text">A+</button><button type="button" class="gtm-leave" aria-label="Leave the terminal (it keeps running for 15 minutes)" title="Leave (it keeps running; ssh brings it back)">${GPS_ICONS.back}</button></span>
         <button type="button" class="gsh-big" aria-label="Bigger" aria-pressed="false" title="Bigger or smaller">${GPS_ICONS.maximize}</button>
         <button type="button" class="gsh-x" aria-label="Close the shell" title="Close (Esc)">${GPS_ICONS.x}</button></header>
       <div class="gsh-out" role="log" aria-label="What the shell says" tabindex="0"></div>
@@ -6338,6 +6362,8 @@ function modelSupportsReasoning(id) { return /^(gpt-[5-9]|o\d)/i.test((id || '')
           <div class="gtm-lines"><span class="gtm-probe" aria-hidden="true">MMMMMMMMMMMMMMMMMMMM</span><div class="gtm-cur" aria-hidden="true"></div></div>
           <textarea class="gtm-in" aria-label="Type into the terminal" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" rows="1" enterkeyhint="send"></textarea>
         </div>
+        <div class="gtm-bar" role="toolbar" aria-label="Copy and paste" hidden><button type="button" data-do="copy">Copy</button><button type="button" data-do="paste">Paste</button><button type="button" data-do="all">Select all</button></div>
+        <div class="gtm-clip" role="dialog" aria-label="Clipboard" hidden><p></p><textarea rows="3" aria-label="Text" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false"></textarea><div><button type="button" class="no">Cancel</button><button type="button" class="go"></button></div></div>
         <div class="gtm-keys" role="toolbar" aria-label="Keys a phone keyboard doesn’t have">
           <button type="button" data-k="Escape">Esc</button><button type="button" data-k="Tab">Tab</button><button type="button" data-m="ctrl" aria-pressed="false">Ctrl</button><button type="button" data-m="alt" aria-pressed="false">Alt</button>
           <button type="button" data-k="ArrowLeft" aria-label="Left">←</button><button type="button" data-k="ArrowUp" aria-label="Up">↑</button><button type="button" data-k="ArrowDown" aria-label="Down">↓</button><button type="button" data-k="ArrowRight" aria-label="Right">→</button>
@@ -34755,6 +34781,53 @@ let refreshReasoning = () => {};
     if (col > 222 || row > 222) return '';
     return '\x1b[M' + String.fromCharCode(32 + b, 33 + col, 33 + row);
   }
+  // ---- Selecting text ----
+  // lines: the rows as they're shown, top to bottom. A place is { line, col },
+  // where col counts the edges between cells (0 to the width): a selection is
+  // what lies between two places. [first, last], whichever way it was made:
+  const vtOrder = (a, b) => (a.line < b.line || (a.line === b.line && a.col <= b.col) ? [a, b] : [b, a]);
+  const VT_BREAK = /^[\s()[\]{}<>"'`,;|\u2500-\u259f\u201c\u201d]?$/;   // what words end at (addresses and paths stay whole)
+  // The line a place is on, with what the terminal wrapped onto the next rows.
+  function vtLineAt(lines, line) {
+    let a = line, b = line;
+    while (a > 0 && lines[a - 1].wrap) a--;
+    while (b < lines.length - 1 && lines[b].wrap) b++;
+    return [{ line: a, col: 0 }, { line: b, col: lines[b].cells.length }];
+  }
+  // The word at a cell, over the edge of a wrapped line too. null where there's nothing.
+  function vtWordAt(lines, line, col) {
+    const cell = (p) => lines[p.line].cells[p.col];
+    const next = (p) => (p.col + 1 < lines[p.line].cells.length ? { line: p.line, col: p.col + 1 } : lines[p.line].wrap && lines[p.line + 1] ? { line: p.line + 1, col: 0 } : null);
+    const prev = (p) => (p.col > 0 ? { line: p.line, col: p.col - 1 } : p.line > 0 && lines[p.line - 1].wrap ? { line: p.line - 1, col: lines[p.line - 1].cells.length - 1 } : null);
+    const ends = (p) => cell(p).w !== 0 && VT_BREAK.test(cell(p).c);
+    let a = { line, col };
+    if (!lines[line] || !cell(a)) return null;
+    if (cell(a).w === 0 && col > 0) a = { line, col: col - 1 };
+    if (cell(a).c === ' ') return null;
+    let b = a;
+    if (!ends(a)) {
+      const at = a;
+      for (let p = prev(a); p && !ends(p); p = prev(p)) a = p;
+      for (let p = next(b); p && !ends(p); p = next(p)) b = p;
+      // The full stop after a word isn't part of it.
+      while (/^[.:!?]$/.test(cell(b).c) && (b.line !== at.line || b.col !== at.col)) b = prev(b);
+    }
+    return [a, { line: b.line, col: b.col + (cell(b).w === 2 ? 2 : 1) }];
+  }
+  // The text between two places: a line the terminal wrapped comes out whole,
+  // and the empty cells after a line's end don't count.
+  function vtCopy(lines, from, to) {
+    const [a, b] = vtOrder(from, to); let s = '';
+    for (let i = a.line; i <= b.line && i < lines.length; i++) {
+      const { cells, wrap } = lines[i], on = wrap && i < b.line; let end = cells.length;
+      if (!on) while (end > 0 && cells[end - 1].c === ' ') end--;
+      else if (cells[end - 1].c === ' ' && lines[i + 1] && lines[i + 1].cells[0].w === 2) end--;   // (a wide letter that didn't fit there)
+      if (i === b.line) end = Math.min(end, b.col);
+      for (let k = i === a.line ? a.col : 0; k < end; k++) s += cells[k].c;
+      if (!on && i < b.line) s += '\n';
+    }
+    return s;
+  }
   // ---- end vt ----
 
   // ---- The admin shell --------------------------------------------------------
@@ -35021,10 +35094,13 @@ let refreshReasoning = () => {};
       el: $('.gtm'), view: $('.gtm-view'), lines: $('.gtm-lines'), cur: $('.gtm-cur'), ta: $('.gtm-in'), probe: $('.gtm-probe'), acts: $('.gtm-acts'), keys: $('.gtm-keys'),
       on: false, term: null, ws: null, sid: '', agent: null, run: '', opened: false, replaying: false, recv: 0, acked: 0, tries: 0, gen: 0,
       rowsEl: [], rowsSeen: [], sbSeen: 0, sbEpoch: -1, raf: 0, syncAt: 0, pinned: true, cw: 8, ch: 17, fs: 13, mods: {}, last: null, title: '', state: '',
-      css: new Map(), theme: null, ping: 0, fitT: 0, devices: null, pairWait: null
+      css: new Map(), theme: null, ping: 0, fitT: 0, devices: null, pairWait: null,
+      sel: null, spot: null, menu: false, by: '', copied: 0
     };
     const sbBox = spEl('div', 'gtm-sbk'), scrBox = spEl('div', 'gtm-scr');
-    tm.lines.append(sbBox, scrBox); scrBox.appendChild(tm.cur);
+    const selBox = spEl('div', 'gtm-sel'), tmMarks = [0, 1, 2].map(() => spEl('div', 'gtm-mark')), tmGrips = ['a', 'b'].map((c) => spEl('div', 'gtm-h ' + c));
+    selBox.hidden = true; selBox.setAttribute('aria-hidden', 'true'); selBox.append(...tmMarks, ...tmGrips);
+    tm.lines.append(sbBox, scrBox, selBox); scrBox.appendChild(tm.cur);
     try { tm.fs = Math.max(9, Math.min(24, Number(localStorage.getItem('gpa_term_font')) || (matchMedia('(pointer: coarse)').matches ? 12 : 13))); } catch (e) { /* storage off */ }
     const TM_DARK = ['#1e1e1e', '#f14c4c', '#23d18b', '#e5e510', '#3b8eea', '#d670d6', '#29b8db', '#cccccc', '#808080', '#ff6b6b', '#5af78e', '#f4f99d', '#6cb6ff', '#ff92df', '#9aedfe', '#ffffff'];
     const TM_LIGHT = ['#000000', '#c91b00', '#00852b', '#8f7600', '#0451a5', '#b000b0', '#0b7f9e', '#5e5e5e', '#666666', '#d93025', '#14a83a', '#a08b00', '#1a73e8', '#c93ccc', '#0598bc', '#3a3a3a'];
@@ -35136,8 +35212,9 @@ let refreshReasoning = () => {};
       tm.el.classList.toggle('blink', cs === 1 || cs === 3 || cs === 5);
       tm.cur.style.transform = 'translate(' + c.x * tm.cw + 'px,' + c.y * tm.ch + 'px)';
       tm.cur.style.width = cs >= 5 ? '' : (under && under.w === 2 ? 2 * tm.cw : tm.cw) + 'px';
-      tm.ta.style.transform = 'translate(' + (c.x * tm.cw + 10) + 'px,' + (sbBox.offsetHeight * (alt ? 0 : 1) + c.y * tm.ch + 4) + 'px)';
-      if (tm.pinned) tm.view.scrollTop = tm.view.scrollHeight;
+      if (!tm.menu) tm.ta.style.transform = 'translate(' + (c.x * tm.cw + 10) + 'px,' + (sbBox.offsetHeight * (alt ? 0 : 1) + c.y * tm.ch + 4) + 'px)';
+      if (tm.pinned && !(tm.sel && tm.sel.on)) tm.view.scrollTop = tm.view.scrollHeight;   // (it holds still while you drag)
+      if (tm.sel || tm.spot) tmMark();
     }
     const tmPaint = () => { if (!tm.raf) tm.raf = requestAnimationFrame(tmDraw); };
 
@@ -35189,7 +35266,7 @@ let refreshReasoning = () => {};
         bell: () => { if (!matchMedia('(prefers-reduced-motion: reduce)').matches) { tm.view.animate([{ filter: 'brightness(1.6)' }, { filter: 'none' }], { duration: 160 }); } },
         title: (s) => { tm.title = String(s || '').slice(0, 80); tmHead(); },
         notify: (s) => { if (!tm.replaying) showToast(tmName() + ': ' + String(s).slice(0, 200)); },
-        clipboard: (s) => { if (!tm.replaying && navigator.clipboard) navigator.clipboard.writeText(String(s)).then(() => showToast('Copied from ' + tmName() + '.'), () => {}); },
+        clipboard: (s) => { if (tm.replaying || !s) return; tm.copied = Date.now(); tmCopy(String(s)).then((ok) => { if (ok) showToast('Copied from ' + tmName() + '.'); else if (tm.on) tmClip(String(s)); }); },
         colors: () => ({ fg: tm.theme.fg, bg: tm.theme.bg, cursor: tm.theme.cursor }),
         cell: () => ({ w: Math.round(tm.cw), h: tm.ch })
       });
@@ -35269,7 +35346,7 @@ let refreshReasoning = () => {};
       tm.last = ended || !a ? null : { agent: a.id, sid: tm.sid, at: Date.now() };
       tm.gen++; tm.on = false; tm.opened = false; clearInterval(tm.ping); clearTimeout(tm.fitT);
       const ws = tm.ws; tm.ws = null; if (ws) try { ws.close(1000, 'leave'); } catch (e) { /* closed */ }
-      tm.term = null; tm.title = ''; tm.state = '';
+      tm.term = null; tm.title = ''; tm.state = ''; tmMenuOff(); tmUnpick(); tmClipOff();
       sbBox.textContent = ''; tm.rowsEl.forEach((r) => r.remove()); tm.rowsEl = []; tm.rowsSeen = [];
       tmShow(false);
       if (text) line(text, cls);
@@ -35285,60 +35362,257 @@ let refreshReasoning = () => {};
     }
 
     // ---- Typing ----
-    const tmSel = () => { try { const s = root.getSelection ? root.getSelection() : window.getSelection(); return s && !s.isCollapsed && tm.lines.contains(s.anchorNode) ? String(s).replace(/\u00a0/g, ' ') : ''; } catch (e) { return ''; } };
-    const tmCopy = (text) => { if (navigator.clipboard) navigator.clipboard.writeText(text).catch(() => {}); };
+    // What you type or paste (not what the terminal answers by itself): it lets go of the selection.
+    const tmSay = (d) => { if (!d) return; tmUnpick(); if (clipEl.dataset.give) tmClipOff(); tmIn(d); };
+
+    // ---- Selecting ----
+    // The terminal's own selection, not the browser's: that one is lost when a
+    // program draws its line again, or when the text box takes the keyboard.
+    // Its ends are held by the rows themselves, so it stays on its text while
+    // lines go by. tm.sel: { a, b: { row, col }, by: 'char' | 'word' | 'line',
+    // from: the first word or line, on: still being made, touch: with a finger }.
+    const APPLE = /Mac|iP(hone|od|ad)/.test(navigator.platform || '');
+    const tmLines = () => (tm.term.modes.alt ? tm.term.buf : tm.term.sb.concat(tm.term.buf));
+    const tmAbove = () => (tm.term.modes.alt ? 0 : tm.term.sb.length);
+    function tmFind(p) {   // where a row is now; null once it's gone
+      const t = tm.term, i = t.buf.indexOf(p.row), k = i >= 0 ? i + tmAbove() : t.modes.alt ? -1 : t.sb.lastIndexOf(p.row);
+      return k < 0 ? null : { line: k, col: Math.min(p.col, t.cols) };
+    }
+    function tmPicked() {   // [first, last], or null
+      const s = tm.sel, a = s && tm.term && tmFind(s.a), b = a && tmFind(s.b);
+      if (!b || (a.line === b.line && a.col === b.col)) return null;
+      return vtOrder(a, b);
+    }
+    const tmSel = () => { const p = tmPicked(); return p ? vtCopy(tmLines(), p[0], p[1]) : ''; };
+    const tmUnpick = () => { if (tm.sel || tm.spot) { tm.sel = tm.spot = null; clearInterval(tm.roll); tmMark(); } };
+    const tmHold = (L, p) => ({ row: L[p.line], col: p.col });
+    // The place at a point on the page: the nearest edge between two cells, or (cell) the cell itself.
+    function tmSpot(x, y, cell) {
+      const L = tmLines(), r = tm.lines.getBoundingClientRect(), line = Math.floor((y - r.top) / tm.ch), at = (x - r.left) / tm.cw, cols = tm.term.cols;
+      if (line < 0) return { L, line: 0, col: 0 };
+      if (line >= L.length) return { L, line: L.length - 1, col: cell ? cols - 1 : cols };
+      let col = Math.max(0, Math.min(cell ? cols - 1 : cols, cell ? Math.floor(at) : Math.round(at)));
+      if (!cell && L[line].cells[col] && L[line].cells[col].w === 0) col += at > col ? 1 : -1;   // (never through the middle of a wide letter)
+      return { L, line, col };
+    }
+    const tmUnit = (p, by) => (by === 'line' ? vtLineAt(p.L, p.line) : vtWordAt(p.L, p.line, p.col) || [p, p]);
+    // Starts one at a point; moves its loose end to a point.
+    function tmPick(x, y, by, touch) {
+      const p = tmSpot(x, y, by !== 'char'), u = by === 'char' ? [p, p] : tmUnit(p, by);
+      tm.spot = null; tm.sel = { a: tmHold(p.L, u[0]), b: tmHold(p.L, u[1]), by, on: true, touch: !!touch };
+      tm.sel.from = [tm.sel.a, tm.sel.b]; tmMark();
+    }
+    function tmStretch(x, y) {
+      const s = tm.sel, p = tmSpot(x, y, s.by !== 'char');
+      if (s.by === 'char') s.b = tmHold(p.L, p);
+      else {
+        const f = s.from.map(tmFind), u = tmUnit(p, s.by); if (!f[0] || !f[1]) return;
+        s.a = tmHold(p.L, vtOrder(f[0], u[0])[0]); s.b = tmHold(p.L, vtOrder(f[1], u[1])[1]);
+      }
+      tmMark();
+    }
+    // While you drag: past the top or the bottom it scrolls.
+    function tmDrag(x, y) {
+      tmStretch(x, y); clearInterval(tm.roll);
+      const v = tm.view.getBoundingClientRect(), past = y < v.top + 4 ? y - v.top - 4 : y > v.bottom - 4 ? y - v.bottom + 4 : 0;
+      if (past && !tm.term.modes.alt) tm.roll = setInterval(() => { if (!tm.sel || !tm.sel.on || !tm.term) { clearInterval(tm.roll); return; } tm.view.scrollTop += Math.sign(past) * Math.min(5, 1 + Math.abs(past) / 20) * tm.ch; tmStretch(x, y); }, 50);
+    }
+    function tmDrop() { clearInterval(tm.roll); if (!tm.sel || !tm.sel.on) return; tm.sel.on = false; if (!tmPicked()) tm.sel = null; tmMark(); tmPaint(); }
+    function tmAll() { const L = tmLines(); let n = L.length - 1; while (n > 0 && !tm.term.lineText(L[n])) n--; tm.spot = null; tm.sel = { a: { row: L[0], col: 0 }, b: { row: L[n], col: tm.term.cols }, by: 'char', on: false, touch: tm.by === 'touch' }; tmMark(); }
+    // Draws it: the first line's part, the lines between, the last line's part; for a finger, two handles and the bar.
+    function tmMark() {
+      const p = tmPicked();
+      if (tm.sel && !tm.sel.on && !p) tm.sel = null;   // its lines are gone
+      selBox.hidden = !p; tm.acts.querySelector('.gtm-copy').disabled = !p;
+      if (p) {
+        const [a, b] = p, cols = tm.term.cols, one = a.line === b.line;
+        const put = (el, x, line, x2, n) => { el.style.transform = 'translate(' + x * tm.cw + 'px,' + line * tm.ch + 'px)'; el.style.width = Math.max(0, x2 - x) * tm.cw + 'px'; el.style.height = Math.max(0, n) * tm.ch + 'px'; };
+        put(tmMarks[0], a.col, a.line, one ? b.col : cols, 1); put(tmMarks[1], 0, a.line + 1, cols, b.line - a.line - 1); put(tmMarks[2], 0, b.line, one ? 0 : b.col, 1);
+        selBox.classList.toggle('touch', tm.sel.touch);
+        [a, b].forEach((q, i) => { tmGrips[i].style.transform = 'translate(' + q.col * tm.cw + 'px,' + (q.line + 1) * tm.ch + 'px)'; });
+      }
+      tmBar(p);
+    }
+    const tmBarEl = $('.gtm-bar');
+    function tmBar(p) {
+      const s = tm.sel, on = s ? !!p && s.touch && !s.on : !!tm.spot && !!tm.term;
+      tmBarEl.hidden = !on; if (!on) return;
+      tmBarEl.classList.toggle('blank', !s);
+      const g = tm.el.getBoundingClientRect(), v = tm.view.getBoundingClientRect(), l = tm.lines.getBoundingClientRect(), w = tmBarEl.offsetWidth, h = tmBarEl.offsetHeight;
+      const top = s ? l.top + p[0].line * tm.ch : tm.spot.y - 12, end = s ? l.top + (p[1].line + 1) * tm.ch : tm.spot.y + 12, mid = s ? l.left + (p[0].line === p[1].line ? (p[0].col + p[1].col) / 2 : tm.term.cols / 2) * tm.cw : tm.spot.x;
+      const y = top - h - 8 >= v.top + 4 ? Math.min(top - h - 8, v.bottom - h - 8) : end + 30 + h <= v.bottom ? Math.max(end + 30, v.top + 8) : v.top + 8;
+      tmBarEl.style.transform = 'translate(' + Math.round(Math.max(8, Math.min(g.width - w - 8, mid - g.left - w / 2))) + 'px,' + Math.round(y - g.top) + 'px)';
+    }
+
+    // ---- Copying and pasting ----
+    // Text onto the clipboard: the browser's way for pages, else (where that's
+    // missing or refused, as on some managed computers) the way of a text box. true when it worked.
+    async function tmCopy(text) {
+      try { await navigator.clipboard.writeText(text); return true; } catch (e) { /* the other way */ }
+      const had = root.activeElement, el = document.createElement('textarea'); let ok = false;
+      el.readOnly = true; el.value = text; el.style.cssText = 'position:fixed;left:0;top:0;width:1px;height:1px;opacity:0;font-size:16px;';
+      box.appendChild(el); el.focus({ preventScroll: true }); el.setSelectionRange(0, text.length);
+      try { ok = document.execCommand('copy'); } catch (e) { /* no */ }
+      el.remove(); if (had && had.focus) had.focus({ preventScroll: true });
+      return ok;
+    }
+    async function tmCopySel(then) {
+      const text = tmSel(); if (!text) return;
+      if (then) tmUnpick();
+      if (await tmCopy(text)) showToast('Copied.', { duration: 1400 }); else tmClip(text);
+    }
+    function tmPaste(text) {
+      if (!text || !tm.term) return;
+      const s = vtPaste(text, tm.term.modes);
+      for (let i = 0; i < s.length;) { let n = Math.min(s.length, i + 32768); if (n < s.length && /[\ud800-\udbff]/.test(s[n - 1])) n--; tmSay(s.slice(i, n)); i = n; }   // (a big one in pieces)
+    }
+    // Paste from a button: the browser may ask you first. Where it refuses, a box to paste into.
+    async function tmPasteAsk() {
+      const gen = tm.gen; let text = null;
+      try { text = await navigator.clipboard.readText(); } catch (e) { /* refused, or it can't */ }
+      if (tm.gen !== gen || !tm.on) return;
+      if (text == null) tmClip(''); else if (text) tmPaste(text); else showToast('There’s no text on the clipboard.');
+    }
+    // The box. give: a text to copy by hand; '' = one to paste.
+    const clipEl = $('.gtm-clip'), clipTa = clipEl.querySelector('textarea'), clipGo = clipEl.querySelector('.go');
+    function tmClip(give) {
+      clipEl.hidden = false; clipEl.dataset.give = give ? '1' : ''; tmUnpick();
+      clipEl.querySelector('p').textContent = give ? 'The browser wants a press from you to copy this:' : 'The browser didn’t let the page read the clipboard. Paste here instead' + (matchMedia('(pointer: coarse)').matches ? ' (press and hold in the box, then Paste):' : ' (' + (APPLE ? '⌘V' : 'Ctrl+V') + '):');
+      clipGo.textContent = give ? 'Copy' : 'Send'; clipTa.readOnly = !!give; clipTa.value = give;
+      if (!give) clipTa.focus({ preventScroll: true });   // (one to copy waits; typing goes on, and puts it away)
+    }
+    function tmClipOff() { if (clipEl.hidden) return; clipEl.hidden = true; clipEl.dataset.give = ''; clipTa.value = ''; if (tm.on) tm.ta.focus({ preventScroll: true }); }
+    clipEl.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); tmClipOff(); } });
+    clipTa.addEventListener('paste', (e) => { e.stopPropagation(); const text = e.clipboardData && e.clipboardData.getData('text/plain'); if (!text || clipEl.dataset.give) return; e.preventDefault(); tmClipOff(); tmPaste(clipTa.value + text); });
+    clipEl.querySelector('.no').addEventListener('click', tmClipOff);
+    clipGo.addEventListener('click', async () => {
+      const text = clipTa.value;
+      if (!clipEl.dataset.give) { tmClipOff(); tmPaste(text); return; }
+      if (await tmCopy(text)) { tmClipOff(); showToast('Copied.', { duration: 1400 }); } else { clipTa.focus(); clipTa.select(); }
+    });
+    // The right button: the browser's own menu, with a Copy and a Paste that
+    // work. It gets those from a text box, so the hidden one goes under the
+    // pointer, holding what's selected, until the next thing you do.
+    function tmMenu(e) {
+      const r = tm.view.getBoundingClientRect();
+      tm.menu = true; tm.ta.classList.add('menu'); tm.ta.value = tmSel();
+      tm.ta.style.transform = 'translate(' + (e.clientX - r.left + tm.view.scrollLeft - 12) + 'px,' + (e.clientY - r.top + tm.view.scrollTop - 12) + 'px)';
+      tm.ta.focus({ preventScroll: true }); tm.ta.select();
+    }
+    function tmMenuOff() { if (!tm.menu) return; tm.menu = false; tm.ta.classList.remove('menu'); tm.ta.value = ''; tmPaint(); }
     function tmSticky(clear) { tm.keys.querySelectorAll('[data-m]').forEach((b) => { if (clear) tm.mods[b.dataset.m] = false; b.setAttribute('aria-pressed', String(!!tm.mods[b.dataset.m])); }); }
     function tmTyped(text) {
       if (!text || !tm.term) return;
       let s = text.replace(/\r?\n/g, '\r');
       if ((tm.mods.ctrl || tm.mods.alt) && [...s].length === 1) s = vtKey({ key: s, code: '', ctrlKey: !!tm.mods.ctrl, altKey: !!tm.mods.alt }, tm.term.modes) || s;
       if (tm.mods.ctrl || tm.mods.alt) tmSticky(true);
-      tmIn(s);
+      tmSay(s);
     }
     tm.ta.addEventListener('keydown', (e) => {
       const t = tm.term;
+      tmMenuOff();
       if (!t || e.isComposing || e.keyCode === 229 || isToggle(e)) return;
-      const k = e.key.toLowerCase(), sel = tmSel();
-      if ((e.ctrlKey && e.shiftKey && e.code === 'KeyC') || (sel && (e.ctrlKey || e.metaKey) && !e.altKey && k === 'c')) { e.preventDefault(); if (sel) tmCopy(sel); return; }
-      if ((e.ctrlKey || e.metaKey) && !e.altKey && (k === 'v' || e.code === 'KeyV')) return;   // the paste event brings the text
+      const k = e.key.toLowerCase(), sel = !!tmPicked(), ctrl = e.ctrlKey && !e.altKey, cmd = e.metaKey && !e.ctrlKey && !e.altKey;
+      // Ctrl+C with something selected copies it, once: the next one stops the program again.
+      if ((ctrl && e.shiftKey && e.code === 'KeyC') || (sel && (ctrl || cmd) && k === 'c') || (sel && ctrl && k === 'insert')) { e.preventDefault(); if (sel) tmCopySel(ctrl && !e.shiftKey && k === 'c'); return; }
+      if ((ctrl && e.shiftKey && e.code === 'KeyA') || (cmd && k === 'a')) { e.preventDefault(); tmAll(); return; }
+      if (((ctrl || cmd) && (k === 'v' || e.code === 'KeyV')) || (k === 'insert' && e.shiftKey && !e.ctrlKey && !e.altKey)) return;   // the paste event brings the text
       if (e.ctrlKey && e.shiftKey && (k === '=' || k === '+' || k === '-' || k === '_')) { e.preventDefault(); tmFont(k === '-' || k === '_' ? -1 : 1); return; }
       const ev = tm.mods.ctrl || tm.mods.alt ? { key: e.key, code: e.code, shiftKey: e.shiftKey, metaKey: e.metaKey, ctrlKey: e.ctrlKey || !!tm.mods.ctrl, altKey: e.altKey || !!tm.mods.alt } : e;
       const s = vtKey(ev, t.modes);
       if (s == null) return;
       e.preventDefault();
       if (ev !== e) tmSticky(true);
-      tmIn(s);
+      tmSay(s);
     });
     tm.ta.addEventListener('beforeinput', (e) => {
+      if (tm.menu) { if (/^delete/.test(e.inputType)) { e.preventDefault(); return; } tmMenuOff(); }   // (Delete in the browser's menu)
       if (!tm.term || e.isComposing) return;
-      if (e.inputType === 'deleteContentBackward') { e.preventDefault(); tmIn('\x7f'); }
-      else if (e.inputType === 'insertLineBreak' || e.inputType === 'insertParagraph') { e.preventDefault(); tmIn('\r'); }
+      if (e.inputType === 'deleteContentBackward') { e.preventDefault(); tmSay('\x7f'); }
+      else if (e.inputType === 'insertLineBreak' || e.inputType === 'insertParagraph') { e.preventDefault(); tmSay('\r'); }
     });
     tm.ta.addEventListener('input', (e) => { if (e.isComposing || tm.composing) return; const v = tm.ta.value; tm.ta.value = ''; tmTyped(v); });
     tm.ta.addEventListener('compositionstart', () => { tm.composing = true; });
     tm.ta.addEventListener('compositionend', () => { tm.composing = false; const v = tm.ta.value; tm.ta.value = ''; tmTyped(v); });
-    tm.ta.addEventListener('paste', (e) => { e.preventDefault(); const text = (e.clipboardData && e.clipboardData.getData('text/plain')) || ''; if (text && tm.term) tmIn(vtPaste(text, tm.term.modes)); });
+    // Copy, Cut and Paste from the browser's menus and keys, wherever in the shell the keyboard is.
+    box.addEventListener('paste', (e) => { if (!tm.on) return; e.preventDefault(); tmMenuOff(); tm.ta.focus({ preventScroll: true }); tmPaste((e.clipboardData && e.clipboardData.getData('text/plain')) || ''); });
+    ['copy', 'cut'].forEach((n) => tm.ta.addEventListener(n, (e) => { const text = tmSel(); e.preventDefault(); if (text && e.clipboardData) { e.clipboardData.setData('text/plain', text); showToast('Copied.', { duration: 1400 }); } setTimeout(tmMenuOff, 0); }));
     tm.ta.addEventListener('focus', () => { tm.el.classList.add('focus'); if (tm.term && tm.term.modes.focus) tmIn('\x1b[I'); });
     tm.ta.addEventListener('blur', () => { tm.el.classList.remove('focus'); if (tm.term && tm.term.modes.focus) tmIn('\x1b[O'); });
-    tm.view.addEventListener('scroll', () => { const v = tm.view; tm.pinned = v.scrollTop + v.clientHeight >= v.scrollHeight - 4; }, { passive: true });
-    // The mouse, for programs that ask for it (Shift+drag still selects text).
+    tm.view.addEventListener('scroll', () => { const v = tm.view; tm.pinned = v.scrollTop + v.clientHeight >= v.scrollHeight - 4; if (tm.sel || tm.spot) { tm.spot = null; tmMark(); } }, { passive: true });
+    // The mouse selects (twice a word, three times a line, Shift up to there).
+    // Programs that ask for it get it instead; Shift (or Option on a Mac) still selects.
     const tmCell = (e) => { const r = scrBox.getBoundingClientRect(); return [Math.max(0, Math.min(tm.term.cols - 1, Math.floor((e.clientX - r.left) / tm.cw))), Math.max(0, Math.min(tm.term.rows - 1, Math.floor((e.clientY - r.top) / tm.ch)))]; };
-    let tmDown = -1, tmTouch = null;
+    const tmTheirs = (e) => !!tm.term.modes.mouse && !e.shiftKey && !(APPLE && e.altKey);
+    let tmDown = -1, tmTouch = null, tmHeld = 0, tmTaps = { n: 0, t: 0, x: 0, y: 0 }, tmFrom = null;
     tm.view.addEventListener('pointerdown', (e) => {
-      const t = tm.term; if (!t) return;
-      if (e.pointerType === 'touch') { tmTouch = { y: e.clientY, n: 0 }; return; }
-      if (t.modes.mouse && !e.shiftKey) { e.preventDefault(); tmDown = e.button; const [x, y] = tmCell(e); tmIn(vtMouse('down', e.button, x, y, e, t.modes)); tm.ta.focus({ preventScroll: true }); }
+      const t = tm.term; if (!t || !e.isPrimary) return;
+      tmMenuOff(); tm.by = e.pointerType; tm.held = false;
+      if (e.pointerType === 'touch') {
+        // A finger that stays put selects the word under it; moving on takes more. Moving at once scrolls.
+        const x = e.clientX, y = e.clientY;
+        tmTouch = { x, y, y0: y }; clearTimeout(tmHeld);
+        tmHeld = setTimeout(() => {
+          if (!tm.term) return;
+          tm.held = true; tmTouch = null; tmPick(x, y, 'word', true);
+          if (!tmPicked()) { tm.sel = null; tm.spot = { x, y }; tmMark(); }   // nothing there: Paste and Select all
+          if (navigator.vibrate) try { navigator.vibrate(12); } catch (err) { /* not here */ }
+        }, 450);
+        return;
+      }
+      if (e.clientX - tm.view.getBoundingClientRect().left >= tm.view.clientWidth) return;   // its scroll bar
+      if (tmTheirs(e)) { e.preventDefault(); tmUnpick(); tmDown = e.button; const [x, y] = tmCell(e); tmFrom = e.button ? null : [x, y]; tmIn(vtMouse('down', e.button, x, y, e, t.modes)); tm.ta.focus({ preventScroll: true }); return; }
+      if (e.button === 2 || (APPLE && e.ctrlKey)) { tmMenu(e); return; }
+      if (e.button) return;
+      e.preventDefault(); tm.ta.focus({ preventScroll: true });
+      const near = e.timeStamp - tmTaps.t < 450 && Math.abs(e.clientX - tmTaps.x) < 5 && Math.abs(e.clientY - tmTaps.y) < 5;
+      tmTaps = { n: near ? tmTaps.n % 3 + 1 : 1, t: e.timeStamp, x: e.clientX, y: e.clientY };
+      if (e.shiftKey && tm.anchor && tmFind(tm.anchor) && !t.modes.mouse) { tm.sel = { a: tm.anchor, b: tm.anchor, by: 'char', on: true, touch: false }; tmStretch(e.clientX, e.clientY); }
+      else { tmPick(e.clientX, e.clientY, ['char', 'word', 'line'][tmTaps.n - 1]); tm.anchor = tm.sel.a; }
+      try { tm.view.setPointerCapture(e.pointerId); } catch (err) { /* it's gone already */ }
     });
+    tm.view.addEventListener('mousedown', (e) => { if (!e.button && e.clientX - tm.view.getBoundingClientRect().left < tm.view.clientWidth) e.preventDefault(); });   // (the text box keeps the keyboard)
     tm.view.addEventListener('pointermove', (e) => {
-      const t = tm.term; if (!t) return;
+      const t = tm.term; if (!t || !e.isPrimary) return;
+      if (tmTouch && Math.hypot(e.clientX - tmTouch.x, e.clientY - tmTouch.y0) > 10) clearTimeout(tmHeld);
+      if (tm.sel && tm.sel.on) { tmDrag(e.clientX, e.clientY); return; }
       if (tmTouch && e.pointerType === 'touch' && (t.modes.alt || t.modes.mouse)) {
         const steps = Math.trunc((e.clientY - tmTouch.y) / tm.ch);
         if (steps) { tmTouch.y += steps * tm.ch; for (let i = 0; i < Math.min(8, Math.abs(steps)); i++) tmWheel(steps > 0 ? -1 : 1, e); }
         return;
       }
-      if (t.modes.mouse && !e.shiftKey && e.pointerType !== 'touch') { const [x, y] = tmCell(e); if (tmDown >= 0 || t.modes.mouse === 1003) { if (x !== tm.mx || y !== tm.my) { tm.mx = x; tm.my = y; tmIn(vtMouse('move', tmDown, x, y, e, t.modes)); } } }
+      if (tmTheirs(e) && e.pointerType !== 'touch') { const [x, y] = tmCell(e); if (tmDown >= 0 || t.modes.mouse === 1003) { if (x !== tm.mx || y !== tm.my) { tm.mx = x; tm.my = y; tmIn(vtMouse('move', tmDown, x, y, e, t.modes)); } } }
     });
-    onWin('pointerup', (e) => { tmTouch = null; const t = tm.term; if (!t || tmDown < 0) return; const [x, y] = tmCell(e); tmIn(vtMouse('up', tmDown, x, y, e, t.modes)); tmDown = -1; });
+    // Once a finger is selecting, it doesn't scroll.
+    tm.view.addEventListener('touchmove', (e) => { if (tm.held && e.cancelable) e.preventDefault(); }, { passive: false });
+    const tmUp = (e) => {
+      if (!e.isPrimary) return;
+      tmTouch = null; clearTimeout(tmHeld); tmDrop();
+      const t = tm.term; if (!t || tmDown < 0) return;
+      const [x, y] = tmCell(e); tmIn(vtMouse('up', tmDown, x, y, e, t.modes)); tmDown = -1;
+      // Someone who drags over text there probably wants to select it (unless the program does that, and copies).
+      if (tmFrom && !tm.told && (Math.abs(x - tmFrom[0]) > 2 || y !== tmFrom[1])) { const at = Date.now(); setTimeout(() => { if (tm.on && !tm.told && tm.copied < at) { tm.told = true; showToast('This program uses the mouse itself. To select text, hold Shift while you drag.', { duration: 6000 }); } }, 700); }
+      tmFrom = null;
+    };
+    onWin('pointerup', tmUp); onWin('pointercancel', tmUp);
+    // The handles, for a finger: each moves its own end.
+    tmGrips.forEach((g, i) => {
+      let dy = 0;
+      g.addEventListener('pointerdown', (e) => {
+        const p = tmPicked(); if (!p || !e.isPrimary) return;
+        e.preventDefault(); e.stopPropagation(); tm.held = true;
+        const L = tmLines(), s = tm.sel; s.by = 'char'; s.a = tmHold(L, p[1 - i]); s.b = tmHold(L, p[i]); s.on = true;
+        dy = e.clientY - (tm.lines.getBoundingClientRect().top + (p[i].line + 0.5) * tm.ch);
+        try { g.setPointerCapture(e.pointerId); } catch (err) { /* it's gone already */ }
+        tmMark();
+      });
+      g.addEventListener('pointermove', (e) => { if (!tm.sel || !tm.sel.on) return; e.stopPropagation(); tmDrag(e.clientX, e.clientY - dy); });
+    });
+    tmBarEl.addEventListener('pointerdown', (e) => e.preventDefault()); tmBarEl.addEventListener('mousedown', (e) => e.preventDefault());   // (the keyboard stays as it is)
+    tmBarEl.addEventListener('click', (e) => {
+      const b = e.target.closest('button'); if (!b || !tm.term) return;
+      if (b.dataset.do === 'copy') tmCopySel(true); else if (b.dataset.do === 'all') tmAll(); else { tmUnpick(); tmPasteAsk(); }
+    });
     function tmWheel(dir, e) {
       const t = tm.term;
       if (t.modes.mouse) { const [x, y] = tmCell(e); tmIn(vtMouse('wheel', dir < 0 ? 0 : 1, x, y, e, t.modes)); return true; }
@@ -35352,19 +35626,23 @@ let refreshReasoning = () => {};
       tm.wheel = (tm.wheel || 0) + (e.deltaMode === 1 ? e.deltaY * tm.ch : e.deltaY);
       while (Math.abs(tm.wheel) >= tm.ch * 1.2) { const d = Math.sign(tm.wheel); tm.wheel -= d * tm.ch * 1.2; tmWheel(d, e); }
     }, { passive: false });
-    tm.view.addEventListener('click', () => { if (!tmSel()) tm.ta.focus({ preventScroll: true }); });
-    tm.view.addEventListener('contextmenu', (e) => { if (tm.term && tm.term.modes.mouse && !e.shiftKey) e.preventDefault(); });
+    tm.view.addEventListener('click', () => {
+      if (tm.by === 'touch' && (tm.held || tm.sel || tm.spot)) { if (!tm.held) tmUnpick(); return; }   // (a tap lets go of the selection first)
+      tm.ta.focus({ preventScroll: true });
+    });
+    tm.view.addEventListener('contextmenu', (e) => { if (!tm.term) return; if (tm.by === 'touch' || tmTheirs(e)) { e.preventDefault(); return; } if (e.target !== tm.ta || !tm.menu) tmMenu(e); });
     // The keys a phone keyboard doesn't have
     tm.keys.addEventListener('pointerdown', (e) => { if (e.target.closest('button')) e.preventDefault(); });
     tm.keys.addEventListener('click', (e) => {
       const b = e.target.closest('button'); if (!b || !tm.term) return;
       if (b.dataset.m) { tm.mods[b.dataset.m] = !tm.mods[b.dataset.m]; tmSticky(); }
-      else if (b.dataset.paste) { if (navigator.clipboard && navigator.clipboard.readText) navigator.clipboard.readText().then((x) => { if (x) tmIn(vtPaste(x, tm.term.modes)); }, () => showToast('The browser didn’t give the clipboard. Long-press in the terminal and paste.')); }
+      else if (b.dataset.paste) { tmPasteAsk(); return; }
       else if (b.dataset.t) tmTyped(b.dataset.t);
-      else if (b.dataset.k) { const s = vtKey({ key: b.dataset.k, code: '', ctrlKey: !!b.dataset.ctrl || !!tm.mods.ctrl, altKey: !!tm.mods.alt }, tm.term.modes); if (s) tmIn(s); if (!b.dataset.ctrl) tmSticky(true); }
+      else if (b.dataset.k) { const s = vtKey({ key: b.dataset.k, code: '', ctrlKey: !!b.dataset.ctrl || !!tm.mods.ctrl, altKey: !!tm.mods.alt }, tm.term.modes); if (s) tmSay(s); if (!b.dataset.ctrl) tmSticky(true); }
       tm.ta.focus({ preventScroll: true });
     });
-    tm.acts.addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; if (b.classList.contains('gtm-leave')) tmLeave(); else if (b.dataset.d) tmFont(Number(b.dataset.d)); });
+    tm.acts.addEventListener('mousedown', (e) => e.preventDefault());   // (typing goes on in the terminal)
+    tm.acts.addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; if (b.classList.contains('gtm-leave')) tmLeave(); else if (b.classList.contains('gtm-copy')) tmCopySel(); else if (b.classList.contains('gtm-paste')) tmPasteAsk(); else if (b.dataset.d) tmFont(Number(b.dataset.d)); });
 
     // ---- The commands for your computers ----
     const plural = (n, one, more) => n + ' ' + (n === 1 ? one : more || one + 's');
@@ -36062,7 +36340,12 @@ let refreshReasoning = () => {};
     $('.gsh-x').addEventListener('click', () => show(false));
     $('.gsh-big').addEventListener('click', () => { const big = box.classList.toggle('big'); $('.gsh-big').setAttribute('aria-pressed', String(big)); $('.gsh-big').innerHTML = GPS_ICONS[big ? 'minimize' : 'maximize']; out.scrollTop = out.scrollHeight; });
     $('form').addEventListener('submit', (e) => { e.preventDefault(); enter(); });
-    out.addEventListener('click', () => { if (!String(root.getSelection ? root.getSelection() : window.getSelection())) inp.focus({ preventScroll: true }); });
+    let outAt = null;
+    out.addEventListener('pointerdown', (e) => { outAt = [e.clientX, e.clientY]; });
+    out.addEventListener('click', (e) => {   // (a drag or a double click selects; Safari doesn't tell a page what is selected in here)
+      if (e.detail > 1 || (outAt && Math.hypot(e.clientX - outAt[0], e.clientY - outAt[1]) > 4) || String(root.getSelection ? root.getSelection() : window.getSelection())) return;
+      inp.focus({ preventScroll: true });
+    });
     inp.addEventListener('input', suggest);
     box.addEventListener('keydown', (e) => {
       e.stopPropagation();   // the console's own keys aren't for here

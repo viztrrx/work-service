@@ -565,5 +565,52 @@ function vtMouse(kind, button, col, row, mods, modes) {
   if (col > 222 || row > 222) return '';
   return '\x1b[M' + String.fromCharCode(32 + b, 33 + col, 33 + row);
 }
+// ---- Selecting text ----
+// lines: the rows as they're shown, top to bottom. A place is { line, col },
+// where col counts the edges between cells (0 to the width): a selection is
+// what lies between two places. [first, last], whichever way it was made:
+const vtOrder = (a, b) => (a.line < b.line || (a.line === b.line && a.col <= b.col) ? [a, b] : [b, a]);
+const VT_BREAK = /^[\s()[\]{}<>"'`,;|\u2500-\u259f\u201c\u201d]?$/;   // what words end at (addresses and paths stay whole)
+// The line a place is on, with what the terminal wrapped onto the next rows.
+function vtLineAt(lines, line) {
+  let a = line, b = line;
+  while (a > 0 && lines[a - 1].wrap) a--;
+  while (b < lines.length - 1 && lines[b].wrap) b++;
+  return [{ line: a, col: 0 }, { line: b, col: lines[b].cells.length }];
+}
+// The word at a cell, over the edge of a wrapped line too. null where there's nothing.
+function vtWordAt(lines, line, col) {
+  const cell = (p) => lines[p.line].cells[p.col];
+  const next = (p) => (p.col + 1 < lines[p.line].cells.length ? { line: p.line, col: p.col + 1 } : lines[p.line].wrap && lines[p.line + 1] ? { line: p.line + 1, col: 0 } : null);
+  const prev = (p) => (p.col > 0 ? { line: p.line, col: p.col - 1 } : p.line > 0 && lines[p.line - 1].wrap ? { line: p.line - 1, col: lines[p.line - 1].cells.length - 1 } : null);
+  const ends = (p) => cell(p).w !== 0 && VT_BREAK.test(cell(p).c);
+  let a = { line, col };
+  if (!lines[line] || !cell(a)) return null;
+  if (cell(a).w === 0 && col > 0) a = { line, col: col - 1 };
+  if (cell(a).c === ' ') return null;
+  let b = a;
+  if (!ends(a)) {
+    const at = a;
+    for (let p = prev(a); p && !ends(p); p = prev(p)) a = p;
+    for (let p = next(b); p && !ends(p); p = next(p)) b = p;
+    // The full stop after a word isn't part of it.
+    while (/^[.:!?]$/.test(cell(b).c) && (b.line !== at.line || b.col !== at.col)) b = prev(b);
+  }
+  return [a, { line: b.line, col: b.col + (cell(b).w === 2 ? 2 : 1) }];
+}
+// The text between two places: a line the terminal wrapped comes out whole,
+// and the empty cells after a line's end don't count.
+function vtCopy(lines, from, to) {
+  const [a, b] = vtOrder(from, to); let s = '';
+  for (let i = a.line; i <= b.line && i < lines.length; i++) {
+    const { cells, wrap } = lines[i], on = wrap && i < b.line; let end = cells.length;
+    if (!on) while (end > 0 && cells[end - 1].c === ' ') end--;
+    else if (cells[end - 1].c === ' ' && lines[i + 1] && lines[i + 1].cells[0].w === 2) end--;   // (a wide letter that didn't fit there)
+    if (i === b.line) end = Math.min(end, b.col);
+    for (let k = i === a.line ? a.col : 0; k < end; k++) s += cells[k].c;
+    if (!on && i < b.line) s += '\n';
+  }
+  return s;
+}
 // ---- end of the copied block ----
-export { vtTerm, vtKey, vtPaste, vtMouse, vtWidth, vtPalette, vtLook, VT_PLAIN };
+export { vtTerm, vtKey, vtPaste, vtMouse, vtWidth, vtPalette, vtLook, VT_PLAIN, vtOrder, vtLineAt, vtWordAt, vtCopy };
