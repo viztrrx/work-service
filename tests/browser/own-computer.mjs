@@ -436,6 +436,27 @@ try {
     check('…and says what to do with it', await waitFor(dp, (r) => /Downloaded\. Open saints-service\.html/.test(r.querySelector('.gpa-fileupd').textContent)));
     await dp.context().close();
 
+    // Signed out: the line shows over the sign-in screen, and Update now works there.
+    // Every request for the file is a fetch: no page load, no redirect, no new tab.
+    const so = await open(pathToFileURL(old).href, null, undefined, () => { window.showSaveFilePicker = undefined; });
+    const asked = [], went = [];
+    so.on('request', (q) => { if (/\/download\//.test(q.url())) asked.push([q.resourceType(), q.method(), new URL(q.url()).pathname, !!q.redirectedFrom()].join(' ')); });
+    so.on('framenavigated', (f) => went.push(f.url())); so.context().on('page', (n) => went.push('tab ' + n.url()));
+    const go = so.locator('#gpa-root-host >> .gpa-fileupd-go');
+    check('Signed out, the line shows over the sign-in screen', await go.waitFor({ timeout: 12000 }).then(() => true, () => false) && await R(so, (r) => { const b = r.querySelector('.gpa-fileupd').getBoundingClientRect(), c = r.querySelector('.gpa-login-card').getBoundingClientRect(); return b.top === 0 && c.top >= b.bottom; }));
+    await shot(so, 'signed-out');
+    const [sd] = await Promise.all([so.waitForEvent('download', { timeout: 15000 }), go.click({ timeout: 5000 })]);
+    check('…and Update now works there, before signing in', fs.readFileSync(await sd.path(), 'utf8').includes(`content="${v.version}"`));
+    check('…by fetch alone: no redirect, no page opened, no link to the Worker', asked.includes('fetch GET /download/saints-service.html false') && asked.every((a) => /^fetch GET .* false$/.test(a)) && !went.length && sd.url().startsWith('blob:'), JSON.stringify({ asked, went, url: sd.url().slice(0, 40) }));
+    await so.context().close();
+
+    // The chosen place can't be written (a managed computer's rules): downloaded instead
+    const rp = await open(pathToFileURL(old).href, null, undefined, () => { window.showSaveFilePicker = async (o) => ({ name: o.suggestedName, createWritable: async () => { throw new DOMException('Blocked', 'NotAllowedError'); } }); });
+    const rgo = rp.locator('#gpa-root-host >> .gpa-fileupd-go'); await rgo.waitFor({ timeout: 12000 }).catch(() => {});
+    const [rd] = await Promise.all([rp.waitForEvent('download', { timeout: 15000 }).catch(() => null), rgo.click({ timeout: 5000 })]);
+    check('Where saving over the file is refused, it is downloaded instead', !!rd && fs.readFileSync(await rd.path(), 'utf8').includes(`content="${v.version}"`) && await waitFor(rp, (r) => /Downloaded\./.test(r.querySelector('.gpa-fileupd').textContent)));
+    await rp.context().close();
+
     // Later: not again today
     const lp = await open(pathToFileURL(old).href, 'ivan', undefined, saved);
     await waitFor(lp, (r) => !!r.querySelector('.gpa-fileupd'), null, 12000);

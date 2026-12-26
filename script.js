@@ -991,6 +991,8 @@ function modelSupportsReasoning(id) { return /^(gpt-[5-9]|o\d)/i.test((id || '')
       console: ['feature', 'The downloaded file tells you when a newer one is out: a line under the header with Update now, which gets the new file from the server and saves it over this one (or downloads it), without opening a page or a link'] } },
     { at: '2026-12-26T08:30:00-05:00', commit: '', title: 'Command-line tools, and a computer in the cloud', parts: {
       admin: ['feature', 'Owner and admins: tools lists the command-line tools on your computer (git, node, npm, python, pip, claude …) with their versions, and get installs more: get node, get git, get python, get npm:typescript, get pip:esptool. It uses the computer’s own installer and runs in a terminal there, so you see it work. And cloud opens a terminal on a Linux computer of your own in the cloud, with bash, git, Node.js, npm, Python, pip and Claude Code ready, no computer of yours needed; it saves its files and stops when you’re done (once the server’s cloud computer is set up)'] } },
+    { at: '2026-12-26T10:45:00-05:00', commit: '', title: 'Update an old file before signing in', parts: {
+      console: ['fix', 'The downloaded file’s Update now line also shows on the sign-in screen, so an old file can be updated without signing in first. If the browser may not save over the file, the new one is downloaded instead'] } }
   ];
   const PART_NAMES = {
     console: 'Console shell', selection: 'Selection assistant', welcome: 'Welcome', scan: 'Page Insights', ask: 'Ask AI', chat: 'Chat',
@@ -3170,6 +3172,12 @@ function modelSupportsReasoning(id) { return /^(gpt-[5-9]|o\d)/i.test((id || '')
       .gpa-fileupd-go:disabled { opacity: 0.7; cursor: default; }
       .gpa-fileupd-go:focus-visible { outline: 2px solid var(--gpa-accent); outline-offset: 1px; }
       @media (pointer: coarse) { .gpa-fileupd-go { min-height: 40px; } }
+      /* Signed out (or at a lock screen), it stays at the top, over the sign-in
+         screen: an old file can be updated before signing in. */
+      .gpa-panel.gpa-app.gpa-file.gpa-locked:not(.gpa-minimized) > .gpa-broadcast.gpa-fileupd,
+      .gpa-panel.gpa-app.gpa-file:not(.gpa-minimized):has(> .gpa-gate:not([hidden])) > .gpa-broadcast.gpa-fileupd {
+        visibility: visible; position: absolute; inset: 0 0 auto; z-index: 2147483101; padding-top: calc(6px + env(safe-area-inset-top)); }
+      .gpa-panel.gpa-file > .gpa-fileupd ~ :is(.gpa-login, .gpa-gate) { padding-top: 76px; }
       @keyframes gsh-in { from { opacity: 0; transform: translateY(26px); } to { opacity: 1; transform: none; } }
       @keyframes gsh-busy { from { background-position: -100% 0; } to { background-position: 200% 0; } }
       @media (prefers-reduced-motion: reduce) { .gsh, .gsh[data-busy="true"]::before { animation: none; } }
@@ -35885,17 +35893,22 @@ let refreshReasoning = () => {};
       try {
         const r = await fetch(base() + d.file, { cache: 'no-store', credentials: 'omit' });
         if (!r.ok) throw new Error('HTTP ' + r.status);
-        const total = Number(r.headers.get('Content-Length')) || 0, parts = [];
+        // (It comes compressed, with no Content-Length: so how much is here, not a percentage.)
+        const parts = [];
         let got = 0;
         if (r.body && r.body.getReader) {
           const reader = r.body.getReader();
-          for (;;) { const { value, done } = await reader.read(); if (done) break; parts.push(value); got += value.length; if (total) say('Getting the new file… ' + Math.min(99, Math.round((got / total) * 100)) + '%', ''); }
+          for (;;) { const { value, done } = await reader.read(); if (done) break; parts.push(value); got += value.length; say('Getting the new file… ' + (got / 1048576).toFixed(1) + ' MB', ''); }
         } else parts.push(new Uint8Array(await r.arrayBuffer()));
         const blob = new Blob(parts, { type: 'text/html' }), head = await blob.slice(0, 4096).text();
         if (!/<!doctype html/i.test(head) || !/saints-file-version/.test(head)) throw new Error('that wasn’t the file');
         const v = r.headers.get('X-Saints-File-Version') || d.version;
+        // Writing where they chose can be refused (a school or work computer's
+        // rules, a read-only folder): then it's an ordinary download.
         if (handle) {
-          const w = await handle.createWritable(); await w.write(blob); await w.close();
+          try { const w = await handle.createWritable(); await w.write(blob); await w.close(); } catch (e) { handle = null; }
+        }
+        if (handle) {
           u.saved = true; u.reload = true;
           say('If you saved it over this file, reload to use it; otherwise open ' + handle.name + '.', 'Reload', 'Saved.');
         } else {
