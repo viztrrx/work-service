@@ -163,8 +163,10 @@ list (rounds 1–3) was finished and pushed.
     An element joined to Web Audio can't be taken out again: with no sound
     ('silent') only a new player helps. Off by default, not on iOS.
   - Lyrics: LRCLIB, no key. `LYRICS_API` points it elsewhere (tests).
-  - **Not checked for real:** Widevine sound through the equalizer (checked
-    with ClearKey-encrypted sound in Chromium), LRCLIB's live answers.
+  - Asked the real LRCLIB with `findLyrics` on 2026-12-26: timed lines for
+    three known songs, an instrumental seen as one, a made-up song not found.
+  - **Not checked for real:** a live Spotify account, and Widevine sound
+    through the equalizer (checked with ClearKey-encrypted sound in Chromium).
   - Tests: `tests/lyrics.test.mjs`, `tests/browser/spotify-relay.mjs`,
     `tests/browser/spotify-sound.mjs [outDir] [part]` (without a part it runs
     all six side by side). Under load Chromium can lose localStorage written
