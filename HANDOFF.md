@@ -11,8 +11,7 @@ list (rounds 1–3) was finished and pushed.
 ## 0. Read this first
 
 ### Status right now
-- **Player buttons and the admin shell (2026-12-26)**, on the session branch;
-  not in `main` until the owner says so.
+- **Player buttons and the admin shell (2026-12-26)**: live since `10977ea`.
   - Buttons: `.gpb-*` in script.js (`GPB_PLAY`, `gpbPlays`, `gpbTurn` sets the
     ring's `--p`, `gpbPush`). One set for Spotify, Apple Music, the Music bar
     and This device. Colours only from the theme's variables.
