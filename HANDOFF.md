@@ -40,13 +40,25 @@ list (rounds 1–3) was finished and pushed.
     `tests/browser/own-computer.mjs` part `cloud` (cloud/worker.js in Node,
     the agent as a process; `CLOUD_DOCKER=<image>` for real containers: 33/33
     with the complete image, changed only to get through the sandbox's proxy).
-  - Its Workers Build (root directory `cloud`) failed twice: no
-    package-lock.json (PR 14), then `failed commit on ref … timeout awaiting
-    response headers` in `docker push`: containerd 2.3+ waits 30 s for the
-    registry to confirm a layer, and two were ~240 MB. Reproduced with a
-    stand-in registry that confirms layers over 100 MB after 35 s. Hence the
-    slim base, the many steps and Claude Code in parts (largest layer now
-    53 MB compressed).
+  - Its Workers Build (root directory `cloud`) failed three times: no
+    package-lock.json (PR 14), then twice `failed commit on ref … timeout
+    awaiting response headers` in `docker push`: containerd 2.3+ waits 30 s
+    for the registry to confirm a layer (no setting), and Cloudflare's takes
+    ~22 s for 30 MB. Smaller layers (PR 15: slim base, many steps, Claude Code
+    in parts; the largest now 53 MB compressed) weren't enough: the slim base
+    has one of 51 MB. So `cloud/docker.mjs` stands in for `docker`
+    (`WRANGLER_DOCKER_BIN` in `cloud/.env`, which wrangler loads into its
+    environment): `push` is done there (docker save → the registry's HTTP API,
+    3 at once, 10 min per answer, 5 tries, then the real `docker push`),
+    everything else goes to the real docker.
+  - Its tests: `tests/cloud-push.test.mjs` (a stand-in docker,
+    `tests/fixtures/registry.mjs`). By hand with the real ones: `node
+    tests/fixtures/registry.mjs 5061 25 45` (a registry that takes 45 s for
+    anything over 25 MB; user v1, password pw), `docker login localhost:5061`,
+    tag the image and push it with `docker push` (fails) and with
+    `cloud/docker.mjs push` (works). A whole `wrangler deploy` also ran
+    against it, with `CLOUDFLARE_CONTAINER_REGISTRY` and
+    `CLOUDFLARE_API_BASE_URL` set to stand-ins.
 - **Terminal on your own computer, LAN scan, file updates (2026-12-26)**,
   merged to `main` (viztrrx/work-service PR 9) and deployed. README: "A terminal on your own computer" (#own-computer), "offline file →
   Updating".
