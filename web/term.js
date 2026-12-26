@@ -1,0 +1,377 @@
+// The terminal (the shell's "ssh"): a real shell on a computer of the owner's
+// or an admin's own, opened from the web app or the downloaded file.
+//
+// A Worker can't reach into a home network (it runs in Cloudflare's data
+// centers, and a home router lets nothing in), so it goes the other way, as
+// remote-desktop and tunnel tools do: a small program on the computer at home
+// (agent/saints-agent.py, served at /term/agent.py) connects OUT to the Worker
+// and keeps that connection open. The Worker passes the terminal between it and
+// the console. On that computer, the agent also scans the home network for
+// devices (an ESP32, a Raspberry Pi, a printer) and makes requests to them, so
+// anything running there (claude included) can work with them.
+//
+//   Pairing    The shell's "agent add" asks for a code (POST /term/pair-code,
+//              10 minutes, once). On the computer: python3 saints-agent.py
+//              --pair CODE, which trades it for the agent's own key
+//              (POST /term/pair). Only a hash of the key is kept here.
+//   The agent  connects to /term/agent (WebSocket, "Authorization: Bearer
+//              <id>.<key>"). Its account must still be the owner's or an
+//              admin's each time it connects.
+//   Terminals  POST /term/ticket gives a ticket for one computer, good for one
+//              minute and one use; the console opens /term/ws?t=<ticket>.
+//   One hub    TermHub, a Durable Object per account, holds the sockets of that
+//              account's computers and terminals and passes messages between
+//              them. Nobody else's terminals or computers are in it.
+// Every pairing, terminal, scan and request to a device is in the Audit log.
+import AGENT_PY from './agent.generated.js';
+
+export const TERM_TICKET_MS = 60e3;
+export const PAIR_TTL_S = 600;
+export const AGENTS_MAX = 10;
+const AGENT_ID_RE = /^[a-f0-9]{16}$/;
+const CODE_CHARS = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+const enc = new TextEncoder();
+const hex = (buf) => [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('');
+const sha256 = async (s) => hex(await crypto.subtle.digest('SHA-256', enc.encode(s)));
+const b64u = (bytes) => btoa(String.fromCharCode(...new Uint8Array(bytes))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+const unb64u = (s) => Uint8Array.from(atob(String(s).replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0));
+const randHex = (n) => hex(crypto.getRandomValues(new Uint8Array(n)));
+export const userKey = (u) => String(u || '').trim().toLowerCase().slice(0, 40);
+export function pairCode() {
+  const a = crypto.getRandomValues(new Uint8Array(8));
+  const s = [...a].map((x) => CODE_CHARS[x % CODE_CHARS.length]).join('');
+  return s.slice(0, 4) + '-' + s.slice(4);
+}
+const cleanCode = (c) => String(c || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8);
+const cleanName = (s, fallback) => String(s || '').replace(/[\u0000-\u001f\u007f<>]/g, '').trim().slice(0, 40) || fallback;
+// Same comparison time whatever the input.
+async function sameHash(a, b) {
+  const [x, y] = await Promise.all([sha256('cmp|' + a), sha256('cmp|' + b)]);
+  let d = 0; for (let i = 0; i < x.length; i++) d |= x.charCodeAt(i) ^ y.charCodeAt(i);
+  return d === 0 && a.length === b.length;
+}
+
+// ---- Tickets: signed, one minute, one use (the hub remembers the nonce) ----
+let keyMemo = { src: '', key: null };
+async function ticketKey(env) {
+  const src = (env && (env.ADMIN_TOKEN || env.TERM_SECRET)) || '';
+  if (!src) return null;
+  if (keyMemo.src !== src) {
+    const raw = await crypto.subtle.digest('SHA-256', enc.encode('gpa-term-ticket-v1|' + src));
+    keyMemo = { src, key: await crypto.subtle.importKey('raw', raw, { name: 'HMAC', hash: 'SHA-256' }, false, ['sign', 'verify']) };
+  }
+  return keyMemo.key;
+}
+export async function makeTicket(env, user, agent, now = Date.now()) {
+  const k = await ticketKey(env); if (!k) return null;
+  const body = b64u(enc.encode(JSON.stringify({ u: userKey(user), a: agent, n: randHex(12), e: now + TERM_TICKET_MS })));
+  return body + '.' + b64u(await crypto.subtle.sign('HMAC', k, enc.encode(body)));
+}
+export async function readTicket(env, ticket, now = Date.now()) {
+  const k = await ticketKey(env); if (!k) return null;
+  const [body, sig] = String(ticket || '').split('.');
+  if (!body || !sig || body.length > 400) return null;
+  let ok = false;
+  try { ok = await crypto.subtle.verify('HMAC', k, unb64u(sig), enc.encode(body)); } catch (e) { return null; }
+  if (!ok) return null;
+  let p; try { p = JSON.parse(new TextDecoder().decode(unb64u(body))); } catch (e) { return null; }
+  if (!p || typeof p.u !== 'string' || !AGENT_ID_RE.test(p.a || '') || !(p.e > now) || p.e - now > TERM_TICKET_MS + 5000) return null;
+  return p;
+}
+
+// ---- The agents an account has paired (KV) ----
+const agentRec = (kv, id) => kv.get('termagent:' + id, 'json');
+async function agentIds(kv, user) { const l = await kv.get('termagents:' + userKey(user), 'json'); return Array.isArray(l) ? l.filter((x) => AGENT_ID_RE.test(x)) : []; }
+const hub = (env, user) => env.TERM_HUB.get(env.TERM_HUB.idFromName('u:' + userKey(user)));
+const publicAgent = (r, online) => ({ id: r.id, name: r.name, host: r.host || '', os: r.os || '', at: r.at, seen: r.seen || 0, online: !!online, info: online && online.info ? online.info : null, since: online ? online.since : 0 });
+
+// The agent, with this Worker's address in it so --server isn't needed.
+export function agentScript(origin) {
+  return AGENT_PY.replace(/^DEFAULT_SERVER = ''$/m, 'DEFAULT_SERVER = ' + JSON.stringify(String(origin || '').replace(/\/+$/, '')));
+}
+
+const plain = (text, status, extra) => new Response(text, { status, headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store', 'Access-Control-Allow-Origin': '*', ...(extra || {}) } });
+
+// The routes that don't use a console sign-in: the agent's download, pairing,
+// the agent's own connection and a terminal's connection (by ticket).
+// o: { json, mayUse(user) → still owner/admin, audit(entry) }. null = not ours.
+export async function termPublic(req, env, url, o) {
+  const path = url.pathname, json = o.json, kv = env && env.TELEMETRY;
+  if (path === '/term/agent.py' && (req.method === 'GET' || req.method === 'HEAD')) {
+    return new Response(req.method === 'HEAD' ? null : agentScript(url.origin), { headers: {
+      'Content-Type': 'text/x-python; charset=utf-8', 'Cache-Control': 'no-cache', 'Access-Control-Allow-Origin': '*',
+      'Content-Disposition': 'attachment; filename="saints-agent.py"', 'X-Content-Type-Options': 'nosniff' } });
+  }
+  if (!['/term/pair', '/term/agent', '/term/ws'].includes(path)) return null;
+  if (!kv || !env.TERM_HUB) return json({ ok: false, error: 'The terminal is not set up on this Worker (TERM_HUB).' }, 503);
+
+  if (path === '/term/pair') {
+    if (req.method !== 'POST') return json({ ok: false, error: 'POST' }, 405);
+    let b = {}; try { b = await req.json(); } catch (e) { /* empty */ }
+    const code = cleanCode(b.code);
+    if (code.length !== 8) return json({ ok: false, error: 'That isn’t a pairing code. It looks like ABCD-EFGH.' }, 400);
+    const p = await kv.get('termpair:' + code, 'json');
+    if (!p) return json({ ok: false, error: 'That code is unknown or used up. Type “agent add” in the shell for a new one (each works once, for 10 minutes).' }, 404);
+    await kv.delete('termpair:' + code);
+    if (!(await o.mayUse(p.user))) return json({ ok: false, error: 'That account may not use the terminal any more.' }, 403);
+    const ids = await agentIds(kv, p.user);
+    if (ids.length >= AGENTS_MAX) return json({ ok: false, error: 'That account has ' + AGENTS_MAX + ' computers already. Remove one with “agent remove”.' }, 409);
+    const id = randHex(8), key = b64u(crypto.getRandomValues(new Uint8Array(32)));
+    const rec = { id, user: userKey(p.user), name: cleanName(p.name || b.host, 'computer'), keyHash: await sha256('agent|' + key), at: Date.now(),
+      host: cleanName(b.host, ''), os: cleanName(b.os, '') };
+    await kv.put('termagent:' + id, JSON.stringify(rec));
+    await kv.put('termagents:' + rec.user, JSON.stringify([...ids, id]));
+    await o.audit({ route: path, action: 'term_paired', actor: rec.user, admin: rec.user, target: rec.name, meta: { agent: id, host: rec.host, os: rec.os } });
+    return json({ ok: true, id, key, name: rec.name, user: rec.user, server: url.origin });
+  }
+
+  if ((req.headers.get('Upgrade') || '').toLowerCase() !== 'websocket') return plain('This address is for WebSocket connections.', 426);
+
+  if (path === '/term/agent') {
+    const m = /^Bearer\s+([a-f0-9]{16})\.([A-Za-z0-9_-]{20,80})$/.exec((req.headers.get('Authorization') || '').trim());
+    if (!m) return plain('The agent’s key is missing.', 401);
+    const rec = await agentRec(kv, m[1]);
+    if (!rec || !(await sameHash(await sha256('agent|' + m[2]), rec.keyHash))) return plain('This computer isn’t paired (or was removed). Pair it again: saints-agent.py --pair CODE', 401);
+    if (!(await o.mayUse(rec.user))) return plain('The account this computer is paired with may not use the terminal any more.', 403);
+    const h = new Headers(req.headers);
+    h.set('X-Term-Role', 'agent'); h.set('X-Term-Agent', rec.id); h.set('X-Term-Name', encodeURIComponent(rec.name)); h.delete('Authorization');
+    return hub(env, rec.user).fetch(new Request('https://hub/agent', { headers: h }));
+  }
+
+  // path === '/term/ws': a terminal in the console
+  const tk = await readTicket(env, url.searchParams.get('t'));
+  if (!tk) return plain('The ticket is wrong or older than a minute. Open the terminal again.', 401);
+  if (!(await o.mayUse(tk.u))) return plain('This account may not use the terminal.', 403);
+  const h = new Headers(req.headers);
+  h.set('X-Term-Role', 'client'); h.set('X-Term-Agent', tk.a); h.set('X-Term-Nonce', tk.n); h.set('X-Term-Exp', String(tk.e));
+  return hub(env, tk.u).fetch(new Request('https://hub/client', { headers: h }));
+}
+
+// The routes behind the console's sign-in (worker.js checks it first: a
+// verified owner or admin, from the web app or the downloaded file).
+// o: { who, json, audit(entry), safeUrl(url) }
+export async function termApi(req, env, url, o) {
+  const path = url.pathname, json = o.json, kv = env && env.TELEMETRY, me = userKey(o.who);
+  if (!env.TERM_HUB) return json({ ok: false, error: 'The terminal is not set up on this Worker (TERM_HUB).' }, 503);
+  let b = {};
+  if (req.method === 'POST') { try { b = await req.json(); } catch (e) { b = {}; } }
+  const audit = (action, target, meta) => o.audit({ route: path, action, actor: me, admin: me, target, meta });
+  const status = async () => { try { return await (await hub(env, me).fetch('https://hub/status')).json(); } catch (e) { return { agents: [] }; } };
+  const mine = async (id) => { if (!AGENT_ID_RE.test(String(id || ''))) return null; const r = await agentRec(kv, id); return r && r.user === me ? r : null; };
+  // "home" or an id: one of this account's computers (the only one, or the only online one, when none is named).
+  async function pick(want) {
+    const recs = (await Promise.all((await agentIds(kv, me)).map((id) => agentRec(kv, id)))).filter(Boolean);
+    const on = new Map(((await status()).agents || []).map((a) => [a.id, a]));
+    const w = String(want || '').trim().toLowerCase();
+    let r = null;
+    if (w) r = recs.find((x) => x.id === w) || recs.find((x) => x.name.toLowerCase() === w) || recs.find((x) => (x.host || '').toLowerCase() === w) || recs.find((x) => x.name.toLowerCase().startsWith(w));
+    else r = recs.filter((x) => on.has(x.id)).length === 1 ? recs.find((x) => on.has(x.id)) : recs.length === 1 ? recs[0] : null;
+    if (!r) {
+      const e = new Error(!recs.length ? 'No computer is paired yet. Type “agent add” to pair one.' : w ? 'There’s no computer called “' + want + '”. Type “agents” to see them.' : 'Which computer? Type “agents” to see them, then for example: ssh ' + recs[0].name);
+      e.status = 404; throw e;
+    }
+    return { rec: r, online: on.get(r.id) || null };
+  }
+  try {
+    if (path === '/term/agents' && req.method === 'GET') {
+      const recs = (await Promise.all((await agentIds(kv, me)).map((id) => agentRec(kv, id)))).filter(Boolean);
+      const on = new Map(((await status()).agents || []).map((a) => [a.id, a]));
+      return json({ ok: true, agents: recs.map((r) => publicAgent(r, on.get(r.id))), max: AGENTS_MAX });
+    }
+    if (path === '/term/pair-code' && req.method === 'POST') {
+      if ((await agentIds(kv, me)).length >= AGENTS_MAX) return json({ ok: false, error: 'You have ' + AGENTS_MAX + ' computers already. Remove one first: agent remove <name>' }, 409);
+      const code = pairCode();
+      await kv.put('termpair:' + cleanCode(code), JSON.stringify({ user: me, name: cleanName(b.name, ''), at: Date.now() }), { expirationTtl: PAIR_TTL_S });
+      await audit('term_pair_code', cleanName(b.name, '') || null);
+      return json({ ok: true, code, expires: Date.now() + PAIR_TTL_S * 1000, script: url.origin + '/term/agent.py', server: url.origin });
+    }
+    if (path === '/term/forget' && req.method === 'POST') {
+      const r = await mine(b.id); if (!r) return json({ ok: false, error: 'There’s no such computer.' }, 404);
+      await kv.delete('termagent:' + r.id);
+      await kv.put('termagents:' + me, JSON.stringify((await agentIds(kv, me)).filter((x) => x !== r.id)));
+      await hub(env, me).fetch('https://hub/kick', { method: 'POST', body: JSON.stringify({ agent: r.id }) }).catch(() => {});
+      await audit('term_removed', r.name, { agent: r.id });
+      return json({ ok: true, name: r.name });
+    }
+    if (path === '/term/ticket' && req.method === 'POST') {
+      const { rec, online } = await pick(b.agent);
+      const ticket = await makeTicket(env, me, rec.id);
+      if (!ticket) return json({ ok: false, error: 'The Worker has no ADMIN_TOKEN, which signs terminal tickets.' }, 503);
+      await audit('term_open', rec.name, { agent: rec.id, run: b.run ? String(b.run).slice(0, 80) : undefined });
+      return json({ ok: true, ticket, ws: url.origin.replace(/^http/, 'ws') + '/term/ws?t=' + encodeURIComponent(ticket), agent: publicAgent(rec, online) });
+    }
+    if (path === '/term/ask' && req.method === 'POST') {
+      const op = String(b.op || '');
+      if (!['scan', 'http', 'sessions', 'info'].includes(op)) return json({ ok: false, error: 'unknown op' }, 400);
+      const { rec, online } = await pick(b.agent);
+      if (!online) return json({ ok: false, offline: true, error: rec.name + ' isn’t connected. Start the agent there: python3 saints-agent.py' }, 409);
+      const args = b.args && typeof b.args === 'object' ? b.args : {};
+      if (op === 'http') { let host = ''; try { host = new URL(String(args.url || '')).host; } catch (e) { /* the agent says why */ } await audit('term_lan', host || String(args.url || '').slice(0, 80), { agent: rec.id, method: String(args.method || 'GET').slice(0, 8) }); }
+      if (op === 'scan') await audit('term_scan', rec.name, { agent: rec.id });
+      const r = await hub(env, me).fetch('https://hub/ask', { method: 'POST', body: JSON.stringify({ agent: rec.id, op, args, wait: op === 'scan' ? 40000 : 25000 }) });
+      const d = await r.json().catch(() => ({ ok: false, error: 'The computer’s answer was garbled.' }));
+      return json({ ...d, agent: publicAgent(rec, online) }, r.status);
+    }
+    if (path === '/term/net' && req.method === 'POST') return json(await workerNet(req, b, o, audit));
+    return json({ ok: false, error: 'not found' }, 404);
+  } catch (e) {
+    return json({ ok: false, error: e.status ? e.message : 'Something went wrong. Try again.' }, e.status || 500);
+  }
+}
+
+// ---- What the Worker itself can do from its data center ----
+// A Worker is not a computer with a shell: no programs, no files, no way into
+// private networks. It can make requests to the public internet, though, so
+// these are its commands: where, dig, curl, tcping.
+async function workerNet(req, b, o, audit) {
+  const op = String(b.op || ''), cf = req.cf || {};
+  if (op === 'where') {
+    return { ok: true, where: { colo: cf.colo || '', city: cf.city || '', region: cf.region || '', country: cf.country || '', asn: cf.asn || 0, org: cf.asOrganization || '',
+      you: req.headers.get('CF-Connecting-IP') || '', http: cf.httpProtocol || '', tls: cf.tlsVersion || '', time: new Date().toISOString() } };
+  }
+  if (op === 'dig') {
+    const name = String(b.name || '').trim().toLowerCase().replace(/\.+$/, ''), type = String(b.type || 'A').toUpperCase();
+    if (!/^[a-z0-9_.-]{1,253}$/.test(name) || !/^(A|AAAA|CNAME|MX|TXT|NS|SOA|CAA|SRV|PTR|HTTPS)$/.test(type)) return { ok: false, error: 'Like: dig example.com, dig example.com MX' };
+    const t0 = Date.now();
+    const r = await fetch('https://cloudflare-dns.com/dns-query?name=' + encodeURIComponent(name) + '&type=' + type, { headers: { Accept: 'application/dns-json' } });
+    const d = await r.json().catch(() => null);
+    if (!d) return { ok: false, error: 'The DNS server didn’t answer.' };
+    return { ok: true, dns: { name, type, status: d.Status, ms: Date.now() - t0, answers: (d.Answer || []).slice(0, 40).map((a) => ({ name: a.name, ttl: a.TTL, type: a.type, data: String(a.data).slice(0, 500) })) } };
+  }
+  if (op === 'curl') {
+    const method = String(b.method || 'GET').toUpperCase();
+    if (!['GET', 'HEAD'].includes(method)) return { ok: false, error: 'The Worker only reads: GET or HEAD.' };
+    const target = o.safeUrl ? o.safeUrl(String(b.url || '')) : null;
+    if (!target) return { ok: false, error: 'Only public http(s) addresses. For a device at home, use: lan get http://192.168.1.50/' };
+    await audit('term_curl', String(target).slice(0, 200));
+    const t0 = Date.now();
+    let r;
+    try { r = await fetch(String(target), { method, redirect: 'manual', headers: { 'User-Agent': 'saints-service-worker/1 (curl)' }, signal: AbortSignal.timeout(15000) }); }
+    catch (e) { return { ok: false, error: 'No answer: ' + String((e && e.message) || e).slice(0, 200) }; }
+    const ms = Date.now() - t0, headers = [...r.headers].slice(0, 40);
+    let body = '';
+    if (method === 'GET' && r.body) {
+      const reader = r.body.getReader(), parts = []; let n = 0;
+      while (n < 65536) { const { value, done } = await reader.read(); if (done) break; parts.push(value); n += value.length; }
+      try { await reader.cancel(); } catch (e) { /* done */ }
+      const all = new Uint8Array(Math.min(n, 65536)); let off = 0; for (const p of parts) { all.set(p.subarray(0, all.length - off), off); off += p.length; if (off >= all.length) break; }
+      body = new TextDecoder('utf-8', { fatal: false }).decode(all);
+    }
+    return { ok: true, http: { url: String(target), status: r.status, statusText: r.statusText, ms, headers, body, cut: body.length >= 65000 } };
+  }
+  if (op === 'tcp') {
+    const host = String(b.host || '').trim(), port = Number(b.port || 443);
+    if (!/^[a-z0-9.-]{1,253}$/i.test(host) || !(port >= 1 && port <= 65535) || port === 25) return { ok: false, error: 'Like: tcping example.com 443' };
+    if (!o.safeUrl || !o.safeUrl('http://' + host + '/')) return { ok: false, error: 'Only public addresses.' };
+    let connect;
+    try { ({ connect } = await import('cloudflare:sockets')); } catch (e) { return { ok: false, error: 'This Worker can’t open connections.' }; }
+    const times = [];
+    for (let i = 0; i < 3; i++) {
+      const t0 = Date.now();
+      try {
+        const s = connect({ hostname: host, port });
+        await Promise.race([s.opened, new Promise((_, no) => setTimeout(() => no(new Error('timed out')), 5000))]);
+        times.push(Date.now() - t0); s.close().catch(() => {});
+      } catch (e) { times.push(null); }
+    }
+    return { ok: true, tcp: { host, port, times } };
+  }
+  return { ok: false, error: 'unknown op' };
+}
+
+// ---- The hub: one per account ----
+// Sockets are tagged a:<agent id> (a computer) and c:<client id> (a terminal
+// in the console; also ca:<agent id>, the computer it talks to). With the
+// hibernation API the hub sleeps between messages and keeps the sockets open;
+// pings are answered without waking it.
+export class TermHub {
+  constructor(ctx, env) {
+    this.ctx = ctx; this.env = env; this.asks = new Map();
+    try { ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('{"t":"ping"}', '{"t":"pong"}')); } catch (e) { /* older runtime */ }
+  }
+  sockets(tag) { try { return this.ctx.getWebSockets(tag); } catch (e) { return []; } }
+  att(ws) { try { return ws.deserializeAttachment() || {}; } catch (e) { return {}; } }
+  agentSocket(id) { return this.sockets('a:' + id)[0] || null; }
+  send(ws, m) { try { ws.send(typeof m === 'string' ? m : JSON.stringify(m)); return true; } catch (e) { return false; } }
+  toClients(agent, m) { for (const ws of this.sockets('ca:' + agent)) this.send(ws, m); }
+  async fetch(req) {
+    const u = new URL(req.url), role = req.headers.get('X-Term-Role');
+    if (u.pathname === '/status') {
+      return Response.json({ agents: this.sockets('agent').map((ws) => { const a = this.att(ws); return { id: a.id, since: a.since, info: a.info || null }; }) });
+    }
+    if (u.pathname === '/kick') {
+      const { agent } = await req.json().catch(() => ({}));
+      for (const ws of this.sockets('a:' + agent)) { try { ws.close(4001, 'removed'); } catch (e) { /* gone */ } }
+      this.toClients(agent, { t: 'agent', online: false, removed: true });
+      return Response.json({ ok: true });
+    }
+    if (u.pathname === '/ask') {
+      const { agent, op, args, wait } = await req.json().catch(() => ({}));
+      const ws = this.agentSocket(agent);
+      if (!ws) return Response.json({ ok: false, offline: true, error: 'That computer isn’t connected.' }, { status: 409 });
+      const id = crypto.randomUUID();
+      const answer = await new Promise((done) => {
+        const timer = setTimeout(() => { this.asks.delete(id); done({ ok: false, error: 'The computer didn’t answer in time.' }); }, Math.min(60000, Number(wait) || 25000));
+        this.asks.set(id, (m) => { clearTimeout(timer); this.asks.delete(id); done(m); });
+        if (!this.send(ws, { t: 'ask', id, op, args })) { clearTimeout(timer); this.asks.delete(id); done({ ok: false, error: 'The computer’s connection broke.' }); }
+      });
+      return Response.json(answer.ok === false ? { ok: false, error: answer.error || 'It didn’t work.' } : { ok: true, result: answer.result });
+    }
+    if ((req.headers.get('Upgrade') || '').toLowerCase() !== 'websocket') return new Response('not found', { status: 404 });
+    const agent = req.headers.get('X-Term-Agent') || '';
+    if (!AGENT_ID_RE.test(agent)) return new Response('bad agent', { status: 400 });
+    const pair = new WebSocketPair(), [client, server] = Object.values(pair);
+    if (role === 'agent') {
+      // A new connection from the same computer replaces the old one.
+      for (const old of this.sockets('a:' + agent)) { try { old.close(4000, 'replaced'); } catch (e) { /* gone */ } }
+      this.ctx.acceptWebSocket(server, ['a:' + agent, 'agent']);
+      server.serializeAttachment({ k: 'a', id: agent, name: decodeURIComponent(req.headers.get('X-Term-Name') || ''), since: Date.now(), info: null });
+      this.toClients(agent, { t: 'agent', online: true });
+    } else if (role === 'client') {
+      const nonce = req.headers.get('X-Term-Nonce') || '', exp = Number(req.headers.get('X-Term-Exp')) || 0;
+      if (!/^[a-f0-9]{24}$/.test(nonce)) return new Response('bad ticket', { status: 400 });
+      const seen = (await this.ctx.storage.get('nonces')) || {}, now = Date.now();
+      if (seen[nonce]) return new Response('This ticket was used already.', { status: 409 });
+      for (const k of Object.keys(seen)) if (seen[k] < now) delete seen[k];
+      seen[nonce] = exp + 5000; await this.ctx.storage.put('nonces', seen);
+      const cid = crypto.randomUUID().replace(/-/g, '').slice(0, 16);
+      this.ctx.acceptWebSocket(server, ['c:' + cid, 'ca:' + agent]);
+      server.serializeAttachment({ k: 'c', id: cid, agent, since: now });
+      const a = this.agentSocket(agent);
+      this.send(server, { t: 'hello', online: !!a, info: a ? this.att(a).info : null });
+    } else return new Response('who?', { status: 400 });
+    return new Response(null, { status: 101, webSocket: client });
+  }
+  async webSocketMessage(ws, msg) {
+    if (typeof msg !== 'string') return;   // text only
+    const a = this.att(ws);
+    let m; try { m = JSON.parse(msg); } catch (e) { return; }
+    if (!m || typeof m !== 'object') return;
+    if (a.k === 'a') {
+      if (m.t === 'hello') {
+        const info = { host: cleanName(m.host, ''), os: cleanName(m.os, ''), user: cleanName(m.user, ''), shell: cleanName(m.shell, ''), pty: !!m.pty, v: String(m.v || '').slice(0, 20), ips: (Array.isArray(m.ips) ? m.ips : []).slice(0, 8).map((x) => String(x).slice(0, 45)) };
+        ws.serializeAttachment({ ...a, info });
+        this.toClients(a.id, { t: 'agent', online: true, info });
+        const kv = this.env && this.env.TELEMETRY;
+        if (kv) { try { const r = await kv.get('termagent:' + a.id, 'json'); if (r) await kv.put('termagent:' + a.id, JSON.stringify({ ...r, host: info.host, os: info.os, seen: Date.now() })); } catch (e) { /* best effort */ } }
+        return;
+      }
+      if (m.t === 'answer') { const f = this.asks.get(m.id); if (f) f(m); return; }
+      if (typeof m.c === 'string') { for (const c of this.sockets('c:' + m.c)) { if (this.att(c).agent === a.id) this.send(c, msg); } }
+      return;
+    }
+    if (a.k === 'c') {
+      if (!['open', 'in', 'size', 'close', 'attach', 'ack', 'list'].includes(m.t)) return;
+      m.c = a.id;
+      const ag = this.agentSocket(a.agent);
+      if (!ag || !this.send(ag, m)) this.send(ws, { t: 'err', sid: m.sid, offline: true, error: 'The computer isn’t connected.' });
+    }
+  }
+  async webSocketClose(ws, code) {
+    const a = this.att(ws);
+    try { ws.close(code === 1005 || code === 1006 ? 1000 : code, 'bye'); } catch (e) { /* already closed */ }
+    if (a.k === 'a') { if (!this.agentSocket(a.id) || this.agentSocket(a.id) === ws) this.toClients(a.id, { t: 'agent', online: false }); }
+    else if (a.k === 'c') { const ag = this.agentSocket(a.agent); if (ag) this.send(ag, { t: 'detach', c: a.id }); }
+  }
+  async webSocketError(ws) { return this.webSocketClose(ws, 1011); }
+}

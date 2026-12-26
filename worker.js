@@ -21,6 +21,8 @@ export { AdminMobileState };
 import { ChatRoom, chatRoomCall } from './chat/room.js';
 import { TRIVIA } from './chat/trivia.js';
 export { ChatRoom };
+import { TermHub, termPublic, termApi } from './web/term.js';
+export { TermHub };
 // Saints Service — Cloudflare Worker proxy
 // Deploy through the repository Wrangler build: npx wrangler deploy.
 // Mobile helpers are bundled imports; do not paste this file alone in the dashboard.
@@ -5134,6 +5136,26 @@ async function handleRequest(req, env, ctx, operationReserved = false) {
       } catch (e) {
         return json({ ok: false, error: e.status ? e.message : 'Something went wrong. Try again.' }, e.status || 500);
       }
+    }
+
+    // ---- The terminal (web/term.js): a shell on a computer of the person's own
+    // The agent's download, pairing, and the two WebSocket doors (the agent's,
+    // and a terminal's by ticket) check their own keys; the rest is like
+    // Spotify below: a verified owner or admin, in the web app or the file.
+    if (url.pathname.startsWith('/term/')) {
+      const kv = env && env.TELEMETRY;
+      const pub = await termPublic(req, env, url, { json, mayUse: (u) => streamMayUse(env, u), audit: (entry) => logAudit(kv, entry) });
+      if (pub) return pub;
+      if (!kv) return json({ ok: false, error: 'storage not configured' }, 503);
+      const who = await effectiveUser(url.searchParams.get('user'));
+      const me = String(who.user || '').trim();
+      if (!who.verified || !me) return json({ ok: false, signIn: true, error: 'Sign in to use the terminal.' }, 401);
+      if (!allowedUser(await getConfig(kv), me)) return json({ ok: false, error: ACCESS_DENIED }, 403);
+      if ((await resolve(kv, me)).state === 'blocked') return json({ ok: false, error: 'blocked by the owner' }, 403);
+      const session = await resolveSession();
+      if (!appStaffRole(session ? session.role : 'owner')) return json({ ok: false, staffOnly: true, error: 'The terminal is only for the owner and admins.' }, 403);
+      if (!fromApp() && req.headers.get('Origin') !== 'null') return json({ ok: false, error: 'The terminal works in the Saints Service web app and the downloaded file.' }, 403);
+      return termApi(req, env, url, { who: me, json, safeUrl: safeTargetUrl, audit: (entry) => logAudit(kv, entry) });
     }
 
     // ---- Spotify and Apple Music tabs: the person's own account (web/spotify.js, web/apple.js)

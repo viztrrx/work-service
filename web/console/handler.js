@@ -5,7 +5,7 @@
 // so the app always runs the current console and the service worker can keep
 // a copy for offline launches.
 import assets from './assets.generated.js';
-import { offlineHtml, pointAtWorker, downloadPage, OFFLINE_PATH, OFFLINE_FILENAME } from '../offline.js';
+import { offlineHtml, pointAtWorker, downloadPage, fileVersion, OFFLINE_PATH, OFFLINE_FILENAME, VERSION_PATH } from '../offline.js';
 import devtools from '../devtools.generated.js';
 
 export const CONSOLE_SCRIPT_SRC = 'https://raw.githubusercontent.com/viztrrx/work-service/main/script.js';
@@ -65,26 +65,45 @@ async function localProxyCode(env) {
 // (web/offline.js): "/" is a tiny page that starts the download at once, and
 // /download/saints-service.html is the file itself, built from the current
 // script.js and pointed at this Worker.
+// The file's own update check (script.js, FILE_MODE): GET /download/version
+// ?have=<the file's version> says which version a file downloaded now would be,
+// and whether the one asking is older. The file then fetches the new file
+// itself (with CORS, below) and saves it, without opening a page or a link.
+const FILE_CORS = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Expose-Headers': 'Content-Length, X-Saints-File-Version' };
+async function currentFile(env, origin) {
+  const got = await consoleScript(env);
+  if (got.error) return got;
+  let code;
+  try { code = pointAtWorker(got.code, origin); } catch (e) { return { error: plain('The console script looks wrong.', 502) }; }
+  const localProxy = await localProxyCode(env);
+  return { code, localProxy, version: await fileVersion(code, localProxy, devtools.length) };
+}
+
 export async function offlineRoute(req, env) {
   const url = new URL(req.url), path = url.pathname;
-  if (path !== '/' && path !== OFFLINE_PATH) return null;
+  if (path !== '/' && path !== OFFLINE_PATH && path !== VERSION_PATH) return null;
   if (!['GET', 'HEAD'].includes(req.method)) return null;   // CORS preflights etc. keep their old answers
+  if (path === VERSION_PATH) {
+    const f = await currentFile(env, url.origin);
+    if (f.error) return new Response(JSON.stringify({ ok: false, error: 'The newest file can’t be made right now.' }), { status: 502, headers: { ...baseHeaders, ...FILE_CORS, 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
+    const have = String(url.searchParams.get('have') || '').slice(0, 40);
+    return new Response(JSON.stringify({ ok: true, version: f.version, file: OFFLINE_PATH, filename: OFFLINE_FILENAME, outdated: have ? have !== f.version : null }), { headers: {
+      ...baseHeaders, ...FILE_CORS, 'Content-Type': 'application/json', 'Cache-Control': 'no-store', 'X-Saints-File-Version': f.version } });
+  }
   if (path === '/') {
     return new Response(req.method === 'HEAD' ? null : downloadPage(), { headers: {
       ...baseHeaders, 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store',
       'Content-Security-Policy': "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
     } });
   }
-  const got = await consoleScript(env);
-  if (got.error) return got.error;
-  let code;
-  try { code = pointAtWorker(got.code, url.origin); } catch (e) { return plain('The console script looks wrong.', 502); }
+  const f = await currentFile(env, url.origin);
+  if (f.error) return f.error;
   const icon = assets['/console/icon-192.png'];
-  const localProxy = await localProxyCode(env);
-  const html = offlineHtml(code, { iconBase64: icon && icon.base64 ? icon.body : '', built: new Date().toISOString().slice(0, 16).replace('T', ' ') + ' UTC', devtools, localProxy });
+  const html = offlineHtml(f.code, { iconBase64: icon && icon.base64 ? icon.body : '', built: new Date().toISOString().slice(0, 16).replace('T', ' ') + ' UTC', devtools, localProxy: f.localProxy, version: f.version });
+  // Readable from the file itself (CORS), so an older file can fetch this one.
   return new Response(req.method === 'HEAD' ? null : html, { headers: {
-    ...baseHeaders, 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache',
-    'Content-Disposition': 'attachment; filename="' + OFFLINE_FILENAME + '"'
+    ...baseHeaders, ...FILE_CORS, 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache',
+    'Content-Disposition': 'attachment; filename="' + OFFLINE_FILENAME + '"', 'X-Saints-File-Version': f.version
   } });
 }
 

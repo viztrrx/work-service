@@ -58,8 +58,10 @@
 	},
 	// ADMIN_MOBILE: Saints Command state. CHAT_ROOMS: one consistent log per
 	// chat room (chat/room.js), so messages sent at once can't erase each other.
-	"durable_objects": {"bindings": [{"name":"ADMIN_MOBILE","class_name":"AdminMobileState"},{"name":"CHAT_ROOMS","class_name":"ChatRoom"}]},
-	"migrations": [{"tag":"admin-mobile-v1","new_sqlite_classes":["AdminMobileState"]},{"tag":"chat-rooms-v1","new_sqlite_classes":["ChatRoom"]}],
+	// TERM_HUB: the terminal's hub, one per account (web/term.js): it passes a
+	// terminal between the console and the account's computers at home.
+	"durable_objects": {"bindings": [{"name":"ADMIN_MOBILE","class_name":"AdminMobileState"},{"name":"CHAT_ROOMS","class_name":"ChatRoom"},{"name":"TERM_HUB","class_name":"TermHub"}]},
+	"migrations": [{"tag":"admin-mobile-v1","new_sqlite_classes":["AdminMobileState"]},{"tag":"chat-rooms-v1","new_sqlite_classes":["ChatRoom"]},{"tag":"term-hub-v1","new_sqlite_classes":["TermHub"]}],
 	// Cron triggers (worker.js `scheduled`). Listing them here replaces any set
 	// in the dashboard, so both are kept here:
 	//   "0 5 * * *"    daily jobs (chat cleanup, memory maintenance)

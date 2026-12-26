@@ -11,6 +11,35 @@ list (rounds 1–3) was finished and pushed.
 ## 0. Read this first
 
 ### Status right now
+- **Terminal on your own computer, LAN scan, file updates (2026-12-26)**, on
+  branch `claude/jolly-cerf-rht3fv`; not in `main` until the owner says so.
+  README: "A terminal on your own computer" (#own-computer), "offline file →
+  Updating".
+  - Pieces: `web/vt.js` (the emulator, no DOM; script.js has a verbatim copy
+    between `// ---- vt (copy of web/vt.js` and `// ---- end vt ----`, which
+    `tests/vt.test.mjs` checks), `web/term.js` (Worker: `/term/*` routes,
+    pairing in KV `termpair:`/`termagent:`/`termagents:`, HMAC tickets,
+    the `TermHub` Durable Object, one per account, WebSocket hibernation),
+    `agent/saints-agent.py` (stdlib Python: pty, LAN scan, home-only HTTP),
+    `web/agent.generated.js` (run `node scripts/embed-agent.mjs` after any
+    agent edit; `tests/term.test.mjs` fails otherwise).
+  - Console side: in `adminShell()`, the `tm` object (`tmDraw`, `tmMsg`,
+    `tmOpen`, `tmEnd`), the `.gtm` markup and `.gtm-*` CSS, commands in the
+    Computers and Server groups. The page's `* { font-family }` rule means the
+    terminal sets its mono font on `.gtm-lines *`.
+  - Who: the Worker gate is the same as Spotify's (verified owner/admin, app or
+    `Origin: null`). Each account sees only its own computers. Audit actions:
+    `term_pair_code`, `term_paired`, `term_open`, `term_scan`, `term_lan`,
+    `term_curl`, `term_removed`.
+  - The file update: `fileVersion()` in web/offline.js (FILE_FORMAT, code,
+    local proxy, devtools length), `/download/version?have=`, the
+    `fileUpdates()` IIFE in script.js (banner `.gpa-fileupd`, snooze in
+    `saints_file_update_snooze`, not `gpa_`: those are swapped per profile).
+  - New binding + migration in wrangler.jsonc (`TERM_HUB`, `term-hub-v1`).
+  - Tests: `tests/vt.test.mjs` (17, incl. tmux comparisons), `tests/term.test.mjs`
+    (9), `tests/browser/own-computer.mjs` (app, file, phone: a real agent, vim,
+    claude, scan, a stand-in ESP32). Files downloaded before this change have
+    no version: they need one manual download.
 - **Player buttons and the admin shell (2026-12-26)**, on the session branch;
   not in `main` until the owner says so.
   - Buttons: `.gpb-*` in script.js (`GPB_PLAY`, `gpbPlays`, `gpbTurn` sets the

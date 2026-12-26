@@ -71,7 +71,9 @@ npm run build:offline
 That writes `build/saints-service.html` (about 6 MB, with `script.js`, the dev tools and the Proxy tab's local engine inside it). Either way, double-click it or drag it into Chrome. It opens full screen and talks to the live Worker over the internet like the injected console does: sign-in, Ask AI, chat, messages, music, games and the rest all work, and so do WebSockets. Sign-ins and settings are kept in the browser's storage for local files, so you stay signed in when you reopen it.
 
 - **Dev tools (⋮):** the ⋮ at the top right of the console's header opens [Eruda](https://github.com/liriliri/eruda), browser dev tools like Chrome's: Console (logs from the start, and JavaScript you type, run with Execute), Elements, Network, Resources, Sources, Info and Snippets. Press ⋮ again to close it; it also works while the console is fullscreen. It's bundled in the file (no download from a CDN), only in the offline file. To update it, bump `eruda` in `package.json`, `npm install`, then `npm run build:devtools` (writes `web/devtools.generated.js`).
-- **Updating:** the file holds the `script.js` it was built from. Download it again (or rebuild it) to get changes, or press the console's reload button, which loads the newest `script.js` the same way the bookmarklet does.
+- **Updating:** the file knows its version, and asks the Worker (`/download/version`) 5 seconds after it opens, every 15 minutes and when you come back to it. When a newer one is out, a line under the header says so, with **Update now**. That button gets the new file from the Worker by request and saves it: Chrome and Edge ask where once (pick this file to replace it, then press **Reload**); other browsers download it, and you open the new one. No page opens and no link is followed. **×** puts it off until tomorrow. In the admin shell, `update` does the same. Files downloaded before this feature don't know their version: download those once by hand.
+
+  ![The line an old file shows, with Update now](docs/screenshots/20-terminal/04-file-update.png)
 - **What a file can't do:** phone-style push alerts (they need the installed app at `/console/`), and Page Insights has no website to read (paste the text into Ask AI instead).
 - **If the AI refuses with an origin error:** a page opened from disk sends `Origin: null`. If you filled in the admin access controls' **Allowed Origins** field (it limits `/v1/*`), add `null` to the list; blank allows any.
 - For testing against a local Worker: `node scripts/build-offline.mjs --worker http://127.0.0.1:8787 --out my.html`.
@@ -799,7 +801,9 @@ A command line for **the owner and admins**, in the web app and the downloaded f
 | About | Commands |
 | --- | --- |
 | **Music** | `play [song]` (also `play album …`, `play playlist …`, `… on apple`), `pause`, `resume`, `skip`, `back`, `queue <song>`, `now`, `vol 40`, `seek 1:30`, `seek +15`, `shuffle`, `repeat`, and for Spotify `lyrics`, `eq [preset]`, `mono`, `sleep 30` |
-| **Console** | `open <section>`, `theme <name>`, `ask <question>`, `fullscreen`, `reload` |
+| **Console** | `open <section>`, `theme <name>`, `ask <question>`, `fullscreen`, `reload`, and in the downloaded file `update` |
+| **Computers** | `pair [name]`, `computers`, `ssh [computer] [command]`, `claude [what to ask]`, `scan`, `devices`, `lan get <url>`, `lan post <url> <body>`, `unpair <computer>`: see [your own computer](#own-computer) |
+| **Server** | `where`, `curl [-I] <url>`, `dig <name> [type]`, `tcping <host> [port]` |
 | **Site** | `status`, `online`, `users [part of a name]`, `user <name>`, `mute <name> 30m`, `unmute`, `warn`, `kick`, `block`, `unblock`, `check`, `audit 20` |
 | **Site, owner only** | `banner <text>`, `announce <text>`, `feature <name> off` |
 | **Shell** | `help [command]`, `whoami`, `history`, `clear`, `exit` |
@@ -807,10 +811,64 @@ A command line for **the owner and admins**, in the web app and the downloaded f
 - What affects other people asks first; Enter alone means no. Names must be exact; a near one is only suggested.
 - Tab finishes a word, or tap a suggestion. ↑ brings back earlier commands, Ctrl+L empties the screen, Ctrl+C stops waiting, Esc closes it. `theme aurora && play paper boats` does two in a row; the second only if the first worked.
 - Everything done to the site is in Admin → Audit, like the same thing done by button.
-- It only knows these commands: it never runs code, so nobody can talk you into pasting something harmful. Deleting accounts, roles, PINs and keys stay in Admin.
+- It only knows these commands: it never runs code in the console, so nobody can talk you into pasting something harmful there. Deleting accounts, roles, PINs and keys stay in Admin. The exception is `ssh`, which is a real shell on a computer you paired yourself (below).
 - What you typed is kept nowhere. Signing out, or reloading, clears it.
 
 **Tests:** `node tests/browser/admin-shell.mjs` (file, web app and phone); its music commands: `node tests/browser/spotify-sound.mjs out file-3`.
+
+### A terminal on your own computer {#own-computer}
+
+![Claude Code running on a paired computer, in the shell](docs/screenshots/20-terminal/01-claude.png)
+
+The admin shell can open a real terminal on **your own computer** (a laptop or desktop at home, a Raspberry Pi, a server), like `ssh`: its shell, in the console, where `claude`, `vim`, `htop`, `nano`, `less` and the rest work as they do in the computer's own Terminal app. From there it can also look around that computer's **home network** and talk to the devices on it, such as an ESP32 board, so Claude (running on that computer) can build an interface for them.
+
+**How it reaches your computer.** A browser can't open an ssh connection, and the Worker can't reach into a home network (a router lets nothing in). So a small program, [`agent/saints-agent.py`](agent/saints-agent.py), runs on the computer and **connects out** to the Worker, the way a browser does; nothing is opened on the router. When you type `ssh`, the Worker gives the console a one-minute, one-use ticket for that computer, and passes the bytes between the console and the computer's shell. The agent is plain Python 3 with nothing to install (macOS and Linux have Python; on Windows, get it from python.org).
+
+**Pair a computer** (once):
+
+1. In the shell, type `pair` (or `pair laptop` to name it). It shows a code, which works once for 10 minutes, and the command to run, with buttons to copy it or to download the agent.
+2. On the computer, in its Terminal (PowerShell on Windows), run that command. On a Mac or Linux it's:
+   ```bash
+   curl -fsSLo saints-agent.py https://donnajbe.viztrrx.workers.dev/term/agent.py && python3 saints-agent.py --pair ABCD-EFGH
+   ```
+3. The shell says when it's connected. From then on, `python3 saints-agent.py` connects it again, and `python3 saints-agent.py --install` starts it with the computer (a systemd user service on Linux, a LaunchAgent on a Mac, the Startup folder on Windows).
+
+![pair: the code, the commands to run on the computer, and the buttons](docs/screenshots/20-terminal/02-pair.png)
+
+**Then:**
+
+| Command | What it does |
+| --- | --- |
+| `computers` | Your computers, which are online, and their addresses |
+| `ssh` | A terminal on your computer (`ssh laptop` when you have more than one; `ssh laptop htop` runs a command first) |
+| `claude` | Claude Code on your computer, in that terminal (`claude "fix the build"` asks it something to start) |
+| `scan` | Finds the devices on the computer's home network: address, what each one probably is (ESPHome, WLED, Tasmota, an ESP32 with Arduino OTA, Raspberry Pi, Home Assistant, printer, camera, router…), its names (mDNS, the router's), open ports, its web page's title, and boards plugged in by USB |
+| `devices` | What the last scan found |
+| `lan get http://192.168.1.50/` | A request to a device at home, through your computer; also `lan post http://esp32.local/led {"on":true}`, `put`, `delete`. JSON comes back laid out |
+| `unpair laptop` | Removes it; its key stops working at once |
+
+![scan, devices, and lan get/post to an ESP32 at home](docs/screenshots/20-terminal/03-scan-and-lan.png)
+
+**In the terminal:** typing goes to the computer, including **Esc**, **Ctrl+C**, **Ctrl+L** and the arrows. Copy with **Ctrl+Shift+C** (or Ctrl+C with text selected), paste with **Ctrl+V**. **A−/A+** change the text size. **←** (Leave) goes back to the command line; the terminal keeps running on the computer for 15 minutes and `ssh` brings it back as it was. Closing the shell or the console does the same. If Wi-Fi drops it reconnects by itself. On a phone, a row of keys the phone keyboard lacks sits under it: Esc, Tab, Ctrl and Alt (they stay down for the next key), arrows, `~ | / -`, ^C and Paste.
+
+<img src="docs/screenshots/20-terminal/05-phone.png" alt="The terminal on a phone, with its key bar" width="300">
+
+**For Claude, on that computer:** `python3 saints-agent.py --scan --json` prints the same scan as JSON, so Claude Code can find your devices itself and write the code that talks to them.
+
+**What it may do, and who may use it:**
+
+- Only the owner and admins, in the web app or the downloaded file, and each person sees only the computers they paired. Pairing, opening a terminal, scans and device requests are in Admin → Audit.
+- Device requests (`lan`) go only to home addresses (192.168.x.x, 10.x.x.x, 172.16–31.x.x, `*.local`, …) and follow no redirects. Scans look only at the computer's own home networks.
+- On the computer: `--no-shell` turns terminals off, `--no-lan` turns scans and device requests off, `--forget` deletes its key, `--uninstall` stops it starting with the computer.
+- It doesn't get around anyone's security: it is your computer, reaching out with your permission.
+
+**The terminal itself** is [`web/vt.js`](web/vt.js), written for this, after the terminals built into computers (VT100/VT220 and xterm): 16, 256 and 24-bit colours, bold/italic/underline styles, the alternate screen full-screen programs use, scroll regions, wide letters and emoji, line drawing, bracketed paste, mouse reports, focus events, synchronized output, and the replies programs ask for (cursor position, colours, device attributes). Block and line characters are drawn rather than taken from the font, as real terminals do, so boxes and logos have no gaps. `tests/vt.test.mjs` runs vim, less, nano, top, bash and claude in tmux and checks the screen comes out the same.
+
+**The Worker's own commands** (`where`, `curl`, `dig`, `tcping`): the Worker isn't a computer with a shell (it runs this site's code in the Cloudflare data center nearest you, with no programs or files), but it can look things up on the public internet. `curl` only reads (GET or HEAD) public addresses.
+
+**On Windows** the agent opens the Command Prompt in a simple mode, where line-by-line commands work but full-screen programs don't; `pip install pywinpty` gives it a real terminal.
+
+**Tests:** `node --test tests/vt.test.mjs tests/term.test.mjs`, and `node tests/browser/own-computer.mjs` (the web app with a real agent, vim and claude; the downloaded file and its update banner; a phone).
 
 ### Selection assistant {#selection-assistant}
 
@@ -1325,6 +1383,7 @@ Deploys are automatic. Cloudflare **Workers Builds** is connected to this reposi
 - **KV:** the `TELEMETRY` namespace, which holds accounts, memory, chat, moderation and admin data.
 - **Variables:** `keep_vars`, so the plain variables you set in the dashboard (`OWNER`, `EAGLER_*`) survive each deploy.
 - **Cron:** no cron triggers, so the daily one stays managed in the dashboard.
+- **Durable Objects:** `ADMIN_MOBILE`, `CHAT_ROOMS`, and `TERM_HUB` (one per account: it holds the connections of your computers and your terminals). Its migration (`term-hub-v1`) runs with the deploy. Terminal tickets are signed with a key derived from `ADMIN_TOKEN` (or `TERM_SECRET`), so the terminal needs one of them set.
 
 Secrets (`ADMIN_TOKEN`, `COADMIN_TOKEN`, `OWNER_CODE`) live only in the dashboard and are kept on every deploy.
 
@@ -1389,7 +1448,13 @@ web/               Worker modules: offline.js (the offline file, also served at 
                    apple.js (vault.js and relay.js are what those two share),
                    mcp.js and mcp-client.js (Ask AI's connections),
                    mp3.js (YouTube to MP3 link checks), subscribe.js, policies.js,
+                   term.js (the terminal relay, pairing and tickets, at /term/*),
+                   vt.js (the terminal emulator; script.js carries a copy),
+                   agent.generated.js (agent/saints-agent.py, served at /term/agent.py;
+                   node scripts/embed-agent.mjs makes it),
                    and the /app and /console/ web apps
+agent/             saints-agent.py: the program on your own computer that the admin
+                   shell's ssh, scan and lan reach (Python 3, nothing to install)
 tests/             Worker unit tests (npm test); tests/browser/ holds the
                    Playwright checks for the Eaglercraft tab and screenshots
 docs/screenshots/  The screenshots used in this README
