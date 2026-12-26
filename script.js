@@ -989,6 +989,8 @@ function modelSupportsReasoning(id) { return /^(gpt-[5-9]|o\d)/i.test((id || '')
     { at: '2026-12-25T21:45:00-05:00', commit: '', title: 'A real terminal on your own computer, and a file that updates itself', parts: {
       admin: ['feature', 'Owner and admins: the shell opens a real terminal on your own computer. Pair it once (type pair: it gives a code and one command to run there), then ssh opens its shell right here, where claude, vim, htop and nano work as in the computer’s own Terminal. scan finds the devices on its home network (ESP32 boards, Raspberry Pis, printers…) and lan sends them requests. The server has where, curl, dig and tcping of its own'],
       console: ['feature', 'The downloaded file tells you when a newer one is out: a line under the header with Update now, which gets the new file from the server and saves it over this one (or downloads it), without opening a page or a link'] } },
+    { at: '2026-12-26T08:30:00-05:00', commit: '', title: 'Command-line tools, and a computer in the cloud', parts: {
+      admin: ['feature', 'Owner and admins: tools lists the command-line tools on your computer (git, node, npm, python, pip, claude …) with their versions, and get installs more: get node, get git, get python, get npm:typescript, get pip:esptool. It uses the computer’s own installer and runs in a terminal there, so you see it work. And cloud opens a terminal on a Linux computer of your own in the cloud, with bash, git, Node.js, npm, Python, pip and Claude Code ready, no computer of yours needed; it saves its files and stops when you’re done (once the server’s cloud computer is set up)'] } },
   ];
   const PART_NAMES = {
     console: 'Console shell', selection: 'Selection assistant', welcome: 'Welcome', scan: 'Page Insights', ask: 'Ask AI', chat: 'Chat',
@@ -34777,7 +34779,7 @@ let refreshReasoning = () => {};
       if (!r.ok || d.ok === false) {
         const said = (d.error && d.error.message) || d.error || 'HTTP ' + r.status;
         const x = new Error(r.status === 401 ? 'The server doesn’t know this sign-in any more. Sign out and in again.' : r.status === 403 ? 'The server said no: your account may not do that.' : String(said));
-        x.status = r.status; throw x;
+        x.status = r.status; x.data = d; throw x;
       }
       return d;
     }
@@ -35146,7 +35148,7 @@ let refreshReasoning = () => {};
       if (!tm.opened || !tmSend({ t: 'in', sid: tm.sid, d })) { tm.queue = ((tm.queue || '') + d).slice(-16384); return; }
       if (!tm.pinned) { tm.pinned = true; tmPaint(); }
     };
-    const tmName = () => (tm.agent ? (tm.agent.info && tm.agent.info.user ? tm.agent.info.user + '@' : '') + (tm.agent.host || tm.agent.name) : 'computer');
+    const tmName = () => (tm.agent ? (tm.agent.info && tm.agent.info.user ? tm.agent.info.user + '@' : '') + (tm.agent.cloud ? 'cloud' : tm.agent.host || tm.agent.name) : 'computer');
     function tmHead(state) {
       if (state != null) tm.state = state;
       whoEl.textContent = tmName() + (tm.title ? ' — ' + tm.title : '') + (tm.state ? ' · ' + tm.state : '');
@@ -35172,7 +35174,7 @@ let refreshReasoning = () => {};
       const a = d.agent, back = !run && tm.last && tm.last.agent === a.id && Date.now() - tm.last.at < 14 * 60000 ? tm.last.sid : '';
       Object.assign(tm, { on: true, agent: a, run: run || '', sid: back || sid(), resume: !!back, opened: false, recv: 0, acked: 0, tries: 0, title: '', gen: tm.gen + 1, pinned: true, queue: '' });
       tm.term = tmMake(); tm.rowsSeen = []; tm.sbEpoch = -1;
-      io.line((back ? 'Back to the terminal on ' : 'Connecting to ') + a.name + (a.host && a.host !== a.name ? ' (' + a.host + ')' : '') + '…', 'dim');
+      io.line((back ? 'Back to the terminal on ' : 'Connecting to ') + (a.cloud ? 'your cloud computer' : a.name + (a.host && a.host !== a.name ? ' (' + a.host + ')' : '')) + '…', 'dim');
       tmShow(true);
       tmSocket(d.ws);
     }
@@ -35344,8 +35346,9 @@ let refreshReasoning = () => {};
       st.computers = list;
       if (quiet) return list;
       if (!list.length) { io.line('No computer is paired yet. pair adds one: a laptop or desktop at home, a Raspberry Pi, a server.', 'dim'); return list; }
-      io.table(list.map((a) => [a.name, a.online ? ['online', 'good'] : ['offline', 'dim'], [(a.info && a.info.user ? a.info.user + '@' : '') + (a.host || '?') + (a.os ? ' · ' + a.os : '') + (a.online ? (a.info && a.info.ips && a.info.ips.length ? ' · ' + a.info.ips.join(', ') : '') : ' · seen ' + ago(a.seen)), 'dim']]));
-      io.line('ssh ' + list[0].name + ' opens a terminal there. scan looks around its home network.', 'dim');
+      io.table(list.map((a) => [a.name, a.online ? ['online', 'good'] : [a.cloud ? 'stopped' : 'offline', 'dim'], [a.cloud ? 'Your cloud computer (Linux, in a Cloudflare data center)' + (a.online && a.os ? ' · ' + a.os : '') + (!a.online && a.seen ? ' · used ' + ago(a.seen) : '') : (a.info && a.info.user ? a.info.user + '@' : '') + (a.host || '?') + (a.os ? ' · ' + a.os : '') + (a.online ? (a.info && a.info.ips && a.info.ips.length ? ' · ' + a.info.ips.join(', ') : '') : ' · seen ' + ago(a.seen)), 'dim']]));
+      const home = list.find((a) => !a.cloud);
+      io.line(home ? 'ssh ' + home.name + ' opens a terminal there. scan looks around its home network. tools lists what’s installed; get installs more.' : 'cloud opens a terminal on it (it starts when you do). tools lists what’s installed; get installs more.', 'dim');
       return list;
     }
     // Saving a file from a request (no page opens): the File System Access API, else a download.
@@ -35381,6 +35384,7 @@ let refreshReasoning = () => {};
       const want = bare(args); if (!want) no('Which one? Like: unpair laptop. computers lists them.');
       const list = await computers(io, true), w = want.toLowerCase(), a = list.find((x) => x.name.toLowerCase() === w || (x.host || '').toLowerCase() === w || x.id === w);
       if (!a) no('There’s no computer called “' + want + '”. computers lists them.');
+      if (a.cloud) no('The cloud computer isn’t paired, so it can’t be removed: cloud stop stops it, cloud reset throws its files away.');
       if (!(await io.ask('Remove ' + a.name + '? Its key stops working at once; to use it again, pair it again.'))) { io.line('Nothing was changed.', 'dim'); return; }
       await api('/term/forget', { id: a.id }); if (tm.last && tm.last.agent === a.id) tm.last = null;
       io.line(a.name + ' is removed. On it, python3 saints-agent.py --uninstall stops the agent for good.');
@@ -35395,8 +35399,162 @@ let refreshReasoning = () => {};
         else if (list.length > 1) no('There’s no computer called “' + words[0] + '”. computers lists them.');
         cmd = [cmd, words.join(' ')].filter(Boolean).join(' ');
       }
-      if (!list.length) no('No computer is paired yet. Type pair to add one.');
+      if (!want && words.length && /^cloud$/i.test(words[0])) { words.shift(); return cloudOpen([cmd, words.join(' ')].filter(Boolean).join(' '), io); }
+      const hit = list.find((a) => a.id === want);
+      // The cloud computer: by name, or when none of your own is paired.
+      if (hit && hit.cloud) return cloudOpen(cmd, io);
+      if (!want && !list.some((a) => !a.cloud)) {
+        try { return await cloudOpen(cmd, io); }
+        catch (e) { if (e.cloudSetup) no('No computer is paired yet. pair adds one of yours (once the cloud computer is set up, cloud gives you one there too).'); throw e; }
+      }
       await tmOpen(want, cmd, io);
+    }
+
+    // ---- The cloud computer: a Linux container the Worker starts (cloud/ in the repository) ----
+    const CLOUD_SETUP = 'The cloud computer isn’t set up on this server yet. It’s a second Worker, deployed from cloud/ in the repository (it needs the Workers Paid plan): see README.md, “A cloud computer”. Until then, pair a computer of your own.';
+    async function cloudCall(op, extra) {
+      try { return await api('/term/cloud', { op, ...(extra || {}) }, 20000); }
+      catch (e) { if (e.data && e.data.setup) no(CLOUD_SETUP); throw e; }
+    }
+    // The cloud Worker, with the ticket this server gave (no page opens).
+    async function cloudPost(url, path, ticket, ms) {
+      const stop = new AbortController(), t = setTimeout(() => stop.abort(), ms || 60000);
+      let r, d;
+      try {
+        r = await fetch(url + path, { method: 'POST', cache: 'no-store', signal: stop.signal, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ticket }) });
+        d = await r.json().catch(() => ({}));
+      } catch (e) { no('The cloud Worker (' + url + ') can’t be reached. If it isn’t deployed yet, see README.md, “A cloud computer”.'); } finally { clearTimeout(t); }
+      if (!r.ok || !d.ok) no(d.noContainers ? d.error : (d.error || 'The cloud Worker said ' + r.status + '.'));
+      return d;
+    }
+    // Is the cloud Worker deployed? Asked before anything is made for it.
+    async function cloudThere(url) {
+      const stop = new AbortController(), t = setTimeout(() => stop.abort(), 8000);
+      try { const r = await fetch(url + '/', { cache: 'no-store', signal: stop.signal }), d = await r.json(); return r.ok && d.what === 'saints-cloud' ? d : null; }
+      catch (e) { return null; } finally { clearTimeout(t); }
+    }
+    const notSetUp = (why) => { const e = new Error(why || CLOUD_SETUP); e.cloudSetup = true; return e; };
+    // Started if it isn't running; resolves with it once it has connected.
+    async function cloudUp(io) {
+      const s0 = await cloudCall('status');
+      if (s0.agent && s0.agent.online) return s0.agent;
+      if (!s0.url) throw notSetUp();
+      const there = await cloudThere(s0.url);
+      if (!there) throw notSetUp('The cloud computer isn’t set up yet: its Worker (' + s0.url + ') doesn’t answer. It’s deployed from cloud/ in the repository and needs the Workers Paid plan: see README.md, “A cloud computer”.');
+      if (!there.containers) throw notSetUp('The cloud Worker (' + s0.url + ') is there, but without containers: see README.md, “A cloud computer”.');
+      const d = await cloudCall('start');
+      if (d.online) return d.agent;
+      io.line('Starting your cloud computer… (a minute or so; the first start of a new image takes longer)', 'dim');
+      const r = await cloudPost(d.url, '/start', d.ticket);
+      io.line(r.restored ? 'With your files as they were saved ' + ago(r.savedAt) + '.' : 'A fresh one: nothing of yours is saved in it yet.', 'dim');
+      if (r.newerImage) io.line('A newer cloud image is out (more tools). cloud reset starts from it, but your files there go.', 'dim');
+      const user = st.user, until = Date.now() + 180000;
+      while (Date.now() < until) {
+        await new Promise((ok) => setTimeout(ok, 2500));
+        if (st.user !== user) no('Signed out.');
+        const s = await cloudCall('status').catch(() => null);
+        if (s && s.agent && s.agent.online) { st.computers = null; return s.agent; }
+      }
+      no('It didn’t come up in 3 minutes. Try cloud again; if it keeps not starting, cloud reset starts a fresh one (saved files go).');
+    }
+    async function cloudOpen(cmd, io) {
+      if (tm.on) { if (tm.agent && tm.agent.cloud) { tmShow(true); if (cmd) tmIn(cmd + '\r'); return; } no('Leave the terminal on ' + tmName() + ' first.'); }
+      const a = await cloudUp(io);
+      await tmOpen(a.id, cmd || '', io);
+    }
+    async function cloud(args, io) {
+      const op = bare(args).toLowerCase() || 'open';
+      if (op === 'open' || op === 'start' || op === 'ssh') return cloudOpen('', io);
+      if (op === 'status') {
+        const d = await cloudCall('status'), a = d.agent;
+        if (!d.url) { io.line(CLOUD_SETUP, 'dim'); return; }
+        io.table([['State', a && a.online ? ['running', 'good'] : ['stopped', 'dim']], ['Since', a && a.online ? ago(a.since) : a && a.seen ? 'used ' + ago(a.seen) : 'never started'], ['System', (a && a.info && a.info.os) || (a && a.os) || 'Debian Linux'], ['Worker', d.url]]);
+        io.line('It stops by itself after 30 minutes with nothing happening, and saves its files first. cloud stop does that now.', 'dim');
+        return;
+      }
+      if (op === 'stop') {
+        const d = await cloudCall('stop', { save: true });
+        if (d.stopped) { io.line('It isn’t running.', 'dim'); return; }
+        io.line('Saving its files, then it stops (it can take a minute). cloud starts it again, with them.');
+        st.computers = null; return;
+      }
+      if (op === 'save') {
+        const d = await cloudCall('status');
+        if (!d.agent || !d.agent.online) no('It isn’t running, so there’s nothing new to save. Its files were saved when it stopped.');
+        io.line('Saving the cloud computer’s files (a snapshot of its disk)…', 'dim');
+        const r = (await api('/term/ask', { agent: d.agent.id, op: 'save', args: {} }, 70000)).result || {};
+        io.line('Saved' + (r.size ? ' (' + (r.size >= 1e6 ? Math.round(r.size / 1e6) + ' MB' : Math.max(1, Math.round(r.size / 1e3)) + ' KB') + ')' : '') + '. They come back the next time it starts.', 'good');
+        return;
+      }
+      if (op === 'reset') {
+        if (!(await io.ask('Throw away the cloud computer’s files and start it fresh next time? What you saved there goes.'))) { io.line('Nothing was changed.', 'dim'); return; }
+        const d = await cloudCall('reset');
+        await cloudPost(d.url, '/reset', d.ticket);
+        if (tm.on && tm.agent && tm.agent.cloud) tmEnd('');
+        st.computers = null;
+        io.line('Done. cloud starts a fresh one, from the newest image.', 'good');
+        return;
+      }
+      no('Like: cloud, cloud stop, cloud save, cloud reset or cloud status');
+    }
+
+    // ---- Command-line tools on a computer: what's there, and getting more ----
+    // "tools", "tools laptop"; "get node", "get pip:esptool on laptop", "get git --force"
+    function pcPick(list, name) {
+      const w = String(name || '').toLowerCase();
+      if (!w) return null;
+      const a = list.find((x) => x.name.toLowerCase() === w || (x.host || '').toLowerCase() === w || x.id === w) || list.find((x) => x.name.toLowerCase().startsWith(w));
+      if (!a) no('There’s no computer called “' + name + '”. computers lists them.');
+      return a;
+    }
+    async function onPc(want, io) {
+      const list = st.computers || (await computers(io, true));
+      let a = pcPick(list, want);
+      if (!a) {
+        const home = list.filter((x) => !x.cloud), on = home.filter((x) => x.online);
+        a = on.length === 1 ? on[0] : home.length === 1 ? home[0] : !home.length ? list.find((x) => x.cloud) || null : null;
+        if (!a && home.length) no('Which computer? Like: … on ' + home[0].name + '. computers lists them.');
+      }
+      if (!a && !list.length) { io.line('No computer of yours is paired, so this is about your cloud computer.', 'dim'); return cloudUp(io); }
+      if (a.cloud && !a.online) return cloudUp(io);
+      if (!a.online) no(a.name + ' is offline: start the agent there (python3 saints-agent.py).');
+      return a;
+    }
+    async function tools(args, io) {
+      const a = await onPc(bare(args), io);
+      io.line('Looking at what’s installed on ' + a.name + '…', 'dim');
+      const r = (await api('/term/ask', { agent: a.id, op: 'tools', args: {} }, 30000)).result;
+      if (!r || !r.tools) no('Its agent is older and can’t list them. Download it again there (pair shows how), or update: python3 saints-agent.py --version.');
+      let group = '';
+      io.table(r.tools.map((t) => { const g = t.group !== group ? (group = t.group) : ''; return [[g, 'dim'], t.name, [t.version || 'installed', 'hi'], [t.cmd, 'dim']]; }));
+      const want = ['git', 'node', 'python', 'pip', 'bash', 'curl', 'jq', 'tmux', 'claude', 'gh', 'docker', 'go', 'rust', 'esptool'];
+      const have = new Set(r.tools.map((t) => t.cmd)), names = { node: 'node', python: 'python3', pip: 'pip3', rust: 'cargo' };
+      const miss = want.filter((n) => !have.has(names[n] || n) && !(n === 'python' && (have.has('python') || have.has('py'))) && !(n === 'pip' && have.has('pip')));
+      io.line(r.system + (r.pm ? ', installs with ' + r.pm : ', no installer found') + (r.root ? ' (as root)' : r.sudo ? ' (sudo asks for your password in the terminal)' : '') + '.', 'dim');
+      if (miss.length) io.line('Not there: ' + miss.join(', ') + '. get <name> installs one' + (a.cloud ? '' : ' on ' + a.name) + ', like get ' + miss[0] + '.', 'dim');
+      else io.line('get <name> installs more: get ffmpeg, get npm:typescript, get pip:esptool …', 'dim');
+    }
+    async function getTool(args, io) {
+      let text = bare(args), force = false, where = '';
+      text = text.replace(/(^|\s)--?(force|f)(?=\s|$)/i, () => { force = true; return ' '; }).trim();
+      const m = /^(.*?)\s+on\s+(\S+)$/i.exec(text); if (m) { text = m[1].trim(); where = m[2]; }
+      const name = text.split(/\s+/)[0] || '';
+      if (!name) no('Get what? Like: get git, get node, get python, get npm:typescript, get pip:esptool, or get ffmpeg on laptop');
+      if (text.split(/\s+/).length > 1) no('One at a time: get ' + name + ', then the next.');
+      const a = await onPc(where, io);
+      const r = (await api('/term/ask', { agent: a.id, op: 'plan', args: { name, force } }, 30000)).result;
+      if (!r) no('Its agent is older and can’t install things. Download it again there (pair shows how).');
+      if (r.have && !r.cmd) { io.line(r.name + ' is installed on ' + a.name + ' already (' + r.have + '). get ' + name + ' --force runs its installer again.', 'good'); return; }
+      io.line('On ' + a.name + ', with ' + r.how + ':', 'dim');
+      io.line(r.cmd, 'code');
+      if (r.note) io.line(r.note, 'dim');
+      if (r.guess && !(await io.ask('Run that in a terminal on ' + a.name + '?'))) { io.line('Nothing was run.', 'dim'); return; }
+      if (tm.on) {
+        if (tm.agent && tm.agent.id === a.id) { tmShow(true); tmIn(r.cmd + '\r'); return; }
+        no('Leave the terminal on ' + tmName() + ' first, then get ' + name + ' again.');
+      }
+      io.line('It runs in a terminal there, so you see it work' + (/^sudo /.test(r.cmd) ? ' (sudo asks for that computer’s password)' : '') + '. Leave it when it’s done.', 'dim');
+      await tmOpen(a.id, r.cmd, io);
     }
     const kindOf = (d) => d.kind || (d.gateway ? 'Router' : '');
     async function scanLan(args, io) {
@@ -35496,6 +35654,9 @@ let refreshReasoning = () => {};
       ['Console', 'reload', '', 'Load the newest console and start again', (a, io) => { io.line('Reloading…', 'dim'); setTimeout(() => panel.querySelector('#gpa-reload').click(), 150); }],
       ['Computers', 'ssh', '[computer] [command]', 'A terminal on one of your computers (claude, vim, htop … work there)', (a, io) => ssh(a, io), { also: ['connect', 'terminal', 'term'], more: pcNames }],
       ['Computers', 'claude', '[what to ask]', 'Claude Code on your computer, in a terminal', (a, io) => ssh('', io, 'claude' + (bare(a) ? " '" + bare(a).replace(/'/g, "'\\''") + "'" : '')), { also: ['-claude'] }],
+      ['Computers', 'cloud', '[stop | save | reset | status]', 'A Linux computer in the cloud with bash, git, node, npm, python, pip, claude … (it starts when you type this)', cloud, { also: ['box', 'vm'], more: () => ['stop', 'save', 'reset', 'status'] }],
+      ['Computers', 'tools', '[computer]', 'The command-line tools installed there (git, node, python …) and their versions', tools, { also: ['clis', 'which'], more: pcNames }],
+      ['Computers', 'get', '<tool> [on computer] [--force]', 'Install a tool there: get node, get git, get python, get npm:typescript, get pip:esptool …', getTool, { also: ['install'], more: () => ['node', 'git', 'python', 'pip', 'bash', 'claude', 'gh', 'docker', 'go', 'rust', 'esptool', 'platformio', 'arduino-cli', 'tmux', 'jq', 'ffmpeg', 'npm:', 'pip:'] }],
       ['Computers', 'computers', '', 'Your paired computers, and which are online', (a, io) => computers(io), { also: ['agents', 'hosts'] }],
       ['Computers', 'pair', '[name]', 'Add a computer (it gets a code and a command to run)', pair, { also: ['add'] }],
       ['Computers', 'unpair', '<computer>', 'Remove a computer', unpair, { more: pcNames }],
@@ -35590,7 +35751,7 @@ let refreshReasoning = () => {};
     function suggest() {
       const text = inp.value, last = text.split('&&').pop().replace(/^\s+/, ''), head = text.slice(0, text.length - last.length), m = /^(\S+)\s+([\s\S]*)$/.exec(last);
       if (st.ask) tips = [['Yes', 'yes', 1], ['No', 'no', 1]];
-      else if (!text.trim()) tips = ['now', 'pause', 'skip', 'open ', 'ssh', 'scan', 'status', 'online', 'help'].filter((t) => can(find(t.trim()).perm)).map((t) => [t.trim(), t, !/ $/.test(t)]);
+      else if (!text.trim()) tips = ['now', 'pause', 'skip', 'open ', 'ssh', 'cloud', 'scan', 'status', 'online', 'help'].filter((t) => can(find(t.trim()).perm)).map((t) => [t.trim(), t, !/ $/.test(t)]);
       else if (!m) tips = allowed().filter((c) => c.name.startsWith(last.toLowerCase())).map((c) => [c.name, head + c.name + (c.args ? ' ' : '')]);
       else {
         const c = find(m[1]), typed = m[2].toLowerCase(); let list = [];

@@ -34,6 +34,8 @@ import platform
 import random
 import re
 import select
+import shlex
+import shutil
 import signal
 import socket
 import ssl
@@ -46,13 +48,15 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-VERSION = '1.0.0'
+VERSION = '1.1.0'
 DEFAULT_SERVER = ''
 WINDOWS = os.name == 'nt'
 KEEP_DETACHED_S = 15 * 60       # a terminal nobody looks at keeps running this long
 REPLAY_BYTES = 256 * 1024       # what a terminal shows again when it is reopened
 UNACKED_MAX = 2 * 1024 * 1024   # output in flight before a program has to wait
 SESSIONS_MAX = 8
+CLOUD_PING_S = 240              # the cloud computer tells its Worker it's in use this often
+CLOUD_IDLE_MIN = 30             # and saves itself and stops after this long with nothing happening
 
 if not WINDOWS:
     import fcntl
@@ -331,6 +335,7 @@ class Session:
         self.sent = self.acked = 0
         self.ring = []
         self.ring_n = 0
+        self.last_out = 0
         self.lock = threading.Condition()
         self.detached_at = None
         self.decoder = codecs.getincrementaldecoder('utf-8')('replace')
@@ -367,8 +372,18 @@ class Session:
             self.pid, self.fd = pid, fd
         threading.Thread(target=self.pump, daemon=True).start()
         if self.cmd:
-            # Typed in for you, as if you typed it: when it ends, the shell is still there.
-            self.write(self.cmd + ('\r' if self.mode != 'pipes' else '\n'))
+            threading.Thread(target=self.type_cmd, daemon=True).start()
+
+    def type_cmd(self):
+        # Typed in for you, as if you typed it: when it ends, the shell is still
+        # there. Once the shell has shown its prompt and gone quiet (at most 3
+        # seconds), so the line isn't echoed twice.
+        until = time.time() + 3
+        while time.time() < until and self.alive:
+            if self.ring_n and time.time() - self.last_out > 0.2:
+                break
+            time.sleep(0.05)
+        self.write(self.cmd + ('\r' if self.mode != 'pipes' else '\n'))
 
     def start_pipes(self, argv, env, home):
         self.mode = 'pipes'
@@ -419,10 +434,12 @@ class Session:
     def emit(self, text):
         # Kept for a terminal opened again, and sent in order with what attach() replays.
         with self.lock:
+            self.last_out = time.time()
             self.ring.append(text)
             self.ring_n += len(text)
             while self.ring_n > REPLAY_BYTES and len(self.ring) > 1:
                 self.ring_n -= len(self.ring.pop(0))
+            self.agent.last_active = time.time()
             c = self.client
             if c:
                 self.sent += len(text)
@@ -1180,18 +1197,299 @@ def lan_request(args):
     info['url'] = u.geturl()
     return info
 
+# ---------------------------------------------------------------------------
+# Command-line tools: what is installed here, and how to install more
+# ---------------------------------------------------------------------------
+# (commands to look for, the first one found counts; what it is; group; how it tells its version)
+TOOLS = [
+    (['bash'], 'Bash', 'Shells', ['--version']), (['zsh'], 'Zsh', 'Shells', ['--version']), (['fish'], 'fish', 'Shells', ['--version']),
+    (['pwsh'], 'PowerShell', 'Shells', ['--version']),
+    (['git'], 'Git', 'Code', ['--version']), (['gh'], 'GitHub CLI', 'Code', ['--version']), (['claude'], 'Claude Code', 'Code', ['--version']),
+    (['wrangler'], 'Wrangler (Cloudflare)', 'Code', ['--version']),
+    (['node'], 'Node.js', 'JavaScript', ['--version']), (['npm'], 'npm', 'JavaScript', ['--version']), (['pnpm'], 'pnpm', 'JavaScript', ['--version']),
+    (['yarn'], 'Yarn', 'JavaScript', ['--version']), (['bun'], 'Bun', 'JavaScript', ['--version']), (['deno'], 'Deno', 'JavaScript', ['--version']),
+    (['tsc'], 'TypeScript', 'JavaScript', ['--version']),
+    (['python3', 'python', 'py'], 'Python', 'Python', ['--version']), (['pip3', 'pip'], 'pip', 'Python', ['--version']),
+    (['pipx'], 'pipx', 'Python', ['--version']), (['uv'], 'uv', 'Python', ['--version']),
+    (['go'], 'Go', 'More languages', ['version']), (['cargo'], 'Rust (cargo)', 'More languages', ['--version']),
+    (['java'], 'Java', 'More languages', ['-version']), (['ruby'], 'Ruby', 'More languages', ['--version']),
+    (['gcc', 'cc'], 'C compiler', 'Building', ['--version']), (['make'], 'make', 'Building', ['--version']), (['cmake'], 'CMake', 'Building', ['--version']),
+    (['docker'], 'Docker', 'Building', ['--version']), (['sqlite3'], 'SQLite', 'Building', ['--version']),
+    (['esptool', 'esptool.py'], 'esptool (ESP32 flashing)', 'Boards', ['version']), (['arduino-cli'], 'Arduino CLI', 'Boards', ['version']),
+    (['pio', 'platformio'], 'PlatformIO', 'Boards', ['--version']), (['mpremote'], 'mpremote (MicroPython)', 'Boards', ['version']),
+    (['idf.py'], 'ESP-IDF', 'Boards', ['--version']),
+    (['curl'], 'curl', 'Everyday', ['--version']), (['wget'], 'wget', 'Everyday', ['--version']), (['ssh'], 'ssh', 'Everyday', ['-V']),
+    (['jq'], 'jq', 'Everyday', ['--version']), (['rg'], 'ripgrep', 'Everyday', ['--version']), (['tmux'], 'tmux', 'Everyday', ['-V']),
+    (['vim', 'nvim'], 'Vim', 'Everyday', ['--version']), (['nano'], 'nano', 'Everyday', ['--version']), (['htop'], 'htop', 'Everyday', ['--version']),
+    (['ffmpeg'], 'FFmpeg', 'Everyday', ['-version']),
+    (['brew'], 'Homebrew', 'Installers', ['--version']), (['apt-get'], 'apt', 'Installers', ['--version']), (['dnf'], 'dnf', 'Installers', ['--version']),
+    (['pacman'], 'pacman', 'Installers', ['--version']), (['zypper'], 'zypper', 'Installers', ['--version']), (['apk'], 'apk', 'Installers', ['--version']),
+    (['winget'], 'winget', 'Installers', ['--version']), (['choco'], 'Chocolatey', 'Installers', ['--version']), (['scoop'], 'Scoop', 'Installers', ['--version']),
+]
+LINUX_PMS = ('apt', 'dnf', 'yum', 'pacman', 'zypper', 'apk')
+PM_CMD = {'apt': 'apt-get'}
+
+# How to install a tool. Package names per installer: 'linux' is the name on
+# every Linux installer unless one of them is named; 'brew', 'winget' (an id),
+# 'choco', 'scoop'. Other ways: 'npm' (npm install -g), 'pip' (pipx, else pip),
+# 'mac' / 'unix' (a command for macOS / macOS and Linux), 'ps' (PowerShell).
+# 'prefer' puts the ways in another order. 'check': the commands that mean it's
+# installed already.
+RECIPES = {
+    'git': {'linux': 'git', 'brew': 'git', 'winget': 'Git.Git', 'choco': 'git', 'scoop': 'git'},
+    'node': {'also': ['nodejs', 'node.js', 'npm', 'npx'], 'linux': 'nodejs npm', 'brew': 'node', 'winget': 'OpenJS.NodeJS.LTS', 'choco': 'nodejs-lts', 'scoop': 'nodejs-lts'},
+    'python': {'also': ['python3', 'py'], 'check': ['python3', 'python', 'py'], 'apt': 'python3 python3-pip python3-venv', 'linux': 'python3 python3-pip',
+               'pacman': 'python python-pip', 'apk': 'python3 py3-pip', 'brew': 'python', 'winget': 'Python.Python.3.13', 'choco': 'python', 'scoop': 'python'},
+    'pip': {'also': ['pip3'], 'check': ['pip3', 'pip'], 'linux': 'python3-pip', 'pacman': 'python-pip', 'apk': 'py3-pip', 'brew': 'python',
+            'winget': 'Python.Python.3.13', 'choco': 'python', 'scoop': 'python'},
+    'pipx': {'linux': 'pipx', 'pacman': 'python-pipx', 'brew': 'pipx', 'pip': 'pipx'},
+    'uv': {'brew': 'uv', 'pip': 'uv', 'prefer': ['pm', 'pip']},
+    'bash': {'linux': 'bash', 'brew': 'bash', 'winget': 'Git.Git', 'note': 'On Windows, Bash comes with Git for Windows (Git Bash).'},
+    'zsh': {'linux': 'zsh', 'brew': 'zsh'}, 'fish': {'linux': 'fish', 'brew': 'fish'},
+    'tmux': {'linux': 'tmux', 'brew': 'tmux'}, 'htop': {'linux': 'htop', 'brew': 'htop'}, 'tree': {'linux': 'tree', 'brew': 'tree'},
+    'vim': {'linux': 'vim', 'brew': 'vim', 'choco': 'vim', 'scoop': 'vim'}, 'nano': {'linux': 'nano', 'brew': 'nano', 'choco': 'nano', 'scoop': 'nano'},
+    'jq': {'linux': 'jq', 'brew': 'jq', 'choco': 'jq', 'scoop': 'jq'}, 'curl': {'linux': 'curl', 'brew': 'curl', 'choco': 'curl', 'scoop': 'curl'},
+    'wget': {'linux': 'wget', 'brew': 'wget', 'choco': 'wget', 'scoop': 'wget'}, 'ffmpeg': {'linux': 'ffmpeg', 'brew': 'ffmpeg', 'choco': 'ffmpeg', 'scoop': 'ffmpeg'},
+    'unzip': {'linux': 'unzip', 'brew': 'unzip'}, 'zip': {'linux': 'zip', 'brew': 'zip'},
+    'ripgrep': {'also': ['rg'], 'check': ['rg'], 'linux': 'ripgrep', 'brew': 'ripgrep', 'choco': 'ripgrep', 'scoop': 'ripgrep'},
+    'fd': {'check': ['fd', 'fdfind'], 'apt': 'fd-find', 'linux': 'fd', 'brew': 'fd'},
+    'sqlite': {'also': ['sqlite3'], 'check': ['sqlite3'], 'apt': 'sqlite3', 'linux': 'sqlite', 'brew': 'sqlite'},
+    'make': {'linux': 'make', 'brew': 'make'}, 'cmake': {'linux': 'cmake', 'brew': 'cmake', 'choco': 'cmake', 'scoop': 'cmake'},
+    'gcc': {'also': ['build-essential', 'cc', 'g++', 'compiler'], 'check': ['gcc', 'cc'], 'apt': 'build-essential', 'linux': 'gcc gcc-c++ make',
+            'pacman': 'base-devel', 'apk': 'build-base', 'mac': 'xcode-select --install', 'prefer': ['mac', 'pm']},
+    'gh': {'also': ['github', 'github-cli'], 'linux': 'gh', 'pacman': 'github-cli', 'apk': 'github-cli', 'brew': 'gh', 'winget': 'GitHub.cli', 'choco': 'gh', 'scoop': 'gh'},
+    'docker': {'apt': 'docker.io', 'dnf': 'moby-engine', 'pacman': 'docker', 'zypper': 'docker', 'apk': 'docker', 'winget': 'Docker.DockerDesktop',
+               'note': 'On a Mac, download Docker Desktop from docker.com.'},
+    'go': {'also': ['golang'], 'apt': 'golang', 'dnf': 'golang', 'yum': 'golang', 'linux': 'go', 'brew': 'go', 'winget': 'GoLang.Go', 'choco': 'golang', 'scoop': 'go'},
+    'rust': {'also': ['cargo', 'rustc', 'rustup'], 'check': ['cargo', 'rustc'], 'unix': "curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh",
+             'prefer': ['unix'], 'note': 'On Windows, download rustup-init.exe from https://win.rustup.rs/x86_64 and run it.'},
+    'java': {'also': ['jdk', 'openjdk'], 'apt': 'default-jdk', 'dnf': 'java-21-openjdk', 'yum': 'java-21-openjdk', 'zypper': 'java-21-openjdk',
+             'pacman': 'jdk-openjdk', 'apk': 'openjdk21', 'brew': 'openjdk', 'winget': 'Microsoft.OpenJDK.21'},
+    'claude': {'also': ['claude-code', 'claudecode'], 'unix': 'curl -fsSL https://claude.ai/install.sh | bash', 'winget': 'Anthropic.ClaudeCode',
+               'ps': 'irm https://claude.ai/install.ps1 | iex', 'npm': '@anthropic-ai/claude-code@latest', 'prefer': ['unix', 'win', 'ps', 'npm']},
+    'pnpm': {'npm': 'pnpm', 'brew': 'pnpm', 'prefer': ['npm', 'pm']}, 'yarn': {'npm': 'yarn', 'prefer': ['npm']},
+    'bun': {'npm': 'bun', 'prefer': ['npm']}, 'deno': {'brew': 'deno', 'npm': 'deno', 'prefer': ['brew', 'npm']},
+    'typescript': {'also': ['tsc', 'ts'], 'check': ['tsc'], 'npm': 'typescript', 'prefer': ['npm']},
+    'wrangler': {'also': ['cloudflare'], 'npm': 'wrangler', 'prefer': ['npm']},
+    'esptool': {'also': ['esptool.py'], 'check': ['esptool', 'esptool.py'], 'pip': 'esptool', 'prefer': ['pip']},
+    'platformio': {'also': ['pio'], 'check': ['pio', 'platformio'], 'pip': 'platformio', 'prefer': ['pip']},
+    'mpremote': {'also': ['micropython'], 'pip': 'mpremote', 'prefer': ['pip']},
+    'arduino-cli': {'also': ['arduino'], 'brew': 'arduino-cli', 'note': 'For other systems: arduino.github.io/arduino-cli'},
+    'kubectl': {'brew': 'kubectl', 'winget': 'Kubernetes.kubectl'},
+    'brew': {'also': ['homebrew'], 'unix': '/bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"', 'prefer': ['unix']},
+}
+ALIASES = {a: k for k, r in RECIPES.items() for a in [k] + r.get('also', [])}
+PKG_RE = re.compile(r'^[A-Za-z0-9@][A-Za-z0-9@._+/:=~-]{0,99}$')
+WAYS = ('npm', 'pip', 'pipx', 'apt', 'dnf', 'yum', 'pacman', 'zypper', 'apk', 'brew', 'winget', 'choco', 'scoop', 'cargo', 'go')
+
+
+def tool_version(path, args):
+    argv = [path] + list(args)
+    if WINDOWS and path.lower().endswith(('.cmd', '.bat')):
+        argv = ['cmd', '/c'] + argv
+    try:
+        r = subprocess.run(argv, capture_output=True, timeout=5, stdin=subprocess.DEVNULL)
+    except (OSError, subprocess.TimeoutExpired):
+        return ''
+    for text in (r.stdout, r.stderr):
+        for line in text.decode('utf-8', 'replace').splitlines():
+            line = line.strip()
+            if line and not line.startswith('Picked up '):
+                m = re.search(r'(?<![\w.])v?(\d+\.\d+(?:\.\d+)*)', line) or re.search(r'(\d+\.\d+(?:\.\d+)*)', line)
+                return m.group(1) if m else line[:60]
+    return ''
+
+
+def which_first(cmds):
+    for c in cmds:
+        p = shutil.which(c)
+        if p:
+            return c, p
+    return '', ''
+
+
+def package_manager():
+    order = ['winget', 'choco', 'scoop'] if WINDOWS else (['brew'] if sys.platform == 'darwin' else list(LINUX_PMS) + ['brew'])
+    for pm in order:
+        if shutil.which(PM_CMD.get(pm, pm)):
+            return pm
+    return ''
+
+
+def is_root():
+    try:
+        return not WINDOWS and os.geteuid() == 0
+    except AttributeError:
+        return False
+
+
+def sudo_word():
+    return '' if WINDOWS or is_root() or not shutil.which('sudo') else 'sudo '
+
+
+def tools():
+    """What's installed here, with versions (looked up side by side: a few seconds at most)."""
+    found, missing, lock = [], [], threading.Lock()
+
+    def look(t):
+        cmds, name, group, args = t
+        cmd, path = which_first(cmds)
+        with lock:
+            if not path:
+                missing.append({'cmd': cmds[0], 'name': name, 'group': group})
+                return
+        v = tool_version(path, args)
+        with lock:
+            found.append({'cmd': cmd, 'name': name, 'group': group, 'path': path, 'version': v})
+    threads = [threading.Thread(target=look, args=(t,), daemon=True) for t in TOOLS]
+    for i in range(0, len(threads), 12):
+        for th in threads[i:i + 12]:
+            th.start()
+        for th in threads[i:i + 12]:
+            th.join(8)
+    order = {t[1]: i for i, t in enumerate(TOOLS)}
+    found.sort(key=lambda x: order.get(x['name'], 999))
+    missing.sort(key=lambda x: order.get(x['name'], 999))
+    return {'tools': found, 'missing': missing, 'pm': package_manager(), 'root': is_root(), 'sudo': bool(sudo_word()),
+            'system': 'windows' if WINDOWS else ('mac' if sys.platform == 'darwin' else 'linux')}
+
+
+def pm_line(pm, pkgs, sudo):
+    p = ' '.join(pkgs)
+    if pm == 'apt':
+        return '%sapt-get update && %sapt-get install -y %s' % (sudo, sudo, p)
+    if pm in ('dnf', 'yum'):
+        return '%s%s install -y %s' % (sudo, pm, p)
+    if pm == 'pacman':
+        return '%spacman -S --needed --noconfirm %s' % (sudo, p)
+    if pm == 'zypper':
+        return '%szypper --non-interactive install %s' % (sudo, p)
+    if pm == 'apk':
+        return '%sapk add %s' % (sudo, p)
+    if pm == 'brew':
+        return 'brew install %s' % p
+    if pm == 'winget':
+        return ' && '.join('winget install --id %s -e --accept-source-agreements --accept-package-agreements' % x for x in pkgs)
+    if pm == 'choco':
+        return 'choco install -y %s' % p
+    if pm == 'scoop':
+        return 'scoop install %s' % p
+    raise ValueError('unknown installer')
+
+
+def python_cmd():
+    return which_first(['py', 'python', 'python3'] if WINDOWS else ['python3', 'python'])[0] or ('py' if WINDOWS else 'python3')
+
+
+def pip_line(pkg, pm, sudo):
+    """A command-line program from PyPI: pipx keeps each one apart (and works where pip is "externally managed")."""
+    if shutil.which('pipx'):
+        return 'pipx install %s' % pkg, 'pipx'
+    if pm in LINUX_PMS or pm == 'brew':
+        pipx_pkg = 'python-pipx' if pm == 'pacman' else 'pipx'
+        return '%s && pipx ensurepath && pipx install %s' % (pm_line(pm, [pipx_pkg], sudo), pkg), 'pipx'
+    return '%s -m pip install --user %s' % (python_cmd(), pkg), 'pip'
+
+
+def plan(args):
+    """How to install something on this computer: a command to run in its terminal (where any password is typed)."""
+    raw = str(args.get('name') or '').strip()
+    force = bool(args.get('force'))
+    if not raw:
+        raise ValueError('Install what? For example: get git, get node, get pip:esptool, get npm:typescript')
+    pm, sudo = package_manager(), sudo_word()
+    system = 'windows' if WINDOWS else ('mac' if sys.platform == 'darwin' else 'linux')
+    way, _, pkg = raw.partition(':') if ':' in raw and raw.split(':', 1)[0].lower() in WAYS else ('', '', raw)
+    way = way.lower()
+    if not PKG_RE.match(pkg):
+        raise ValueError('That name has characters a package name doesn’t: %s' % raw[:60])
+    out = {'name': pkg, 'system': system, 'pm': pm, 'have': '', 'note': '', 'guess': False}
+
+    if way:   # get npm:typescript, get pip:esptool, get apt:ffmpeg …
+        if way == 'npm':
+            if not shutil.which('npm'):
+                raise ValueError('npm isn’t installed here. Get it first: get node')
+            out.update(cmd='npm install -g %s' % pkg, how='npm')
+        elif way in ('pip', 'pipx'):
+            line, how = pip_line(pkg, pm, sudo)
+            out.update(cmd=line, how=how)
+        elif way == 'cargo':
+            if not shutil.which('cargo'):
+                raise ValueError('cargo isn’t installed here. Get it first: get rust')
+            out.update(cmd='cargo install %s' % pkg, how='cargo')
+        elif way == 'go':
+            if not shutil.which('go'):
+                raise ValueError('Go isn’t installed here. Get it first: get go')
+            out.update(cmd='go install %s' % (pkg if '@' in pkg else pkg + '@latest'), how='go')
+        else:
+            if not shutil.which(PM_CMD.get(way, way)):
+                raise ValueError('%s isn’t on this computer.%s' % (way, (' It uses %s: get %s:%s' % (pm, pm, pkg)) if pm else ''))
+            out.update(cmd=pm_line(way, [pkg], '' if way == 'brew' else sudo), how=way)
+        return out
+
+    key = ALIASES.get(pkg.lower())
+    r = RECIPES.get(key) if key else None
+    if not r:   # not one we know: ask the installer for a package of that name
+        if not pm:
+            raise ValueError('There’s no installer on this computer that this knows (apt, dnf, pacman, brew, winget …).')
+        out.update(cmd=pm_line(pm, [pkg], '' if pm == 'brew' else sudo), how=pm, guess=True,
+                   note='Not one this knows: asking %s for a package called “%s”. Other ways: get npm:%s, get pip:%s' % (pm, pkg, pkg, pkg))
+        return out
+    out['name'] = key
+    cmd, path = which_first(r.get('check') or [key])
+    if path:
+        args_v = next((t[3] for t in TOOLS if cmd in t[0]), ['--version'])
+        out['have'] = tool_version(path, args_v) or path
+        out['path'] = path
+        if not force:
+            out['cmd'] = ''
+            return out
+    out['note'] = r.get('note', '')
+    for w in r.get('prefer') or ['pm', 'npm', 'pip', 'mac', 'unix', 'ps']:
+        if w in ('pm', 'brew', 'win') and pm:
+            if w == 'brew' and pm != 'brew':
+                continue
+            if w == 'win' and pm != 'winget':
+                continue
+            names = r.get(pm) or (r.get('linux') if pm in LINUX_PMS else None)
+            if names:
+                out.update(cmd=pm_line(pm, names.split(), '' if pm in ('brew', 'winget', 'choco', 'scoop') else sudo), how=pm)
+                return out
+        elif w == 'npm' and r.get('npm') and shutil.which('npm'):
+            out.update(cmd='npm install -g %s' % r['npm'], how='npm')
+            return out
+        elif w == 'pip' and r.get('pip'):
+            line, how = pip_line(r['pip'], pm, sudo)
+            out.update(cmd=line, how=how)
+            return out
+        elif w == 'mac' and r.get('mac') and system == 'mac':
+            out.update(cmd=r['mac'], how='macOS')
+            return out
+        elif w == 'unix' and r.get('unix') and not WINDOWS:
+            out.update(cmd=r['unix'], how='its installer')
+            return out
+        elif w == 'ps' and r.get('ps') and WINDOWS:
+            out.update(cmd='powershell -NoProfile -ExecutionPolicy Bypass -Command "%s"' % r['ps'], how='its installer')
+            return out
+    if r.get('npm') and not shutil.which('npm'):
+        raise ValueError('%s comes from npm, which isn’t installed here. Get it first: get node' % key)
+    raise ValueError(r.get('note') or ('This doesn’t know how to install %s on this computer%s.' % (key, (' (it has %s)' % pm) if pm else '')))
+
 
 # ---------------------------------------------------------------------------
 # The agent: one connection to the Worker, many terminals
 # ---------------------------------------------------------------------------
 class Agent:
-    def __init__(self, cfg, no_pty=False, no_shell=False, no_lan=False):
+    def __init__(self, cfg, no_pty=False, no_shell=False, no_lan=False, cloud=None):
         self.cfg, self.no_pty, self.no_shell, self.no_lan = cfg, no_pty, no_shell, no_lan
+        self.cloud = cloud   # the cloud computer: {url, box, token, idle, ping}; None on your own computer
         self.ws = None
         self.sessions = {}
         self.slock = threading.Lock()
         self.last_heard = time.time()
+        self.last_active = time.time()
         self.stop = False
+        self.stopping = False
 
     def send(self, obj):
         ws = self.ws
@@ -1237,12 +1535,17 @@ class Agent:
             except ImportError:
                 pass
         self.send({'t': 'hello', 'v': VERSION, 'host': socket.gethostname(), 'os': osname, 'user': user, 'shell': os.path.basename(login_shell()),
-                   'pty': pty_ok and not self.no_shell, 'ips': ips})
+                   'pty': pty_ok and not self.no_shell, 'ips': [] if self.cloud else ips, 'cloud': bool(self.cloud)})
 
     def handle(self, m):
         t, c, sid = m.get('t'), m.get('c'), str(m.get('sid') or '')[:40]
+        if t in ('open', 'in', 'attach', 'size', 'ask'):
+            self.last_active = time.time()
         if t == 'ask':
             threading.Thread(target=self.answer, args=(m,), daemon=True).start()
+            return
+        if t == 'shutdown':
+            threading.Thread(target=self.cloud_stop, args=(bool(m.get('save')), 'the console asked'), daemon=True).start()
             return
         if t == 'detach':
             with self.slock:
@@ -1315,11 +1618,70 @@ class Agent:
                     result = [{'sid': s.sid, 'cmd': s.cmd, 'started': int(s.started), 'attached': bool(s.client)} for s in self.sessions.values() if s.alive]
             elif op == 'info':
                 result = {'v': VERSION, 'host': socket.gethostname(), 'python': platform.python_version(), 'networks': [str(n) for _, n in local_networks()]}
+            elif op == 'tools':
+                result = tools()
+            elif op == 'plan':
+                result = plan(args)
+            elif op == 'save':
+                if not self.cloud:
+                    raise ValueError('Only the cloud computer saves itself: your own computer keeps its files anyway.')
+                result = self.cloud_save()
             else:
                 raise ValueError('unknown')
             self.send({'t': 'answer', 'id': m.get('id'), 'ok': True, 'result': result})
         except Exception as e:  # noqa: BLE001 (any failure goes back as text)
             self.send({'t': 'answer', 'id': m.get('id'), 'ok': False, 'error': str(e)[:500] or e.__class__.__name__})
+
+    # -- the cloud computer --
+    def cloud_post(self, path, timeout=30):
+        c = self.cloud
+        return post_json(c['url'] + path, {'box': c['box'], 'token': c['token']}, timeout=timeout)
+
+    def cloud_save(self):
+        log('saving the files (a snapshot of the disk)…')
+        status, d = self.cloud_post('/save', timeout=900)
+        if status != 200 or not d.get('ok'):
+            raise ValueError(d.get('error') or 'The cloud Worker said %d.' % status)
+        log('saved (%s bytes)' % d.get('size', '?'))
+        return {'size': d.get('size'), 'at': int(time.time() * 1000)}
+
+    def cloud_stop(self, save, why):
+        if self.stopping:
+            return
+        self.stopping = True
+        log('stopping: %s' % why)
+        with self.slock:
+            live = list(self.sessions.values())
+        for s in live:
+            s.kill()
+        if save and self.cloud:
+            try:
+                self.cloud_save()
+            except Exception as e:  # noqa: BLE001 (stop anyway)
+                log('couldn’t save: %s' % e)
+        self.stop = True
+        ws = self.ws
+        if ws:
+            try:
+                ws.close()
+            except (OSError, WSError):
+                pass
+
+    def cloud_keeper(self):
+        # The cloud Worker stops a computer nobody uses; this says it's in use,
+        # until nothing has happened for a while: then it saves and stops.
+        c = self.cloud
+        while not self.stop:
+            time.sleep(c['ping'])
+            if self.stop:
+                return
+            if time.time() - self.last_active > c['idle']:
+                self.cloud_stop(True, 'nothing happened for %d minutes' % round(c['idle'] / 60))
+                return
+            try:
+                self.cloud_post('/ping')
+            except Exception as e:  # noqa: BLE001 (try again next time)
+                log('the cloud Worker didn’t answer: %s' % e)
 
     def reaper(self):
         while not self.stop:
@@ -1344,6 +1706,8 @@ class Agent:
 
     def run(self):
         threading.Thread(target=self.reaper, daemon=True).start()
+        if self.cloud:
+            threading.Thread(target=self.cloud_keeper, daemon=True).start()
         server = self.cfg['server'].rstrip('/')
         url = re.sub(r'^http', 'ws', server) + '/term/agent'
         delay = 1
@@ -1354,6 +1718,8 @@ class Agent:
             except WSError as e:
                 if e.status in (401, 403):
                     log('the Worker said no: %s' % (e.body or e))
+                    if self.cloud:
+                        return 2
                     log('pair this computer again: python3 %s --pair CODE   (the code comes from “agent add” in the shell)' % os.path.basename(sys.argv[0]))
                     return 2
                 log('can’t connect (%s); trying again in %ds' % (e, delay))
@@ -1396,6 +1762,9 @@ class Agent:
             if code == 4001:
                 log('this computer was removed in the console (agent remove). Pair it again to use it.')
                 return 3
+            if self.cloud and code == 4000:
+                log('a newer cloud computer was started in its place: this one stops')
+                return 0
             if self.stop:
                 break
             log('disconnected; connecting again')
@@ -1456,6 +1825,31 @@ def uninstall():
     log('it no longer starts by itself')
 
 
+def run_cloud():
+    # Started by the cloud Worker in its container: the key, the Worker and the
+    # way back to the cloud Worker come in the environment. They're taken out of
+    # it again, so programs run in its terminals don't see the key.
+    env = os.environ
+    key, server = env.pop('SAINTS_KEY', ''), (env.get('SAINTS_SERVER') or DEFAULT_SERVER or '').rstrip('/')
+    if '.' not in key or not server:
+        log('the cloud computer has no key or no server (SAINTS_KEY, SAINTS_SERVER)')
+        return 1
+    aid, k = key.split('.', 1)
+    cfg = {'server': server, 'id': aid, 'key': k, 'name': env.get('SAINTS_NAME') or 'cloud'}
+    try:
+        idle = float(env.get('SAINTS_CLOUD_IDLE') or CLOUD_IDLE_MIN) * 60
+        ping = float(env.get('SAINTS_CLOUD_PING') or CLOUD_PING_S)
+    except ValueError:
+        idle, ping = CLOUD_IDLE_MIN * 60, CLOUD_PING_S
+    cloud = {'url': (env.get('SAINTS_CLOUD') or '').rstrip('/'), 'box': env.get('SAINTS_CLOUD_BOX', ''), 'token': env.pop('SAINTS_CLOUD_TOKEN', ''),
+             'idle': max(30, idle), 'ping': max(5, ping)}
+    agent = Agent(cfg, no_lan=True, cloud=cloud)
+    try:
+        return agent.run()
+    except KeyboardInterrupt:
+        return 0
+
+
 def main():
     ap = argparse.ArgumentParser(description='Your computer at home, in the Saints Service console’s terminal.')
     ap.add_argument('--pair', metavar='CODE', help='pair this computer with the code from “agent add” in the shell')
@@ -1470,8 +1864,30 @@ def main():
     ap.add_argument('--no-pty', action='store_true', help=argparse.SUPPRESS)
     ap.add_argument('--scan', action='store_true', help='scan the home network here and print what was found, then stop')
     ap.add_argument('--json', action='store_true', help='with --scan: print the result as JSON (for programs, and for Claude Code on this computer)')
+    ap.add_argument('--tools', action='store_true', help='list the command-line tools installed here, then stop (with --json: as JSON)')
+    ap.add_argument('--plan', metavar='NAME', help='print how “get NAME” would install it here, then stop')
+    ap.add_argument('--cloud', action='store_true', help=argparse.SUPPRESS)   # inside the cloud computer: the key comes from the environment
     ap.add_argument('--version', action='version', version='saints-agent ' + VERSION)
     a = ap.parse_args()
+
+    if a.tools:
+        r = tools()
+        if a.json:
+            print(json.dumps(r, indent=2, ensure_ascii=False))
+            return 0
+        for t in r['tools']:
+            print('%-26s %-12s %s' % (t['name'], t['cmd'], t['version']))
+        print('installer: %s' % (r['pm'] or 'none found'))
+        return 0
+    if a.plan:
+        try:
+            print(json.dumps(plan({'name': a.plan}), indent=2, ensure_ascii=False))
+            return 0
+        except ValueError as e:
+            print(json.dumps({'error': str(e)}, ensure_ascii=False))
+            return 1
+    if a.cloud:
+        return run_cloud()
 
     if a.scan:
         r = scan({})

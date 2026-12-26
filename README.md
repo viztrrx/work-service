@@ -802,7 +802,7 @@ A command line for **the owner and admins**, in the web app and the downloaded f
 | --- | --- |
 | **Music** | `play [song]` (also `play album …`, `play playlist …`, `… on apple`), `pause`, `resume`, `skip`, `back`, `queue <song>`, `now`, `vol 40`, `seek 1:30`, `seek +15`, `shuffle`, `repeat`, and for Spotify `lyrics`, `eq [preset]`, `mono`, `sleep 30` |
 | **Console** | `open <section>`, `theme <name>`, `ask <question>`, `fullscreen`, `reload`, and in the downloaded file `update` |
-| **Computers** | `pair [name]`, `computers`, `ssh [computer] [command]`, `claude [what to ask]`, `scan`, `devices`, `lan get <url>`, `lan post <url> <body>`, `unpair <computer>`: see [your own computer](#own-computer) |
+| **Computers** | `pair [name]`, `computers`, `ssh [computer] [command]`, `claude [what to ask]`, `tools`, `get <tool>`, `scan`, `devices`, `lan get <url>`, `lan post <url> <body>`, `unpair <computer>`: see [your own computer](#own-computer); `cloud [stop \| save \| reset \| status]`: see [a cloud computer](#cloud-computer) |
 | **Server** | `where`, `curl [-I] <url>`, `dig <name> [type]`, `tcping <host> [port]` |
 | **Site** | `status`, `online`, `users [part of a name]`, `user <name>`, `mute <name> 30m`, `unmute`, `warn`, `kick`, `block`, `unblock`, `check`, `audit 20` |
 | **Site, owner only** | `banner <text>`, `announce <text>`, `feature <name> off` |
@@ -844,6 +844,8 @@ The admin shell can open a real terminal on **your own computer** (a laptop or d
 | `claude` | Claude Code on your computer, in that terminal (`claude "fix the build"` asks it something to start) |
 | `scan` | Finds the devices on the computer's home network: address, what each one probably is (ESPHome, WLED, Tasmota, an ESP32 with Arduino OTA, Raspberry Pi, Home Assistant, printer, camera, router…), its names (mDNS, the router's), open ports, its web page's title, and boards plugged in by USB |
 | `devices` | What the last scan found |
+| `tools` | The command-line tools installed there, with their versions (bash, git, node, npm, python, pip, claude, gh, docker, go, cargo, esptool, arduino-cli … about 50 it looks for), and which installer it has |
+| `get node` | Installs a tool there; see [Installing tools](#get-tools) |
 | `lan get http://192.168.1.50/` | A request to a device at home, through your computer; also `lan post http://esp32.local/led {"on":true}`, `put`, `delete`. JSON comes back laid out |
 | `unpair laptop` | Removes it; its key stops working at once |
 
@@ -852,6 +854,20 @@ The admin shell can open a real terminal on **your own computer** (a laptop or d
 **In the terminal:** typing goes to the computer, including **Esc**, **Ctrl+C**, **Ctrl+L** and the arrows. Copy with **Ctrl+Shift+C** (or Ctrl+C with text selected), paste with **Ctrl+V**. **A−/A+** change the text size. **←** (Leave) goes back to the command line; the terminal keeps running on the computer for 15 minutes and `ssh` brings it back as it was. Closing the shell or the console does the same. If Wi-Fi drops it reconnects by itself. On a phone, a row of keys the phone keyboard lacks sits under it: Esc, Tab, Ctrl and Alt (they stay down for the next key), arrows, `~ | / -`, ^C and Paste.
 
 <img src="docs/screenshots/20-terminal/05-phone.png" alt="The terminal on a phone, with its key bar" width="300">
+
+#### Installing tools: `tools` and `get` {#get-tools}
+
+`get <tool>` works out how to install a tool on that computer, shows the command, then runs it **in a terminal there**, so you see it work, and where `sudo` asks for that computer's password you type it there (it never passes through the console). When it's done the shell is still open; **←** leaves.
+
+- It knows about 50 tools by name, with the right package for each installer: `git`, `node` (also `npm`), `python`, `pip`, `pipx`, `uv`, `bash`, `zsh`, `fish`, `tmux`, `vim`, `nano`, `htop`, `jq`, `curl`, `wget`, `ripgrep`, `fd`, `ffmpeg`, `sqlite`, `make`, `cmake`, `gcc` (build tools), `gh`, `docker`, `go`, `rust`, `java`, `claude`, `pnpm`, `yarn`, `bun`, `deno`, `typescript`, `wrangler`, `esptool`, `platformio`, `mpremote`, `arduino-cli`, `kubectl`, `brew` …
+- It uses the computer's own installer: `apt` (Debian, Ubuntu, Raspberry Pi OS), `dnf`/`yum` (Fedora), `pacman` (Arch), `zypper`, `apk` (Alpine), Homebrew (Mac), or `winget`/`choco`/`scoop` (Windows). Claude Code comes from its official installer (`curl -fsSL https://claude.ai/install.sh | bash`; on Windows `winget install Anthropic.ClaudeCode`), Rust from rustup.
+- Other ways, named in front: `get npm:typescript` (npm, globally), `get pip:esptool` (pipx, which keeps each program apart and works where pip refuses to install system-wide; pip itself when there's no pipx), `get cargo:ripgrep`, `get go:golang.org/x/tools/gopls`, `get apt:ffmpeg`, `get brew:wget`.
+- A name it doesn't know is asked of the installer as it is (`get cowsay` → `apt-get install -y cowsay`), and then it asks you first.
+- What's installed already says so (`git is installed on laptop already (2.43.0)`); `get git --force` runs the installer anyway. On another computer: `get node on laptop`.
+
+![get cowsay: the command, then it runs in a terminal there](docs/screenshots/20-terminal/07-get.png)
+
+On the computer itself, `python3 saints-agent.py --tools` lists the same, and `--plan node` prints what `get node` would run, without running it.
 
 **For Claude, on that computer:** `python3 saints-agent.py --scan --json` prints the same scan as JSON, so Claude Code can find your devices itself and write the code that talks to them.
 
@@ -868,7 +884,40 @@ The admin shell can open a real terminal on **your own computer** (a laptop or d
 
 **On Windows** the agent opens the Command Prompt in a simple mode, where line-by-line commands work but full-screen programs don't; `pip install pywinpty` gives it a real terminal.
 
-**Tests:** `node --test tests/vt.test.mjs tests/term.test.mjs`, and `node tests/browser/own-computer.mjs` (the web app with a real agent, vim and claude; the downloaded file and its update banner; a phone).
+**Tests:** `node --test tests/vt.test.mjs tests/term.test.mjs tests/cloud.test.mjs`, and `node tests/browser/own-computer.mjs` (the web app with a real agent, vim and claude, tools and get; the downloaded file and its update banner; a phone; the cloud computer).
+
+### A cloud computer {#cloud-computer}
+
+![The cloud computer: a terminal on a Linux machine in a Cloudflare data center](docs/screenshots/20-terminal/06-cloud.png)
+
+`cloud` in the shell opens a terminal on a **Linux computer of your own in the cloud**, with no computer of yours needed: Debian 13, as `root`, with **bash, git, Node.js 24, npm, pnpm, Yarn, Python 3, pip, pipx, uv, Claude Code, the GitHub CLI (`gh`), gcc and make, tmux, vim, nano, htop, jq, ripgrep, curl, wget, ssh, sqlite** and more already there. `apt-get install`, `npm install -g`, `pip install` and `get <tool>` add anything else (it has the internet). `tools` and `get` work on it as on your own computer.
+
+| Command | What it does |
+| --- | --- |
+| `cloud` | Starts it if it isn't running (about a minute), then opens a terminal on it. `ssh cloud` does the same; so do `ssh` and `claude` when you have no computer of your own paired |
+| `cloud stop` | Saves its files, then stops it |
+| `cloud save` | Saves its files now (it keeps running) |
+| `cloud reset` | Throws its saved files away; the next `cloud` starts a fresh one, from the newest image (after asking) |
+| `cloud status` | Running or stopped, since when |
+
+**Its files.** It saves itself (a snapshot of its whole disk: your files, and what you installed) when you type `cloud stop`, and **by itself after 30 minutes with nothing typed and nothing printed**, then stops. The next `cloud` starts it from that save. While it runs, nothing is lost by leaving the terminal or closing the console. If it's stopped some other way (Cloudflare restarts machines now and then), what changed since the last save is lost: `cloud save` after important work. A save that isn't used for 30 days expires. Keep code in git and push it, as on any computer.
+
+**How it works.** It is a container that a second Worker, [`cloud/worker.js`](cloud/worker.js) (`saints-cloud`), starts with [Cloudflare Containers](https://developers.cloudflare.com/containers/), one per person, from the image in [`cloud/Dockerfile`](cloud/Dockerfile). Inside it runs the same agent as on your own computer, which connects out to this site's Worker; the terminal reaches it the same way. Who may start whose computer is decided by this site's Worker: the console takes a one-minute, one-use ticket from it to the cloud Worker, which brings it back here to ask whose it is. Each start gives the cloud computer a new key, so an older one stops working. Starting, stopping and resetting it are in Admin → Audit.
+
+**Setting it up (once).** It needs the **Workers Paid plan** ($5 a month) and isn't on until the cloud Worker is deployed:
+
+1. Deploy `cloud/`. Either connect a second **Workers Build** to this repository with **root directory** `cloud` (Workers Builds runs Docker for you), or from a computer with [Docker](https://docs.docker.com/get-docker/) running:
+   ```bash
+   cd cloud && npm install && npx wrangler deploy
+   ```
+   It is deployed as `saints-cloud`, at `https://saints-cloud.viztrrx.workers.dev`. The first deploy builds and uploads the image, which takes several minutes.
+2. That's all when both Workers are on `workers.dev` on the same account: the site's Worker finds `saints-cloud` next to itself. Elsewhere, set the site Worker's `CLOUD_URL` variable to the cloud Worker's address, and the cloud Worker's `SERVER` (in [`cloud/wrangler.jsonc`](cloud/wrangler.jsonc)) to the site's.
+
+Until then, `cloud` says it isn't set up, and nothing else changes.
+
+**What it costs.** Containers are billed for the time they run, on top of the $5 a month: the plan includes 25 GiB-hours of memory, 375 vCPU-minutes and 200 GB-hours of disk each month, then $0.0000025 per GiB-second of memory, $0.000020 per vCPU-second and $0.00000007 per GB-second of disk; data out is $0.025 per GB beyond 1 TB in North America and Europe. It runs as `standard-1` (½ vCPU, 4 GiB memory, 8 GB disk) by default: memory and disk are charged for that size while it runs and CPU for what it uses, so an hour costs about $0.04 when it's idle and $0.07 when it's busy, after the included amounts (about 6 hours a month of it). It stops by itself after 30 minutes of nothing. `INSTANCE` in `cloud/wrangler.jsonc` makes it smaller (`basic`: ¼ vCPU, 1 GiB, 4 GB) or bigger (`standard-2` … `standard-4`); `IDLE_MINUTES` changes when it stops. Saves are free while Cloudflare's container snapshots are in beta. Check [Cloudflare's pricing](https://developers.cloudflare.com/containers/pricing/) for the current numbers.
+
+**Changing what's in it:** edit `cloud/Dockerfile` and deploy `cloud/` again. A cloud computer started from an older save keeps the older image (`cloud` says when a newer one is out); `cloud reset` moves to the new one.
 
 ### Selection assistant {#selection-assistant}
 
@@ -1387,6 +1436,8 @@ Deploys are automatic. Cloudflare **Workers Builds** is connected to this reposi
 
 Secrets (`ADMIN_TOKEN`, `COADMIN_TOKEN`, `OWNER_CODE`) live only in the dashboard and are kept on every deploy.
 
+The [cloud computer](#cloud-computer) is a second Worker, `saints-cloud`, in [`cloud/`](cloud/): it isn't deployed by the build above, and the site works without it. Deploy it once as that section says (it needs the Workers Paid plan and Docker, or a second Workers Build with root directory `cloud`).
+
 Don't edit the code in the dashboard any more: the next push to `main` replaces it. To deploy by hand, run `npm install`, then `npx wrangler deploy` (it asks you to log in to Cloudflare).
 
 Then point the script at it by setting `OPENAI_PROXY` near the top of `script.js` to your Worker URL. Set it to `''` to call OpenAI directly instead.
@@ -1454,7 +1505,11 @@ web/               Worker modules: offline.js (the offline file, also served at 
                    node scripts/embed-agent.mjs makes it),
                    and the /app and /console/ web apps
 agent/             saints-agent.py: the program on your own computer that the admin
-                   shell's ssh, scan and lan reach (Python 3, nothing to install)
+                   shell's ssh, scan, lan, tools and get reach (Python 3, nothing
+                   to install); the cloud computer runs it too (--cloud)
+cloud/             The cloud computer: worker.js (the saints-cloud Worker and its
+                   CloudBox Durable Object, which starts the container), Dockerfile
+                   (the image), start.sh, wrangler.jsonc; deployed apart
 tests/             Worker unit tests (npm test); tests/browser/ holds the
                    Playwright checks for the Eaglercraft tab and screenshots
 docs/screenshots/  The screenshots used in this README

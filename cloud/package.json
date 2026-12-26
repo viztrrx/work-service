@@ -1,0 +1,13 @@
+{
+  "name": "saints-cloud",
+  "private": true,
+  "description": "The cloud computer's Worker: a Linux container per person, reached through the site's terminal",
+  "type": "module",
+  "scripts": {
+    "deploy": "wrangler deploy",
+    "check": "wrangler deploy --dry-run"
+  },
+  "devDependencies": {
+    "wrangler": "^4.149.0"
+  }
+}

@@ -62,9 +62,10 @@ async function ticketKey(env) {
   }
   return keyMemo.key;
 }
-export async function makeTicket(env, user, agent, now = Date.now()) {
+// p: what else the ticket is for ('cloud-start', 'cloud-reset'); a terminal's ticket has none.
+export async function makeTicket(env, user, agent, now = Date.now(), p) {
   const k = await ticketKey(env); if (!k) return null;
-  const body = b64u(enc.encode(JSON.stringify({ u: userKey(user), a: agent, n: randHex(12), e: now + TERM_TICKET_MS })));
+  const body = b64u(enc.encode(JSON.stringify({ u: userKey(user), a: agent, n: randHex(12), e: now + TERM_TICKET_MS, ...(p ? { p } : {}) })));
   return body + '.' + b64u(await crypto.subtle.sign('HMAC', k, enc.encode(body)));
 }
 export async function readTicket(env, ticket, now = Date.now()) {
@@ -83,7 +84,23 @@ export async function readTicket(env, ticket, now = Date.now()) {
 const agentRec = (kv, id) => kv.get('termagent:' + id, 'json');
 async function agentIds(kv, user) { const l = await kv.get('termagents:' + userKey(user), 'json'); return Array.isArray(l) ? l.filter((x) => AGENT_ID_RE.test(x)) : []; }
 const hub = (env, user) => env.TERM_HUB.get(env.TERM_HUB.idFromName('u:' + userKey(user)));
-const publicAgent = (r, online) => ({ id: r.id, name: r.name, host: r.host || '', os: r.os || '', at: r.at, seen: r.seen || 0, online: !!online, info: online && online.info ? online.info : null, since: online ? online.since : 0 });
+const publicAgent = (r, online) => ({ id: r.id, name: r.name, host: r.host || '', os: r.os || '', at: r.at, seen: r.seen || 0, online: !!online, info: online && online.info ? online.info : null, since: online ? online.since : 0, ...(r.cloud ? { cloud: true } : {}) });
+
+// ---- The cloud computer ----
+// A container that a second Worker (cloud/ in the repository, "saints-cloud")
+// starts when you type "cloud". Inside it runs this same agent, which connects
+// here like a computer at home. This Worker never calls that one: the console
+// takes a one-minute ticket from here to there, and that Worker brings it back
+// here (/term/cloud/redeem) to learn whose computer to start, and with which key.
+// Its key is kept by the account's hub (not KV), so a container far away is
+// never told no by a copy that hasn't caught up.
+export function cloudUrl(env, url) {
+  const set = String((env && env.CLOUD_URL) || '').trim().replace(/\/+$/, '');
+  if (set) return /^https?:\/\/[^\s/]+$/.test(set) ? set : '';
+  const h = url.hostname.split('.');
+  return url.hostname.endsWith('.workers.dev') && h.length >= 4 ? 'https://saints-cloud.' + h.slice(1).join('.') : '';
+}
+const cloudKeyId = (user) => 'c-' + b64u(enc.encode(userKey(user)));
 
 // The agent, with this Worker's address in it so --server isn't needed.
 export function agentScript(origin) {
@@ -102,7 +119,7 @@ export async function termPublic(req, env, url, o) {
       'Content-Type': 'text/x-python; charset=utf-8', 'Cache-Control': 'no-cache', 'Access-Control-Allow-Origin': '*',
       'Content-Disposition': 'attachment; filename="saints-agent.py"', 'X-Content-Type-Options': 'nosniff' } });
   }
-  if (!['/term/pair', '/term/agent', '/term/ws'].includes(path)) return null;
+  if (!['/term/pair', '/term/agent', '/term/ws', '/term/cloud/redeem'].includes(path)) return null;
   if (!kv || !env.TERM_HUB) return json({ ok: false, error: 'The terminal is not set up on this Worker (TERM_HUB).' }, 503);
 
   if (path === '/term/pair') {
@@ -125,10 +142,41 @@ export async function termPublic(req, env, url, o) {
     return json({ ok: true, id, key, name: rec.name, user: rec.user, server: url.origin });
   }
 
+  if (path === '/term/cloud/redeem') {
+    // The cloud Worker, with the ticket the console brought it.
+    if (req.method !== 'POST') return json({ ok: false, error: 'POST' }, 405);
+    let b = {}; try { b = await req.json(); } catch (e) { /* empty */ }
+    const purpose = String(b.purpose || '');
+    const tk = await readTicket(env, b.ticket);
+    if (!tk || !['start', 'reset'].includes(purpose) || tk.p !== 'cloud-' + purpose) return json({ ok: false, error: 'The ticket is wrong or older than a minute. Type cloud again.' }, 401);
+    if (!(await o.mayUse(tk.u))) return json({ ok: false, error: 'This account may not use the terminal.' }, 403);
+    const h = hub(env, tk.u);
+    const used = await h.fetch('https://hub/nonce', { method: 'POST', body: JSON.stringify({ n: tk.n, e: tk.e }) });
+    if (!used.ok) return json({ ok: false, error: 'This ticket was used already.' }, 409);
+    await o.audit({ route: path, action: 'term_cloud_' + purpose, actor: tk.u, admin: tk.u, target: 'cloud', meta: { agent: tk.a } });
+    if (purpose === 'reset') return json({ ok: true, box: tk.a, user: tk.u });
+    // A new key each start: the one an older container had stops working.
+    const key = b64u(crypto.getRandomValues(new Uint8Array(32)));
+    await h.fetch('https://hub/cloud-set', { method: 'POST', body: JSON.stringify({ id: tk.a, keyHash: await sha256('agent|' + key) }) });
+    return json({ ok: true, box: tk.a, user: tk.u, name: 'cloud', key: cloudKeyId(tk.u) + '.' + key, server: url.origin });
+  }
+
   if ((req.headers.get('Upgrade') || '').toLowerCase() !== 'websocket') return plain('This address is for WebSocket connections.', 426);
 
   if (path === '/term/agent') {
-    const m = /^Bearer\s+([a-f0-9]{16})\.([A-Za-z0-9_-]{20,80})$/.exec((req.headers.get('Authorization') || '').trim());
+    const auth = (req.headers.get('Authorization') || '').trim();
+    const cm = /^Bearer\s+c-([A-Za-z0-9_-]{1,80})\.([A-Za-z0-9_-]{20,80})$/.exec(auth);
+    if (cm) {   // the cloud computer: its key is checked by the account's hub
+      let user = ''; try { user = userKey(new TextDecoder().decode(unb64u(cm[1]))); } catch (e) { /* not ours */ }
+      if (!user) return plain('The cloud computer’s key is wrong.', 401);
+      const ok = await (await hub(env, user).fetch('https://hub/cloud-auth', { method: 'POST', body: JSON.stringify({ keyHash: await sha256('agent|' + cm[2]) }) })).json().catch(() => ({}));
+      if (!ok.id) return plain('This cloud computer’s key is old (a newer one was started). It stops now.', 401);
+      if (!(await o.mayUse(user))) return plain('This account may not use the terminal any more.', 403);
+      const h = new Headers(req.headers);
+      h.set('X-Term-Role', 'agent'); h.set('X-Term-Agent', ok.id); h.set('X-Term-Name', 'cloud'); h.delete('Authorization');
+      return hub(env, user).fetch(new Request('https://hub/agent', { headers: h }));
+    }
+    const m = /^Bearer\s+([a-f0-9]{16})\.([A-Za-z0-9_-]{20,80})$/.exec(auth);
     if (!m) return plain('The agent’s key is missing.', 401);
     const rec = await agentRec(kv, m[1]);
     if (!rec || !(await sameHash(await sha256('agent|' + m[2]), rec.keyHash))) return plain('This computer isn’t paired (or was removed). Pair it again: saints-agent.py --pair CODE', 401);
@@ -140,7 +188,7 @@ export async function termPublic(req, env, url, o) {
 
   // path === '/term/ws': a terminal in the console
   const tk = await readTicket(env, url.searchParams.get('t'));
-  if (!tk) return plain('The ticket is wrong or older than a minute. Open the terminal again.', 401);
+  if (!tk || tk.p) return plain('The ticket is wrong or older than a minute. Open the terminal again.', 401);
   if (!(await o.mayUse(tk.u))) return plain('This account may not use the terminal.', 403);
   const h = new Headers(req.headers);
   h.set('X-Term-Role', 'client'); h.set('X-Term-Agent', tk.a); h.set('X-Term-Nonce', tk.n); h.set('X-Term-Exp', String(tk.e));
@@ -165,7 +213,11 @@ export async function termApi(req, env, url, o) {
     const w = String(want || '').trim().toLowerCase();
     let r = null;
     if (w) r = recs.find((x) => x.id === w) || recs.find((x) => x.name.toLowerCase() === w) || recs.find((x) => (x.host || '').toLowerCase() === w) || recs.find((x) => x.name.toLowerCase().startsWith(w));
-    else r = recs.filter((x) => on.has(x.id)).length === 1 ? recs.find((x) => on.has(x.id)) : recs.length === 1 ? recs[0] : null;
+    else {
+      // No name: the only computer (or the only one online), counting the cloud one only when there's nothing else.
+      const homes = recs.filter((x) => !x.cloud), pool = homes.length ? homes : recs;
+      r = pool.filter((x) => on.has(x.id)).length === 1 ? pool.find((x) => on.has(x.id)) : pool.length === 1 ? pool[0] : null;
+    }
     if (!r) {
       const e = new Error(!recs.length ? 'No computer is paired yet. Type “agent add” to pair one.' : w ? 'There’s no computer called “' + want + '”. Type “agents” to see them.' : 'Which computer? Type “agents” to see them, then for example: ssh ' + recs[0].name);
       e.status = 404; throw e;
@@ -179,7 +231,8 @@ export async function termApi(req, env, url, o) {
       return json({ ok: true, agents: recs.map((r) => publicAgent(r, on.get(r.id))), max: AGENTS_MAX });
     }
     if (path === '/term/pair-code' && req.method === 'POST') {
-      if ((await agentIds(kv, me)).length >= AGENTS_MAX) return json({ ok: false, error: 'You have ' + AGENTS_MAX + ' computers already. Remove one first: agent remove <name>' }, 409);
+      const cid = await kv.get('termcloud:' + me);
+      if ((await agentIds(kv, me)).filter((x) => x !== cid).length >= AGENTS_MAX) return json({ ok: false, error: 'You have ' + AGENTS_MAX + ' computers already. Remove one first: agent remove <name>' }, 409);
       const code = pairCode();
       await kv.put('termpair:' + cleanCode(code), JSON.stringify({ user: me, name: cleanName(b.name, ''), at: Date.now() }), { expirationTtl: PAIR_TTL_S });
       await audit('term_pair_code', cleanName(b.name, '') || null);
@@ -188,6 +241,7 @@ export async function termApi(req, env, url, o) {
     if (path === '/term/forget' && req.method === 'POST') {
       const r = await mine(b.id); if (!r) return json({ ok: false, error: 'There’s no such computer.' }, 404);
       await kv.delete('termagent:' + r.id);
+      if (r.cloud) { await kv.delete('termcloud:' + me); await hub(env, me).fetch('https://hub/cloud-set', { method: 'POST', body: JSON.stringify({ id: '', keyHash: '' }) }).catch(() => {}); }
       await kv.put('termagents:' + me, JSON.stringify((await agentIds(kv, me)).filter((x) => x !== r.id)));
       await hub(env, me).fetch('https://hub/kick', { method: 'POST', body: JSON.stringify({ agent: r.id }) }).catch(() => {});
       await audit('term_removed', r.name, { agent: r.id });
@@ -202,17 +256,44 @@ export async function termApi(req, env, url, o) {
     }
     if (path === '/term/ask' && req.method === 'POST') {
       const op = String(b.op || '');
-      if (!['scan', 'http', 'sessions', 'info'].includes(op)) return json({ ok: false, error: 'unknown op' }, 400);
+      if (!['scan', 'http', 'sessions', 'info', 'tools', 'plan', 'save'].includes(op)) return json({ ok: false, error: 'unknown op' }, 400);
       const { rec, online } = await pick(b.agent);
       if (!online) return json({ ok: false, offline: true, error: rec.name + ' isn’t connected. Start the agent there: python3 saints-agent.py' }, 409);
       const args = b.args && typeof b.args === 'object' ? b.args : {};
       if (op === 'http') { let host = ''; try { host = new URL(String(args.url || '')).host; } catch (e) { /* the agent says why */ } await audit('term_lan', host || String(args.url || '').slice(0, 80), { agent: rec.id, method: String(args.method || 'GET').slice(0, 8) }); }
       if (op === 'scan') await audit('term_scan', rec.name, { agent: rec.id });
-      const r = await hub(env, me).fetch('https://hub/ask', { method: 'POST', body: JSON.stringify({ agent: rec.id, op, args, wait: op === 'scan' ? 40000 : 25000 }) });
+      const r = await hub(env, me).fetch('https://hub/ask', { method: 'POST', body: JSON.stringify({ agent: rec.id, op, args, wait: op === 'scan' ? 40000 : op === 'save' ? 60000 : 25000 }) });
       const d = await r.json().catch(() => ({ ok: false, error: 'The computer’s answer was garbled.' }));
       return json({ ...d, agent: publicAgent(rec, online) }, r.status);
     }
     if (path === '/term/net' && req.method === 'POST') return json(await workerNet(req, b, o, audit));
+    if (path === '/term/cloud' && req.method === 'POST') {
+      const op = String(b.op || 'status'), where = cloudUrl(env, url);
+      let id = await kv.get('termcloud:' + me), rec = id ? await agentRec(kv, id) : null;
+      if (rec && (rec.user !== me || !rec.cloud)) rec = null;
+      const on = rec ? (((await status()).agents || []).find((a) => a.id === rec.id) || null) : null;
+      if (op === 'status') return json({ ok: true, url: where, agent: rec ? publicAgent(rec, on) : null });
+      if (op === 'stop') {
+        if (!on) return json({ ok: true, stopped: true });
+        await hub(env, me).fetch('https://hub/shutdown', { method: 'POST', body: JSON.stringify({ agent: rec.id, save: b.save !== false }) });
+        await audit('term_cloud_stop', 'cloud', { agent: rec.id, save: b.save !== false });
+        return json({ ok: true, stopping: true });
+      }
+      if (op !== 'start' && op !== 'reset') return json({ ok: false, error: 'unknown op' }, 400);
+      if (!where) return json({ ok: false, setup: true, error: 'The cloud computer isn’t set up on this Worker (CLOUD_URL).' }, 503);
+      if (!rec) {
+        id = randHex(8);
+        rec = { id, user: me, name: 'cloud', cloud: true, at: Date.now(), host: '', os: '' };
+        await kv.put('termagent:' + id, JSON.stringify(rec));
+        await kv.put('termagents:' + me, JSON.stringify([...(await agentIds(kv, me)).filter((x) => x !== id), id]));
+        await kv.put('termcloud:' + me, id);
+      }
+      if (op === 'start' && on) return json({ ok: true, online: true, url: where, agent: publicAgent(rec, on) });
+      if (op === 'reset' && on) await hub(env, me).fetch('https://hub/shutdown', { method: 'POST', body: JSON.stringify({ agent: rec.id, save: false }) });
+      const ticket = await makeTicket(env, me, rec.id, Date.now(), 'cloud-' + op);
+      if (!ticket) return json({ ok: false, error: 'The Worker has no ADMIN_TOKEN, which signs terminal tickets.' }, 503);
+      return json({ ok: true, url: where, ticket, agent: publicAgent(rec, on) });
+    }
     return json({ ok: false, error: 'not found' }, 404);
   } catch (e) {
     return json({ ok: false, error: e.status ? e.message : 'Something went wrong. Try again.' }, e.status || 500);
@@ -290,6 +371,15 @@ export class TermHub {
     try { ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('{"t":"ping"}', '{"t":"pong"}')); } catch (e) { /* older runtime */ }
   }
   sockets(tag) { try { return this.ctx.getWebSockets(tag); } catch (e) { return []; } }
+  // A ticket works once: its nonce is kept until it would have expired anyway.
+  async useNonce(nonce, exp) {
+    if (!/^[a-f0-9]{24}$/.test(String(nonce || ''))) return false;
+    const seen = (await this.ctx.storage.get('nonces')) || {}, now = Date.now();
+    if (seen[nonce]) return false;
+    for (const k of Object.keys(seen)) if (seen[k] < now) delete seen[k];
+    seen[nonce] = Number(exp || 0) + 5000; await this.ctx.storage.put('nonces', seen);
+    return true;
+  }
   att(ws) { try { return ws.deserializeAttachment() || {}; } catch (e) { return {}; } }
   agentSocket(id) { return this.sockets('a:' + id)[0] || null; }
   send(ws, m) { try { ws.send(typeof m === 'string' ? m : JSON.stringify(m)); return true; } catch (e) { return false; } }
@@ -304,6 +394,28 @@ export class TermHub {
       for (const ws of this.sockets('a:' + agent)) { try { ws.close(4001, 'removed'); } catch (e) { /* gone */ } }
       this.toClients(agent, { t: 'agent', online: false, removed: true });
       return Response.json({ ok: true });
+    }
+    if (u.pathname === '/nonce') {
+      const { n, e } = await req.json().catch(() => ({}));
+      return (await this.useNonce(n, e)) ? Response.json({ ok: true }) : Response.json({ ok: false }, { status: 409 });
+    }
+    if (u.pathname === '/cloud-set') {
+      const { id, keyHash } = await req.json().catch(() => ({}));
+      if (id && !AGENT_ID_RE.test(id)) return Response.json({ ok: false }, { status: 400 });
+      await this.ctx.storage.put('cloud', { id: id || '', keyHash: keyHash || '', at: Date.now() });
+      // An older container still connected has the old key: it goes.
+      if (id) for (const ws of this.sockets('a:' + id)) { try { ws.close(4000, 'replaced'); } catch (e) { /* gone */ } }
+      return Response.json({ ok: true });
+    }
+    if (u.pathname === '/cloud-auth') {
+      const { keyHash } = await req.json().catch(() => ({}));
+      const c = (await this.ctx.storage.get('cloud')) || {};
+      return Response.json(c.id && c.keyHash && keyHash && (await sameHash(String(keyHash), c.keyHash)) ? { id: c.id } : {});
+    }
+    if (u.pathname === '/shutdown') {
+      const { agent, save } = await req.json().catch(() => ({}));
+      const ws = this.agentSocket(agent);
+      return Response.json({ ok: !!ws && this.send(ws, { t: 'shutdown', save: !!save }) });
     }
     if (u.pathname === '/ask') {
       const { agent, op, args, wait } = await req.json().catch(() => ({}));
@@ -328,12 +440,9 @@ export class TermHub {
       server.serializeAttachment({ k: 'a', id: agent, name: decodeURIComponent(req.headers.get('X-Term-Name') || ''), since: Date.now(), info: null });
       this.toClients(agent, { t: 'agent', online: true });
     } else if (role === 'client') {
-      const nonce = req.headers.get('X-Term-Nonce') || '', exp = Number(req.headers.get('X-Term-Exp')) || 0;
+      const nonce = req.headers.get('X-Term-Nonce') || '', exp = Number(req.headers.get('X-Term-Exp')) || 0, now = Date.now();
       if (!/^[a-f0-9]{24}$/.test(nonce)) return new Response('bad ticket', { status: 400 });
-      const seen = (await this.ctx.storage.get('nonces')) || {}, now = Date.now();
-      if (seen[nonce]) return new Response('This ticket was used already.', { status: 409 });
-      for (const k of Object.keys(seen)) if (seen[k] < now) delete seen[k];
-      seen[nonce] = exp + 5000; await this.ctx.storage.put('nonces', seen);
+      if (!(await this.useNonce(nonce, exp))) return new Response('This ticket was used already.', { status: 409 });
       const cid = crypto.randomUUID().replace(/-/g, '').slice(0, 16);
       this.ctx.acceptWebSocket(server, ['c:' + cid, 'ca:' + agent]);
       server.serializeAttachment({ k: 'c', id: cid, agent, since: now });
@@ -349,7 +458,7 @@ export class TermHub {
     if (!m || typeof m !== 'object') return;
     if (a.k === 'a') {
       if (m.t === 'hello') {
-        const info = { host: cleanName(m.host, ''), os: cleanName(m.os, ''), user: cleanName(m.user, ''), shell: cleanName(m.shell, ''), pty: !!m.pty, v: String(m.v || '').slice(0, 20), ips: (Array.isArray(m.ips) ? m.ips : []).slice(0, 8).map((x) => String(x).slice(0, 45)) };
+        const info = { host: cleanName(m.host, ''), os: cleanName(m.os, ''), user: cleanName(m.user, ''), shell: cleanName(m.shell, ''), pty: !!m.pty, v: String(m.v || '').slice(0, 20), ips: (Array.isArray(m.ips) ? m.ips : []).slice(0, 8).map((x) => String(x).slice(0, 45)), ...(m.cloud ? { cloud: true } : {}) };
         ws.serializeAttachment({ ...a, info });
         this.toClients(a.id, { t: 'agent', online: true, info });
         const kv = this.env && this.env.TELEMETRY;

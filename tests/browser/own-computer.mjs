@@ -8,7 +8,13 @@
 //   file   the downloaded file: ssh from it, the update banner (saved in place,
 //          and the download when the browser can't save in place)
 //   phone  an iPhone: the key bar (Esc, Ctrl, arrows, ^C)
-//   node tests/browser/own-computer.mjs [outDir] [app | file | phone]
+//   cloud  the cloud computer: cloud/worker.js in Node, with a stand-in for
+//          Cloudflare's container that runs the agent (--cloud) as a process
+//          (its disk a folder; a save copies it). start, tools, get, save,
+//          stop, start again with the files, reset, stopping when idle.
+//          CLOUD_DOCKER=<image> uses real containers of that image instead
+//          (built from cloud/Dockerfile; saves are docker commit).
+//   node tests/browser/own-computer.mjs [outDir] [app | file | phone | cloud]
 import fs from 'node:fs';
 import os from 'node:os';
 import http from 'node:http';
@@ -24,7 +30,7 @@ import { pointAtWorker } from '../../web/offline.js';
 const OUT = path.resolve(process.argv[2] || 'own-computer-out'), PART = process.argv[3] || '';
 fs.mkdirSync(OUT, { recursive: true });
 if (!PART) {
-  const runs = await Promise.all(['app', 'file', 'phone'].map((p) => new Promise((done) => {
+  const runs = await Promise.all(['app', 'file', 'phone', 'cloud'].map((p) => new Promise((done) => {
     const c = spawn(process.execPath, [fileURLToPath(import.meta.url), OUT, p], { stdio: ['ignore', 'pipe', 'inherit'] }); let text = '';
     c.stdout.on('data', (d) => { text += d; }); c.on('close', (code) => done({ code, text }));
   })));
@@ -41,8 +47,12 @@ const ADA = 'ada' + run, SAM = 'sam' + run;
 // The script as the Worker fetches it (CONSOLE_SCRIPT_URL). The file part
 // gets it as it is in the repo, so the Worker can make files from it itself.
 const scriptHost = await serve((rq, rs) => { rs.setHeader('Content-Type', 'text/plain'); const code = fs.readFileSync(path.join(ROOT, 'script.js'), 'utf8'); rs.end(PART === 'file' ? code : pointAtWorker(code, env.workerUrl)); });
-const env = await startEnv({ appGate: true, extraEnv: { ADMIN_TOKEN: TOKEN, OWNER_CODE, CONSOLE_SCRIPT_URL: `http://127.0.0.1:${scriptHost.port}/script.js` } });
+// The cloud computer's Worker (part "cloud"), at an address of its own.
+const cloudBox = { ns: null, boxes: new Map(), snaps: new Map(), made: [], log: '' };
+const cloudHost = PART === 'cloud' ? await startCloud() : null;
+const env = await startEnv({ appGate: true, extraEnv: { ADMIN_TOKEN: TOKEN, OWNER_CODE, CONSOLE_SCRIPT_URL: `http://127.0.0.1:${scriptHost.port}/script.js`, ...(cloudHost ? { CLOUD_URL: cloudHost.url } : PART === 'app' ? { CLOUD_URL: 'http://127.0.0.1:9' } : {}) } });
 const W = env.workerUrl;
+if (cloudHost) cloudHost.env.SERVER = W;
 const admin = (p, b) => fetch(W + p, { method: b ? 'POST' : 'GET', headers: { Authorization: 'Bearer ' + TOKEN, 'Content-Type': 'application/json' }, body: b ? JSON.stringify(b) : undefined }).then((r) => r.json());
 const register = async (user, headers = {}) => {
   const verifier = crypto.pbkdf2Sync(`gpa-server|${user}|${PIN}`, 'gpa-server-salt|' + user, 210000, 32, 'sha256').toString('hex');
@@ -88,6 +98,89 @@ async function startAgent(args) {
   agent.stdout.on('data', (d) => { agentLog += d; }); agent.stderr.on('data', (d) => { agentLog += d; });
   return agent;
 }
+
+// ---- The cloud computer, here ----
+async function startCloud() {
+  const { default: worker, CloudBox } = await import(pathToFileURL(path.join(ROOT, 'cloud/worker.js')).href);
+  const DOCKER = process.env.CLOUD_DOCKER || '';
+  const NO_PROXY = '127.0.0.1,localhost';
+  class Storage { constructor() { this.m = new Map(); } async get(k) { return structuredClone(this.m.get(k)); } async put(k, v) { this.m.set(k, structuredClone(v)); } async delete(k) { return this.m.delete(k); } }
+  // A container: the agent as a process, its home folder the disk.
+  class ProcContainer {
+    constructor() { this.images = { box: 'saints-cloud-box:test' }; this.proc = null; this.running = false; }
+    start(o) {
+      const disk = fs.mkdtempSync(path.join(os.tmpdir(), 'saints-cloud-disk-'));
+      cloudBox.made.push(disk);
+      if (o.containerSnapshot) fs.cpSync(cloudBox.snaps.get(o.containerSnapshot.id), disk, { recursive: true });
+      else {
+        // A fresh disk: a prompt, and a stand-in apt-get that "installs" a package as a little script.
+        fs.mkdirSync(path.join(disk, '.fakebin'));
+        fs.writeFileSync(path.join(disk, '.bashrc'), "PS1='root@cloud:\\w\\$ '\nexport PATH=\"$HOME/.fakebin:$PATH\"\n");
+        fs.writeFileSync(path.join(disk, '.bash_profile'), '[ -f ~/.bashrc ] && . ~/.bashrc\n');
+        fs.writeFileSync(path.join(disk, '.fakebin/apt-get'), '#!/bin/sh\ncase "$1" in\n  update) echo "Reading package lists... Done" ;;\n  install) shift; for p in "$@"; do case "$p" in -*) ;; *) echo "Setting up $p (3.03) ..."; printf \'#!/bin/sh\\necho "< $* > said the cow"\\n\' > "$HOME/.fakebin/$p"; chmod +x "$HOME/.fakebin/$p" ;; esac; done ;;\nesac\n', { mode: 0o755 });
+      }
+      this.disk = disk; this.running = true;
+      (async () => {
+        const py = path.join(disk, '.saints-agent.py');
+        fs.writeFileSync(py, await (await fetch(o.env.SAINTS_SERVER + '/term/agent.py')).text());
+        const proc = this.proc = spawn('python3', [py, '--cloud'], { cwd: disk, stdio: ['ignore', 'pipe', 'pipe'],
+          env: { PATH: path.join(disk, '.fakebin') + ':' + process.env.PATH, HOME: disk, SHELL: '/bin/bash', LANG: 'C.UTF-8', TZ: 'UTC', NO_PROXY, no_proxy: NO_PROXY, SAINTS_CLOUD_PING: '2', ...o.env } });
+        proc.stdout.on('data', (d) => { cloudBox.log += d; }); proc.stderr.on('data', (d) => { cloudBox.log += d; });
+        proc.on('exit', () => { if (this.proc === proc) this.running = false; });
+      })().catch((e) => { cloudBox.log += 'start: ' + e + '\n'; this.running = false; });
+    }
+    async destroy() { const p = this.proc; this.proc = null; this.running = false; if (p) p.kill('SIGKILL'); }
+    async setInactivityTimeout(ms) { this.keep = ms; }
+    async snapshotContainer() {
+      const id = 'snap-' + (cloudBox.snaps.size + 1), dir = fs.mkdtempSync(path.join(os.tmpdir(), 'saints-cloud-snap-'));
+      cloudBox.made.push(dir); fs.cpSync(this.disk, dir, { recursive: true }); cloudBox.snaps.set(id, dir);
+      return { id, size: fs.readdirSync(dir).reduce((n, f) => n + fs.statSync(path.join(dir, f)).size, 0) };
+    }
+  }
+  // …or a real one (CLOUD_DOCKER=<image>): docker run, docker commit for a save.
+  class DockerContainer {
+    constructor() { this.images = { box: DOCKER }; this.cid = ''; }
+    get running() { if (!this.cid) return false; try { return execFileSync('docker', ['inspect', '-f', '{{.State.Running}}', this.cid], { encoding: 'utf8' }).trim() === 'true'; } catch (e) { return false; } }
+    start(o) {
+      const image = o.containerSnapshot ? o.containerSnapshot.id : DOCKER;
+      const vars = { ...o.env, NO_PROXY, no_proxy: NO_PROXY, SAINTS_CLOUD_PING: '2' };
+      this.cid = execFileSync('docker', ['run', '-d', '--network', 'host', ...Object.entries(vars).flatMap(([k, v]) => ['-e', k + '=' + v]), image], { encoding: 'utf8' }).trim();
+      cloudBox.made.push('docker:' + this.cid);
+    }
+    async destroy() { if (this.cid) { try { cloudBox.log += execFileSync('docker', ['logs', this.cid], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }); execFileSync('docker', ['rm', '-f', this.cid], { stdio: 'ignore' }); } catch (e) { /* gone */ } } }
+    async setInactivityTimeout(ms) { this.keep = ms; }
+    async snapshotContainer() {
+      const id = 'saints-cloud-snap:' + run + '-' + (cloudBox.snaps.size + 1);
+      execFileSync('docker', ['commit', this.cid, id], { stdio: 'ignore' }); cloudBox.snaps.set(id, id); cloudBox.made.push('image:' + id);
+      return { id, size: Number(execFileSync('docker', ['image', 'inspect', '-f', '{{.Size}}', id], { encoding: 'utf8' }).trim()) };
+    }
+  }
+  cloudBox.ns = {
+    idFromName: (n) => n,
+    get: (n) => {
+      if (!cloudBox.boxes.has(n)) { const ctx = { storage: new Storage(), container: DOCKER ? new DockerContainer() : new ProcContainer(), blockConcurrencyWhile: (f) => f() }; cloudBox.boxes.set(n, { ctx, obj: new CloudBox(ctx, {}) }); }
+      const b = cloudBox.boxes.get(n); return { fetch: (u, init) => b.obj.fetch(new Request(u, init)) };
+    }
+  };
+  const cenv = { BOX: cloudBox.ns, SERVER: '', INSTANCE: 'standard-1', IDLE_MINUTES: '0.75' };
+  const srv = http.createServer((rq, rs) => {
+    const chunks = []; rq.on('data', (d) => chunks.push(d));
+    rq.on('end', async () => {
+      try {
+        const body = ['GET', 'HEAD', 'OPTIONS'].includes(rq.method) ? undefined : Buffer.concat(chunks);
+        const r = await worker.fetch(new Request('http://127.0.0.1:' + srv.address().port + rq.url, { method: rq.method, headers: rq.headers, body }), cenv);
+        rs.writeHead(r.status, Object.fromEntries(r.headers)); rs.end(Buffer.from(await r.arrayBuffer()));
+      } catch (e) { cloudBox.log += 'cloud worker: ' + (e.stack || e) + '\n'; rs.statusCode = 500; rs.end(String(e)); }
+    });
+  });
+  await new Promise((r) => srv.listen(0, '127.0.0.1', r));
+  return { url: 'http://127.0.0.1:' + srv.address().port, env: cenv, srv, container: () => { const b = [...cloudBox.boxes.values()][0]; return b && b.ctx.container; } };
+}
+// A WebSocket handshake by hand: only its HTTP status matters here.
+const wsStatus = (url) => new Promise((done) => {
+  const rq = http.get(url, { headers: { Connection: 'Upgrade', Upgrade: 'websocket', 'Sec-WebSocket-Version': '13', 'Sec-WebSocket-Key': crypto.randomBytes(16).toString('base64') } });
+  rq.on('upgrade', (res, sock) => { sock.destroy(); done(101); }); rq.on('response', (res) => { res.resume(); done(res.statusCode); }); rq.on('error', () => done(0));
+});
 
 const browser = await launch();
 const R = (page, fn, arg) => page.evaluate(([f, a]) => (0, eval)(f)(document.getElementById('gpa-root-host').shadowRoot, a), [String(fn), arg]);
@@ -167,6 +260,10 @@ try {
     const p = await open(W + '/console/', 'ivan');
     await p.keyboard.press('Control+Backquote'); await ready(p);
     check('computers: none yet, and how to add one', /No computer is paired yet\. pair adds one/.test(await cmd(p, 'computers')));
+    check('ssh with none: how to add one', /No computer is paired yet\. pair adds one/.test(await cmd(p, 'ssh')));
+    const cl0 = await cmd(p, 'cloud');
+    check('cloud, when its Worker doesn’t answer, says it isn’t set up', /isn’t set up yet: its Worker \(http:\/\/127\.0\.0\.1:9\) doesn’t answer[\s\S]*“A cloud computer”/.test(cl0), cl0);
+    check('…and makes nothing', /No computer is paired yet/.test(await cmd(p, 'computers')));
     const help = await cmd(p, 'help');
     check('help has the new groups', /Computers[\s\S]*ssh \[computer\] \[command\][\s\S]*claude[\s\S]*scan[\s\S]*lan[\s\S]*Server[\s\S]*where[\s\S]*curl[\s\S]*dig[\s\S]*tcping/.test(help), help);
     const script = await (await fetch(W + '/term/agent.py')).text();
@@ -175,6 +272,9 @@ try {
     await shot(p, 'pair', '02-pair');
     const list = await cmd(p, 'computers');
     check('computers shows it online, with its user and address', /homepc\s+online/.test(list) && /@/.test(list), list);
+    const tl = await cmd(p, 'tools', { ms: 40000 });
+    check('tools: what’s installed on it, with versions', /Bash\s+\d+\.\d/.test(tl) && /Python\s+\d+\.\d/.test(tl) && /Git\s+\d+\.\d/.test(tl), tl);
+    check('get git: it’s there already', /git is installed on homepc already \(\d/.test(await cmd(p, 'get git')));
 
     // ---- ssh ----
     await cmd(p, 'ssh');
@@ -383,11 +483,108 @@ try {
     await enter(p, 'exit');
     await waitFor(p, (r) => !r.querySelector('#gsh').classList.contains('term'), null, 8000);
   }
+  if (PART === 'cloud') {
+    const box = () => cloudHost.container(), up = () => !!box() && box().running;
+    const p = await open(W + '/console/', 'ivan');
+    await p.keyboard.press('Control+Backquote'); await ready(p);
+    const help = await cmd(p, 'help');
+    check('help lists cloud, tools and get', /cloud \[stop \| save \| reset \| status\][\s\S]*tools \[computer\][\s\S]*get <tool> \[on computer\]/.test(help), help);
+    const s0 = await cmd(p, 'cloud status');
+    check('cloud status: stopped, never started, and where it runs', /State\s+stopped/.test(s0) && /never started/.test(s0) && s0.includes(cloudHost.url), s0);
+
+    // Its tickets: for the cloud Worker, once, and no terminal opens with one
+    const IVAN_S = await login('ivan');
+    const tk = await term(IVAN_S, '/term/cloud', { op: 'start' });
+    check('/term/cloud start: a ticket, and the cloud Worker’s address', tk.ok && tk.url === cloudHost.url && /^[\w-]+\.[\w-]+$/.test(tk.ticket || ''), JSON.stringify(tk));
+    check('…which opens no terminal', (await wsStatus(W.replace(/^http/, 'http') + '/term/ws?t=' + encodeURIComponent(tk.ticket))) === 401);
+    const redeem = (ticket, purpose) => fetch(W + '/term/cloud/redeem', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ticket, purpose }) }).then(async (r) => ({ status: r.status, ...(await r.json()) }));
+    check('…isn’t a reset ticket', (await redeem(tk.ticket, 'reset')).status === 401);
+    const rd = await redeem(tk.ticket, 'start');
+    check('…gives the cloud Worker whose computer, and a key for it', rd.ok && /^[a-f0-9]{16}$/.test(rd.box) && /^c-[\w-]+\.[\w-]{40,}$/.test(rd.key) && rd.server === W, JSON.stringify(rd));
+    check('…once', (await redeem(tk.ticket, 'start')).status === 409);
+    const pyAgent = await (await fetch(W + '/term/agent.py')).text();
+    check('A key that isn’t the newest one is turned away', (await wsStatus(W + '/term/agent?x=1')) === 401 && (await new Promise((done) => { const rq = http.get(W + '/term/agent', { headers: { Connection: 'Upgrade', Upgrade: 'websocket', 'Sec-WebSocket-Version': '13', 'Sec-WebSocket-Key': crypto.randomBytes(16).toString('base64'), Authorization: 'Bearer ' + rd.key.replace(/\.[\w-]+$/, '.' + 'x'.repeat(43)) } }); rq.on('response', (res) => { res.resume(); done(res.statusCode); }); rq.on('upgrade', (r, s) => { s.destroy(); done(101); }); rq.on('error', () => done(0)); })) === 401 && pyAgent.length > 1000);
+
+    // cloud: starts it, and a terminal on it
+    const o1 = await cmd(p, 'cloud', { ms: 120000 });
+    check('cloud starts it (a fresh one)', /Starting your cloud computer/.test(o1) && /A fresh one/.test(o1), o1 + cloudBox.log);
+    check('…and opens a terminal on it', await onScreen(p, /root@[\w.-]+:~#/, 30000), await screen(p) + cloudBox.log);
+    check('…which was started with internet and a keep-alive time', box().keep === 10 * 60 * 1000);
+    await enter(p, 'echo kept-$((40+2)) > ~/keep.txt; git --version; node --version; python3 --version; bash --version | head -1');
+    check('git, node, python and bash are there', await onScreen(p, /git version \d/) && await onScreen(p, /^v\d+\.\d+/m) && await onScreen(p, /Python 3\.\d+/) && await onScreen(p, /GNU bash/), await screen(p));
+    check('The header says it’s the cloud computer', /cloud/.test(await who(p)), await who(p));
+    await enter(p, "clear; printf '\\e[32mHello from the cloud computer\\e[0m\\n'; git --version; node --version; npm --version; python3 --version");
+    await onScreen(p, /Hello from the cloud computer/); await p.waitForTimeout(400);
+    await shot(p, 'terminal', '06-cloud');
+    await R(p, (r) => r.querySelector('.gtm-leave').click());
+    const comps = await cmd(p, 'computers');
+    check('computers lists it, running', /cloud\s+online/.test(comps) && /Your cloud computer/.test(comps), comps);
+
+    // tools and get
+    const tl = await cmd(p, 'tools', { ms: 40000 });
+    check('tools: what’s installed there, with versions', /Git\s+\d+\.\d/.test(tl) && /Node\.js\s+\d+\.\d/.test(tl) && /npm\s+\d+\.\d/.test(tl) && /Python\s+\d+\.\d/.test(tl) && /Bash\s+\d+\.\d/.test(tl), tl);
+    check('…and how it installs more (as root, no password)', /linux, installs with apt \(as root\)/.test(tl), tl);
+    check('get git: there already', /git is installed on cloud already \(\d/.test(await cmd(p, 'get git')));
+    const plan = async (name) => (await term(IVAN_S, '/term/ask', { agent: rd.box, op: 'plan', args: { name } }));
+    const pn = await plan('npm:typescript'), pp = await plan('pip:esptool'), pb = await plan('bad;rm -rf /');
+    check('get npm:… installs with npm, get pip:… with pipx or pip, odd names not at all', pn.result && pn.result.cmd === 'npm install -g typescript' && pp.result && /(pipx|pip) install( --user)? esptool$/.test(pp.result.cmd) && pb.ok === false && /characters/.test(pb.error), JSON.stringify([pn, pp, pb]));
+    if (!process.env.CLOUD_DOCKER) {   // (a real container's apt needs Debian's servers)
+      const q = await cmd(p, 'get cowsay', { ask: true });
+      check('get <something it doesn’t know>: asks apt for it, and asks first', /Run that in a terminal on cloud\?/.test(q) && /apt-get update && apt-get install -y cowsay/.test(await text(p)) && /Not one this knows/.test(await text(p)), q + await text(p));
+      await answer(p, 'yes');
+      check('…then runs it in a terminal there', await onScreen(p, /Setting up cowsay/, 15000), await screen(p));
+      await enter(p, 'cowsay moo');
+      check('…and it’s installed', await onScreen(p, /< moo > said the cow/), await screen(p));
+      await shot(p, 'get', '07-get');
+      await R(p, (r) => r.querySelector('.gtm-leave').click());
+    }
+
+    // save, stop, and start again with the files
+    const sv = await cmd(p, 'cloud save', { ms: 80000 });
+    check('cloud save: a snapshot of its disk', /Saved \(\d+ (KB|MB)\)/.test(sv) && cloudBox.snaps.size === 1, sv + cloudBox.log);
+    const sp = await cmd(p, 'cloud stop');
+    check('cloud stop: it saves, then stops', /Saving its files, then it stops/.test(sp), sp);
+    const stopped = await (async () => { for (let i = 0; i < 60; i++) { if (!up()) return true; await p.waitForTimeout(500); } return false; })();
+    check('…it stopped', stopped && cloudBox.snaps.size === 2, cloudBox.snaps.size + cloudBox.log);
+    check('…and cloud status says so', await (async () => { for (let i = 0; i < 20; i++) { if (/State\s+stopped/.test(await cmd(p, 'cloud status'))) return true; await p.waitForTimeout(500); } return false; })());
+    const o2 = await cmd(p, 'ssh cloud', { ms: 120000 });
+    check('ssh cloud starts it again, from the save', /Starting your cloud computer/.test(o2) && /With your files as they were saved/.test(o2), o2);
+    await onScreen(p, /root@[\w.-]+:~#/, 30000);
+    await enter(p, 'cat ~/keep.txt');
+    check('…with the files', await onScreen(p, /^kept-42$/m, 10000), await screen(p) + cloudBox.log);
+    await R(p, (r) => r.querySelector('.gtm-leave').click());
+    check('unpair cloud says what to do instead', /cloud stop stops it, cloud reset throws its files away/.test(await cmd(p, 'unpair cloud')));
+
+    // reset: a fresh one
+    const rq = await cmd(p, 'cloud reset', { ask: true });
+    check('cloud reset asks first', /Throw away the cloud computer’s files/.test(rq), rq);
+    const ra = await answer(p, 'yes');
+    check('…then throws them away', /Done\. cloud starts a fresh one/.test(ra) && !up(), ra);
+    const o3 = await cmd(p, 'cloud', { ms: 120000 });
+    check('The next one is fresh', /A fresh one/.test(o3), o3);
+    await onScreen(p, /root@[\w.-]+:~#/, 30000);
+    await enter(p, 'cat ~/keep.txt');
+    check('…without the files', await onScreen(p, /No such file/, 10000), await screen(p));
+    await R(p, (r) => r.querySelector('.gtm-leave').click());
+
+    // Left alone, it saves and stops by itself (45 seconds here; 30 minutes for real)
+    const before = cloudBox.snaps.size, t0 = Date.now();
+    const idle = await (async () => { for (let i = 0; i < 100; i++) { if (!up()) return true; await p.waitForTimeout(1000); } return false; })();
+    check('Left alone, it saves its files and stops', idle && cloudBox.snaps.size === before + 1 && Date.now() - t0 > 30000, (Date.now() - t0) + ' ms ' + cloudBox.log.slice(-600));
+  }
   check('No page errors', !errors.length, errors.join(' | '));
 } catch (e) {
   check('ran to the end', false, (e && e.stack) || e);
 } finally {
   if (agent) { agent.kill('SIGKILL'); }
+  if (cloudHost) {
+    for (const b of cloudBox.boxes.values()) await b.ctx.container.destroy().catch(() => {});
+    cloudHost.srv.close();
+    for (const m of cloudBox.made) {
+      if (m.startsWith('image:')) { try { execFileSync('docker', ['rmi', '-f', m.slice(6)], { stdio: 'ignore' }); } catch (e) { /* gone */ } }
+      else if (!m.startsWith('docker:')) fs.rmSync(m, { recursive: true, force: true });
+    }
+  }
   await browser.close().catch(() => {});
   await env.close().catch(() => {});
   esp.close(); scriptHost.close && scriptHost.close();
