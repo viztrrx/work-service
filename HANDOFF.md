@@ -56,6 +56,17 @@ list (rounds 1–3) was finished and pushed.
     `tmOpen`, `tmEnd`), the `.gtm` markup and `.gtm-*` CSS, commands in the
     Computers and Server groups. The page's `* { font-family }` rule means the
     terminal sets its mono font on `.gtm-lines *`.
+  - **scan and lan are about the Wi-Fi the page is on**, never a paired
+    computer's elsewhere (README #scan-wifi). In `adminShell()`: `lanMe()` (what
+    WebRTC says of the browser), `nearPc()` (op `near`: which paired computer is
+    here), else the page itself: `lanAllowed()`, `lanFind()`, `lanSweep()`,
+    `lanLook()`, `lanDirect()`. The Worker (`cleanIce`, `lanRefusal`) and the
+    agent (`browser_here()`) both refuse without proof; agents need 1.2.0.
+    Measured in Chrome 159: a `file://` page reaches the LAN with no prompt;
+    https asks. One-time names answer only to listeners on UDP 5353, and an ICE
+    check must say it's "controlled" (else 487 half the time). Aborted requests
+    keep two sockets each trying, of 256: `lanSweep()` checks there's room, or
+    everything looks empty. Not tried: Safari, Firefox, Windows, Mac, a phone.
   - Who: the Worker gate is the same as Spotify's (verified owner/admin, app or
     `Origin: null`). Each account sees only its own computers. Audit actions:
     `term_pair_code`, `term_paired`, `term_open`, `term_scan`, `term_lan`,
@@ -69,8 +80,9 @@ list (rounds 1–3) was finished and pushed.
     Chrome's real save window against the live Worker (tests stub the picker).
   - New binding + migration in wrangler.jsonc (`TERM_HUB`, `term-hub-v1`).
   - Tests: `tests/vt.test.mjs` (17, incl. tmux comparisons), `tests/term.test.mjs`
-    (9), `tests/browser/own-computer.mjs` (app, file, phone, cloud: a real agent, vim,
-    claude, scan, a stand-in ESP32). Files downloaded before this change have
+    (20), `tests/browser/own-computer.mjs` (app, file, phone, cloud: a real agent, vim,
+    claude, scan, a stand-in ESP32; wifi: two homes with the same addresses,
+    `lan-lab.py`, needs root and pyroute2, `LAB_PYTHON` names a python3 with it). Files downloaded before this change have
     no version: they need one manual download.
 - **Player buttons and the admin shell (2026-12-26)**, on the session branch;
   not in `main` until the owner says so.

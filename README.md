@@ -842,14 +842,33 @@ The admin shell can open a real terminal on **your own computer** (a laptop or d
 | `computers` | Your computers, which are online, and their addresses |
 | `ssh` | A terminal on your computer (`ssh laptop` when you have more than one; `ssh laptop htop` runs a command first) |
 | `claude` | Claude Code on your computer, in that terminal (`claude "fix the build"` asks it something to start) |
-| `scan` | Finds the devices on the computer's home network: address, what each one probably is (ESPHome, WLED, Tasmota, an ESP32 with Arduino OTA, Raspberry Pi, Home Assistant, printer, camera, router…), its names (mDNS, the router's), open ports, its web page's title, and boards plugged in by USB |
+| `scan` | Finds the devices **on the Wi-Fi this device is on** (see [below](#scan-wifi)): address, what each one probably is (ESPHome, WLED, Tasmota, an ESP32 with Arduino OTA, Raspberry Pi, Home Assistant, printer, camera, router…), its names (mDNS, the router's), open ports, its web page's title, and boards plugged in by USB |
 | `devices` | What the last scan found |
 | `tools` | The command-line tools installed there, with their versions (bash, git, node, npm, python, pip, claude, gh, docker, go, cargo, esptool, arduino-cli … about 50 it looks for), and which installer it has |
 | `get node` | Installs a tool there; see [Installing tools](#get-tools) |
-| `lan get http://192.168.1.50/` | A request to a device at home, through your computer; also `lan post http://esp32.local/led {"on":true}`, `put`, `delete`. JSON comes back laid out |
+| `lan get http://192.168.1.50/` | A request to a device on the Wi-Fi this device is on; also `lan post http://esp32.local/led {"on":true}`, `put`, `delete`. JSON comes back laid out |
 | `unpair laptop` | Removes it; its key stops working at once |
 
 ![scan, devices, and lan get/post to an ESP32 at home](docs/screenshots/20-terminal/03-scan-and-lan.png)
+
+#### Which Wi-Fi `scan` and `lan` look at {#scan-wifi}
+
+**The one the device you're using is on**, where the file or the app is open. Never the server's or the cloud computer's (they're in data centers), and never the Wi-Fi of a paired computer that's somewhere else.
+
+- **On its own, no paired computer needed:** the page asks every address on its own network. It takes about 20 seconds. A browser can find what has a web page (an ESP32 with a web server, WLED, a router, a printer) and which other addresses are in use, but not makers, names or other ports.
+- **With a paired computer on the same Wi-Fi,** that computer does it, because it sees all of that. It has to prove it is on the same network first: your browser gives a one-time name that only answers inside the local network, or its address with a one-time secret. A computer at home is left alone while you're at school, even where both use the same addresses. The server refuses a scan without that proof, and so does the computer.
+- **A device must allow web pages to read it** for `lan` to show its answer without a paired computer (WLED does). Requests like `lan post http://192.168.1.50/led {"on":true}` get there either way. For your own ESP32, add `server.enableCORS(true);` before `server.begin()` (WebServer.h), or `DefaultHeaders::Instance().addHeader("Access-Control-Allow-Origin", "*");` (ESPAsyncWebServer). Any website you visit could then read it too.
+- **The downloaded file** scans without a question. **The web app** makes Chrome and Edge ask once whether it may find devices on your local network: press Allow.
+- **It found the wrong network, or none?** Give the start of this device's address (its Wi-Fi settings show it): `scan 192.168.5`.
+- **It finds nothing at school or in a café?** Many public networks keep devices from seeing each other (client isolation). Nothing on them can be scanned.
+- **To look around your computer's network from elsewhere,** go there: `ssh homepc`, then `python3 saints-agent.py --scan`.
+- Computers paired before December 26 have an older agent that can't prove where it is. Download it again there (`pair` shows the command) and restart it.
+
+![scan from the file alone, on its own Wi-Fi](docs/screenshots/20-terminal/08-scan-this-wifi.png)
+
+The same account somewhere else, with a computer paired at home (same addresses, other devices):
+
+![scan elsewhere: the computer at home isn't used](docs/screenshots/20-terminal/09-scan-elsewhere.png)
 
 **In the terminal:** typing goes to the computer, including **Esc**, **Ctrl+C**, **Ctrl+L** and the arrows. Copy with **Ctrl+Shift+C** (or Ctrl+C with text selected), paste with **Ctrl+V**. **A−/A+** change the text size. **←** (Leave) goes back to the command line; the terminal keeps running on the computer for 15 minutes and `ssh` brings it back as it was. Closing the shell or the console does the same. If Wi-Fi drops it reconnects by itself. On a phone, a row of keys the phone keyboard lacks sits under it: Esc, Tab, Ctrl and Alt (they stay down for the next key), arrows, `~ | / -`, ^C and Paste.
 
@@ -874,7 +893,7 @@ On the computer itself, `python3 saints-agent.py --tools` lists the same, and `-
 **What it may do, and who may use it:**
 
 - Only the owner and admins, in the web app or the downloaded file, and each person sees only the computers they paired. Pairing, opening a terminal, scans and device requests are in Admin → Audit.
-- Device requests (`lan`) go only to home addresses (192.168.x.x, 10.x.x.x, 172.16–31.x.x, `*.local`, …) and follow no redirects. Scans look only at the computer's own home networks.
+- Device requests (`lan`) go only to home addresses (192.168.x.x, 10.x.x.x, 172.16–31.x.x, `*.local`, …) and a paired computer follows no redirects. It scans and sends them only for a browser on its own network (see [which Wi-Fi](#scan-wifi)).
 - On the computer: `--no-shell` turns terminals off, `--no-lan` turns scans and device requests off, `--forget` deletes its key, `--uninstall` stops it starting with the computer.
 - It doesn't get around anyone's security: it is your computer, reaching out with your permission.
 
@@ -884,7 +903,7 @@ On the computer itself, `python3 saints-agent.py --tools` lists the same, and `-
 
 **On Windows** the agent opens the Command Prompt in a simple mode, where line-by-line commands work but full-screen programs don't; `pip install pywinpty` gives it a real terminal.
 
-**Tests:** `node --test tests/vt.test.mjs tests/term.test.mjs tests/cloud.test.mjs`, and `node tests/browser/own-computer.mjs` (the web app with a real agent, vim and claude, tools and get; the downloaded file and its update banner; a phone; the cloud computer).
+**Tests:** `node --test tests/vt.test.mjs tests/term.test.mjs tests/cloud.test.mjs`, and `node tests/browser/own-computer.mjs` (the web app with a real agent, vim and claude, tools and get; the downloaded file and its update banner; a phone; the cloud computer; and `wifi`: two homes with the same addresses, on Linux as root with pyroute2).
 
 ### A cloud computer {#cloud-computer}
 

@@ -27,6 +27,7 @@ import base64
 import codecs
 import getpass
 import hashlib
+import hmac
 import ipaddress
 import json
 import os
@@ -47,8 +48,9 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+import zlib
 
-VERSION = '1.1.0'
+VERSION = '1.2.0'
 DEFAULT_SERVER = ''
 WINDOWS = os.name == 'nt'
 KEEP_DETACHED_S = 15 * 60       # a terminal nobody looks at keeps running this long
@@ -647,8 +649,9 @@ def is_home_ip(ip):
     return a.is_private or a.is_loopback or a.is_link_local or (isinstance(a, ipaddress.IPv4Address) and a in ipaddress.ip_network('100.64.0.0/10'))
 
 
-def local_networks():
-    """[(my ip, network)] for this computer's home networks (private IPv4)."""
+def local_networks(whole=False):
+    """[(my ip, network)] for this computer's home networks (private IPv4). A big one
+    is cut to the 256 addresses around this computer, unless the whole is asked for."""
     found = []
     if sys.platform.startswith('linux'):
         for line in run_quiet(['ip', '-o', '-4', 'addr', 'show']).splitlines():
@@ -692,7 +695,7 @@ def local_networks():
         if re.match(r'^(docker|br-|veth|virbr|lxc|cni|flannel|tailscale|utun|zt)', iface or ''):
             continue
         net = ipaddress.ip_network('%s/%d' % (ip, prefix), strict=False)
-        if net.num_addresses > 1024:   # a big network: the 256 addresses around this computer
+        if net.num_addresses > 1024 and not whole:
             net = ipaddress.ip_network('%s/24' % ip, strict=False)
         out.append((ip, net))
     seen, uniq = set(), []
@@ -701,6 +704,153 @@ def local_networks():
             seen.add(str(net))
             uniq.append((ip, net))
     return uniq
+
+
+# ---- Is the person asking on this network? ----
+# A scan is of the Wi-Fi the console is open on, never of wherever this computer
+# happens to be. The console can't know its own address, so it proves it is here:
+# it opens a WebRTC connection (to nobody) and sends what that says of itself.
+#  - A one-time name like 3f2c….local: browsers answer it over multicast DNS,
+#    which never leaves the local network. Whoever hears the answer is on it.
+#  - Its address, when the page may use the microphone (then browsers don't hide
+#    it). 192.168.1.23 exists in a million homes, so this computer checks in
+#    with it (an ICE connectivity check): only that browser can sign the answer.
+
+def mdns_lookup(name, ips, timeout=1.2):
+    """The IPv4 address `name` answers with on the networks of these addresses of mine."""
+    q = struct.pack('!HHHHHH', 0, 0, 1, 0, 0, 0) + b''.join(bytes([len(p)]) + p.encode() for p in name.split('.')) + b'\x00' + struct.pack('!HH', 1, 1)
+    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    try:
+        # Browsers answer the whole group, on its port: so listen there, beside whoever else does.
+        s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        if hasattr(socket, 'SO_REUSEPORT'):
+            try:
+                s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEPORT, 1)
+            except OSError:
+                pass
+        s.bind(('', 5353))
+        s.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_TTL, 255)
+        s.settimeout(0.2)
+        for ip in ips:
+            try:
+                s.setsockopt(socket.IPPROTO_IP, socket.IP_ADD_MEMBERSHIP, socket.inet_aton('224.0.0.251') + socket.inet_aton(ip))
+            except OSError:
+                pass
+        t0, asked = time.time(), 0
+        while time.time() - t0 < timeout:
+            if time.time() - t0 >= asked * 0.45:
+                asked += 1
+                for ip in ips:
+                    try:
+                        s.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_IF, socket.inet_aton(ip))
+                        s.sendto(q, ('224.0.0.251', 5353))
+                    except OSError:
+                        pass
+            try:
+                data, addr = s.recvfrom(9000)
+            except socket.timeout:
+                continue
+            found = {'ptr': {}, 'srv': {}, 'txt': {}, 'a': {}, 'from': {}}
+            try:
+                parse_mdns(data, addr[0], found)
+            except (IndexError, struct.error, UnicodeError):
+                pass
+            if name in found['a']:
+                return found['a'][name]
+    except OSError:
+        pass
+    finally:
+        s.close()
+    return None
+
+
+def system_lookup(name):
+    """The same through the system (Windows and Macs look .local names up over multicast
+    themselves). Not believed where a made-up name gets an address too."""
+    def ask(n):
+        try:
+            return socket.gethostbyname(n)
+        except (OSError, UnicodeError):
+            return None
+    got = ask(name)
+    if not got:
+        return None
+    h = os.urandom(16).hex()
+    return None if ask('-'.join((h[:8], h[8:12], h[12:16], h[16:20], h[20:])) + '.local') else got
+
+
+def ice_check(ip, port, ufrag, pwd, timeout=1.2):
+    """True if the browser with this one-time user name and password is at ip:port (RFC 8445 and 8489)."""
+    def attr(t, v):
+        return struct.pack('!HH', t, len(v)) + v + b'\x00' * (-len(v) % 4)
+    key, tid = pwd.encode(), os.urandom(12)
+
+    def head(n):
+        return struct.pack('!HHI', 1, n, 0x2112A442) + tid
+    body = attr(0x0006, (ufrag + ':saints').encode()) + attr(0x0024, struct.pack('!I', 1845501695)) 
+    body += attr(0x8029, os.urandom(8))   # "you lead": the browser made the offer, and refuses who claims its part
+    body += attr(0x0008, hmac.new(key, head(len(body) + 24) + body, hashlib.sha1).digest())
+    msg = head(len(body) + 8) + body + attr(0x8028, struct.pack('!I', zlib.crc32(head(len(body) + 8) + body) ^ 0x5354554E))
+    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    s.settimeout(timeout / 6)
+    t0, sent = time.time(), 0
+    try:
+        while time.time() - t0 < timeout:
+            try:
+                if time.time() - t0 >= sent * timeout / 3:
+                    sent += 1
+                    s.sendto(msg, (ip, port))
+                d, addr = s.recvfrom(2048)
+            except socket.timeout:
+                continue
+            except OSError:   # (nobody at that port says so at once)
+                time.sleep(timeout / 6)
+                continue
+            if len(d) < 20 or d[:2] != b'\x01\x01' or d[8:20] != tid:
+                continue
+            i = 20
+            while i + 4 <= len(d):
+                t, n = struct.unpack('!HH', d[i:i + 4])
+                if t == 0x0008:
+                    signed = d[:2] + struct.pack('!H', i + 4) + d[4:i]
+                    return hmac.compare_digest(hmac.new(key, signed, hashlib.sha1).digest(), d[i + 4:i + 24])
+                i += 4 + n + (-n % 4)
+    finally:
+        s.close()
+    return False
+
+
+def browser_here(ice):
+    """{'ip': the browser's address, 'me': mine, 'net': the network} if the browser that
+    sent `ice` is on a network this computer is on too; else None."""
+    ice = ice if isinstance(ice, dict) else {}
+    nets = local_networks(whole=True)
+    for c in (ice.get('cands') or [])[:6]:
+        host, port, said = str(c.get('host') or '').lower(), int(c.get('port') or 0), False
+        if not nets or not host:
+            continue
+        if host.endswith('.local'):
+            box = {}
+            th = threading.Thread(target=lambda: box.__setitem__('ip', system_lookup(host)), daemon=True)
+            th.start()
+            ip = mdns_lookup(host, [mine for mine, _ in nets])
+            if not ip:
+                th.join(1.0)
+                ip = box.get('ip')
+            said = bool(ip)
+        else:
+            ip = host
+        try:
+            at = next(((mine, net) for mine, net in nets if ipaddress.ip_address(ip or '') in net), None)
+        except ValueError:
+            at = None
+        if at and (said or ice_check(ip, port, str(ice.get('ufrag') or ''), str(ice.get('pwd') or ''))):
+            net = at[1] if at[1].num_addresses <= 1024 else ipaddress.ip_network('%s/24' % ip, strict=False)   # a big network: around the browser
+            return {'ip': ip, 'me': at[0], 'net': net}
+    return None
+
+
+NOT_HERE = 'This computer isn\u2019t on the Wi-Fi your device is using, so it doesn\u2019t look around for you.'
 
 
 def neighbours():
@@ -1097,10 +1247,10 @@ def default_gateways():
     return gws
 
 
-def scan(args):
-    """Who is on the home network, and what each one is."""
+def scan(args, at=None):
+    """Who is on the home network, and what each one is. at: browser_here(), for the console's Wi-Fi only."""
     t0 = time.time()
-    nets = local_networks()
+    nets = [(at['me'], at['net'])] if at else local_networks()
     mine = {ip for ip, _ in nets}
     hosts = []
     for ip, net in nets:
@@ -1132,6 +1282,8 @@ def scan(args):
             d['upnp'] = ssdp[ip]
         if ip in gws:
             d['gateway'] = True
+        if at and ip == at['ip']:
+            d['you'] = True
         devices.append(d)
     # Their web pages' titles (an ESP32's own page names it), at the same time.
     def ident(d):
@@ -1600,17 +1752,31 @@ class Agent:
         elif t == 'close':
             s.kill()
 
+    def here(self, args):
+        """Where the console asking is on this computer's networks; refused when it isn't on them."""
+        if self.cloud:
+            raise ValueError('The cloud computer is in a data center: it can\u2019t see your Wi-Fi.')
+        at = browser_here(args.get('ice'))
+        if not at:
+            raise ValueError(NOT_HERE)
+        return at
+
     def answer(self, m):
         op, args = m.get('op'), m.get('args') or {}
         try:
             if op == 'scan':
                 if self.no_lan:
                     raise ValueError('Scanning is turned off on this computer (--no-lan).')
-                log('scanning the home network for the console')
-                result = scan(args)
+                at = self.here(args)
+                log('scanning %s for the console at %s' % (at['net'], at['ip']))
+                result = scan(args, at)
+            elif op == 'near':
+                at = None if self.no_lan or self.cloud else browser_here(args.get('ice'))
+                result = {'near': bool(at), **({'ip': at['ip'], 'me': at['me'], 'net': str(at['net'])} if at else {})}
             elif op == 'http':
                 if self.no_lan:
                     raise ValueError('Requests to devices are turned off on this computer (--no-lan).')
+                self.here(args)
                 result = lan_request(args)
                 log('request to %s (%s)' % (result.get('url'), result.get('status')))
             elif op == 'sessions':

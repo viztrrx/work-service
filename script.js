@@ -992,7 +992,9 @@ function modelSupportsReasoning(id) { return /^(gpt-[5-9]|o\d)/i.test((id || '')
     { at: '2026-12-26T08:30:00-05:00', commit: '', title: 'Command-line tools, and a computer in the cloud', parts: {
       admin: ['feature', 'Owner and admins: tools lists the command-line tools on your computer (git, node, npm, python, pip, claude …) with their versions, and get installs more: get node, get git, get python, get npm:typescript, get pip:esptool. It uses the computer’s own installer and runs in a terminal there, so you see it work. And cloud opens a terminal on a Linux computer of your own in the cloud, with bash, git, Node.js, npm, Python, pip and Claude Code ready, no computer of yours needed; it saves its files and stops when you’re done (once the server’s cloud computer is set up)'] } },
     { at: '2026-12-26T10:45:00-05:00', commit: '', title: 'Update an old file before signing in', parts: {
-      console: ['fix', 'The downloaded file’s Update now line also shows on the sign-in screen, so an old file can be updated without signing in first. If the browser may not save over the file, the new one is downloaded instead'] } }
+      console: ['fix', 'The downloaded file’s Update now line also shows on the sign-in screen, so an old file can be updated without signing in first. If the browser may not save over the file, the new one is downloaded instead'] } },
+    { at: '2026-12-26T11:46:00-05:00', commit: '', title: 'scan looks at the Wi-Fi you’re on', parts: {
+      admin: ['fix', 'Owner and admins: scan and lan are now about the Wi-Fi this device is on, wherever you open the file or the app. They work with no computer paired: the page asks its own network itself. A paired computer helps only when it’s on that same Wi-Fi, and the cloud computer never does. (Computers paired before need the agent downloaded again to help.)'] } }
   ];
   const PART_NAMES = {
     console: 'Console shell', selection: 'Selection assistant', welcome: 'Welcome', scan: 'Page Insights', ask: 'Ask AI', chat: 'Chat',
@@ -35356,7 +35358,7 @@ let refreshReasoning = () => {};
       if (!list.length) { io.line('No computer is paired yet. pair adds one: a laptop or desktop at home, a Raspberry Pi, a server.', 'dim'); return list; }
       io.table(list.map((a) => [a.name, a.online ? ['online', 'good'] : [a.cloud ? 'stopped' : 'offline', 'dim'], [a.cloud ? 'Your cloud computer (Linux, in a Cloudflare data center)' + (a.online && a.os ? ' · ' + a.os : '') + (!a.online && a.seen ? ' · used ' + ago(a.seen) : '') : (a.info && a.info.user ? a.info.user + '@' : '') + (a.host || '?') + (a.os ? ' · ' + a.os : '') + (a.online ? (a.info && a.info.ips && a.info.ips.length ? ' · ' + a.info.ips.join(', ') : '') : ' · seen ' + ago(a.seen)), 'dim']]));
       const home = list.find((a) => !a.cloud);
-      io.line(home ? 'ssh ' + home.name + ' opens a terminal there. scan looks around its home network. tools lists what’s installed; get installs more.' : 'cloud opens a terminal on it (it starts when you do). tools lists what’s installed; get installs more.', 'dim');
+      io.line(home ? 'ssh ' + home.name + ' opens a terminal there. scan looks around the Wi-Fi this device is on. tools lists what’s installed; get installs more.' : 'cloud opens a terminal on it (it starts when you do). tools lists what’s installed; get installs more.', 'dim');
       return list;
     }
     // Saving a file from a request (no page opens): the File System Access API, else a download.
@@ -35565,21 +35567,256 @@ let refreshReasoning = () => {};
       await tmOpen(a.id, r.cmd, io);
     }
     const kindOf = (d) => d.kind || (d.gateway ? 'Router' : '');
+    // ---- The Wi-Fi this device is on ----
+    // scan and lan are about the network this page is open on, never about the
+    // one a paired computer happens to be on, or the server's. The page looks
+    // around itself, with requests to the addresses of its own network: a file
+    // opened from disk may, and the web app may once the browser has asked
+    // (Chrome's "local network" permission). A paired computer sees more (names,
+    // makers, ports), so it is used instead when it proves it's on this same
+    // network: only from there can it answer lanMe() (see browser_here() in
+    // agent/saints-agent.py; the Worker insists on it too).
+    //
+    // What the browser says of itself: a one-time .local name (or the address,
+    // when the page may use the microphone) and a one-time secret. The
+    // connection goes to nobody; it stays open until done(), to answer.
+    async function lanMe() {
+      const me = { ice: null, ips: [], done() { try { me.pc.close(); } catch (e) { /* closed */ } } };
+      if (typeof RTCPeerConnection !== 'function') return me;
+      try {
+        const pc = me.pc = new RTCPeerConnection({ iceServers: [] }), cands = [];
+        pc.createDataChannel('here');
+        await new Promise((res) => {
+          const t = setTimeout(res, 2500);
+          pc.onicecandidate = (e) => {
+            if (!e.candidate) { clearTimeout(t); res(); return; }
+            setTimeout(res, 250);   // the others (a cable beside the Wi-Fi) come with the first
+            const w = String(e.candidate.candidate).split(' ');   // candidate:… 1 udp <priority> <address> <port> typ host …
+            if (/^udp$/i.test(w[2]) && w[7] === 'host' && !w[4].includes(':')) cands.push({ host: w[4], port: Number(w[5]) });
+          };
+          pc.createOffer().then((o) => pc.setLocalDescription(o)).catch(res);
+        });
+        const sdp = (pc.localDescription && pc.localDescription.sdp) || '', get = (k) => (new RegExp('a=ice-' + k + ':(\\S+)').exec(sdp) || [])[1] || '';
+        me.ips = [...new Set(cands.map((c) => c.host).filter(isHomeIp))];
+        if (cands.length) me.ice = { cands: cands.slice(0, 6), ufrag: get('ufrag'), pwd: get('pwd') };
+      } catch (e) { /* no WebRTC here: this device looks by itself */ }
+      return me;
+    }
+    const isHomeIp = (h) => /^(10\.\d{1,3}|192\.168|172\.(1[6-9]|2\d|3[01]))\.\d{1,3}\.\d{1,3}$/.test(h) && h.split('.').every((n) => +n < 256);
+    // A paired computer that is on this Wi-Fi: { a, ip, net }, or null. io: says why the others aren't used.
+    async function nearPc(me, io) {
+      if (!me.ice) return null;
+      let list = [];
+      try { list = (await api('/term/agents', null, 6000)).agents || []; st.computers = list; } catch (e) { if (!e.offline) throw e; return null; }
+      const on = list.filter((a) => a.online && !a.cloud);
+      const said = await Promise.all(on.map((a) => api('/term/ask', { agent: a.id, op: 'near', args: { ice: me.ice } }, 9000).then((d) => ({ a, ...(d.result || {}) }), (e) => ({ a, near: false, why: /older/.test(e.message) ? e.message : '' }))));
+      const hit = said.find((x) => x.near);
+      if (io && !hit) said.forEach((x) => io.line(x.why || x.a.name + ' is on another network, so it isn’t used.', 'dim'));
+      return hit || null;
+    }
+    // May this page talk to its network? Asks the browser for it in the web app.
+    async function lanAllowed(io) {
+      if (location.protocol !== 'https:') return true;   // the downloaded file: from this device, so it may
+      let p = null;
+      for (const name of ['local-network', 'local-network-access']) { try { p = p || await navigator.permissions.query({ name }); } catch (e) { /* another browser's name for it */ } }
+      if (!p) no('This browser doesn’t let a web app see the Wi-Fi. Use the downloaded file, or Chrome or Edge.');
+      if (p.state === 'prompt') {
+        io.line('Your browser asks whether this page may find devices on your local network. Press Allow.', 'hi');
+        const stop = new AbortController();
+        fetch('http://192.168.1.1/', { mode: 'no-cors', cache: 'no-store', credentials: 'omit', signal: stop.signal, targetAddressSpace: 'local' }).catch(() => {});
+        for (let i = 0; i < 240 && p.state === 'prompt'; i++) await new Promise((r) => setTimeout(r, 250));
+        stop.abort();
+      }
+      if (p.state !== 'granted') no(p.state === 'denied' ? 'The browser may not look at your network from this page. Allow “Local network” for this site (the icon left of the address), then scan again.' : 'No answer to the browser’s question, so nothing was scanned. Type scan to try again.');
+      return true;
+    }
+    // Is anybody at this address? 'web': it answered. 'there': it refused (a
+    // device with no web page). '': nobody, in this time. What it said stays
+    // unread (no-cors): devices rarely let a page read them.
+    async function knock(host, port, ms) {
+      const stop = new AbortController(), t = setTimeout(() => stop.abort(), ms);
+      try { await fetch('http://' + host + (port === 80 ? '' : ':' + port) + '/', { mode: 'no-cors', cache: 'no-store', credentials: 'omit', referrerPolicy: 'no-referrer', signal: stop.signal }); return 'web'; }
+      catch (e) { return stop.signal.aborted ? '' : 'there'; } finally { clearTimeout(t); stop.abort(); }
+    }
+    async function lanRead(url, ms, opts) {
+      const stop = new AbortController(), t = setTimeout(() => stop.abort(), ms), t0 = Date.now();
+      try {
+        const r = await fetch(url, { cache: 'no-store', credentials: 'omit', referrerPolicy: 'no-referrer', signal: stop.signal, ...opts });
+        const text = (await r.text()).slice(0, 600 * 1024);
+        return { status: r.status, reason: r.statusText, url: r.url || url, headers: [...r.headers], body: text, ms: Date.now() - t0 };
+      } catch (e) { return null; } finally { clearTimeout(t); }
+    }
+    async function pool(list, n, fn) { let i = 0; await Promise.all(Array.from({ length: Math.min(n, list.length) }, async () => { while (i < list.length) await fn(list[i++]); })); }
+    // Chrome keeps a connection it was told to drop trying (two per address, up
+    // to two minutes when nothing answers) and has 256 in all. Out of them,
+    // every address looks empty. So: few at once, and after each few, is there
+    // still room? A port nobody uses at an address that answers says no at once;
+    // when it stays silent, wait and ask those few again (a minute in all; got.left: how many weren't asked).
+    async function lanSweep(io, ips, sure) {
+      const got = new Map(), port = 49153 + Math.floor(Math.random() * 9000), room = () => knock(sure, port, 3500);
+      const test = !!sure && !!(await room());   // (some routers never say no: then there's no telling)
+      let t0 = 0, waited = 0;
+      for (let i = 0; i < ips.length;) {
+        const part = ips.slice(i, i + 40), hits = [];
+        await Promise.all(part.map(async (ip) => { const w = await knock(ip, 80, 1800); if (w) hits.push([ip, w]); }));
+        if (test && !(await room())) {
+          if (!waited) io.line('Addresses with nobody there answer slowly on this network, so this takes up to a minute more…', 'dim');
+          t0 = Date.now();
+          while (waited + Date.now() - t0 < 60000 && !(await room())) await new Promise((r) => setTimeout(r, 500));
+          waited += Date.now() - t0;
+          if (waited < 60000) continue;
+          got.left = ips.length - i; break;
+        }
+        hits.forEach(([ip, w]) => got.set(ip, w)); i += 40;
+      }
+      return got;
+    }
+    // Where routers sit, most common first. (An ESP32 that makes its own Wi-Fi is 192.168.4.1; an iPhone's hotspot 172.20.10.1.)
+    const ROUTERS = ('192.168.1 192.168.0 10.0.0 192.168.4 192.168.68 192.168.86 192.168.50 192.168.2 192.168.178 172.20.10 10.0.1 192.168.8 192.168.10 192.168.3 192.168.7 192.168.43 192.168.137 192.168.88 192.168.29 192.168.31 '
+      + '192.168.12 192.168.15 192.168.11 192.168.5 192.168.6 192.168.20 192.168.30 192.168.100 192.168.123 192.168.188 192.168.200 10.1.10 10.1.1 10.10.10 10.10.0 172.16.0').split(' ');
+    // The networks around this page, as their first three numbers: by their router's answer.
+    const EMPTY = ['.243', '.219', '.237', '.228', '.214', '.233', '.247', '.206', '.229', '.241', '.212', '.238'];   // hardly ever in use
+    async function lanFind(io) {
+      // The one found before, if its router still answers (another Wi-Fi: it doesn't, or it's the same numbers)
+      if (st.nets && (await Promise.all(st.nets.map((x) => knock(x.router, 80, 1800)))).every(Boolean)) return st.nets;
+      let good = [], odd = 0;
+      for (const list of [ROUTERS.map((n) => n + '.1'), ['192.168.1', '192.168.0', '192.168.254', '10.0.0', '192.168.2'].map((n) => n + '.254')]) {
+        const hits = [];
+        await Promise.all(list.map(async (ip) => { const w = await knock(ip, 80, 1800); if (w) hits.push([ip, w]); }));
+        // Is it a network here? Addresses hardly anyone uses must stay quiet there: all of them
+        // answering is a VPN or a proxy. And a refusal may be a router saying "no such network",
+        // which it says only now and then: a real one refuses on every port asked at once.
+        await Promise.all(hits.map(async ([ip, w]) => {
+          const n = ip.replace(/\.\d+$/, ''), q = await Promise.all(EMPTY.slice(0, 4).map((x) => knock(n + x, 80, 1500)));
+          if (q.every((x) => x === 'web')) odd++;
+          else if (w === 'web' || (!q.every(Boolean) && (await Promise.all(Array.from({ length: 8 }, (_, i) => knock(ip, 49160 + i * 7, 2500)))).every(Boolean))) good.push({ n, router: ip });
+        }));
+        if (good.length || odd) break;
+      }
+      // More than one: the provider's box in front of the router answers too. This device's own
+      // is the one where the system itself soon finds that empty addresses are empty (about
+      // 3 seconds; a router reporting it does so for a few only). Some systems don't say: then all.
+      if (good.length > 1) {
+        const own = await Promise.all(good.map(async (g) => (await Promise.all(EMPTY.map((x) => knock(g.n + x, 80, 4500)))).filter(Boolean).length >= 10));
+        if (own.some(Boolean)) { good.filter((g, i) => !own[i]).forEach((g) => io.line(g.n + '.x answers too, but it’s beyond your router, not the Wi-Fi this device is on. (scan ' + g.n + ' looks there.)', 'dim')); good = good.filter((g, i) => own[i]); }
+      }
+      if (!good.length) no(odd ? 'Every address answers here, so there’s no telling what is real: a VPN or proxy is in the way. Turn it off and scan again.' : 'No network found from here. If the browser asked about your local network, press Allow and scan again. Or give the start of this device’s address (its Wi-Fi settings show it), like: scan 192.168.5');
+      good.sort((x, y) => ROUTERS.indexOf(x.n) - ROUTERS.indexOf(y.n));
+      return (st.nets = good.slice(0, 3));
+    }
+    function lanKind(d, page) {
+      const t = (d.http ? d.http.title + ' ' : '') + (page || '').slice(0, 6000), names = d.names.join(' ');
+      if (d.open.includes(8123) || /Home Assistant/i.test(t)) return 'Home Assistant';
+      if (/\bWLED\b/.test(t) || /^wled/.test(names)) return 'WLED lights (ESP32 / ESP8266)';
+      if (/tasmota/i.test(t + names)) return 'Tasmota device (ESP32 / ESP8266)';
+      if (/esphome/i.test(t + names)) return 'ESPHome device (ESP32 / ESP8266)';
+      if (/shelly/i.test(t + names)) return 'Shelly (ESP based)';
+      if (/\besp-?(32|8266|idf)|espressif/i.test(t + ' ' + names)) return 'ESP32 / ESP8266 (Espressif)';
+      if (/raspberry/i.test(t + names)) return 'Raspberry Pi';
+      if (/octoprint|mainsail|fluidd/i.test(t)) return '3D printer';
+      if (/printer|laserjet|officejet|epson|brother/i.test(t)) return 'Printer';
+      if (d.you) return 'This device';
+      if (/router|gateway|fritz!box|openwrt|luci/i.test(t) || /\.(1|254)$/.test(d.ip)) return 'Router';
+      return '';
+    }
+    const LAN_NAMES = ['esp32', 'esp32-s3', 'esp32s3', 'esp32-c3', 'esp8266', 'espressif', 'arduino', 'wled', 'tasmota', 'esphome', 'esphome-web', 'homeassistant', 'raspberrypi', 'octopi'];
+    async function lanLook(io, nets, me) {
+      const t0 = Date.now(), at = new Map();
+      let left = 0;
+      for (const { n, router } of nets) {
+        const said = await lanSweep(io, Array.from({ length: 254 }, (_, i) => n + '.' + (i + 1)), router || (await knock(n + '.1', 80, 1800) ? n + '.1' : me.ips.find((ip) => ip.startsWith(n + '.')))), got = [...said];
+        left += said.left || 0;
+        // A device refuses every time. A router saying "no such address" for it doesn't: asked again.
+        const real = [];
+        await pool(got, 48, async ([ip, w]) => { if (w === 'web' || (await knock(ip, 80, 1200)) === 'there') real.push([ip, w]); });
+        const shy = real.filter(([, w]) => w === 'there').length > 150;   // (nearly all of them: the network says no, not devices)
+        real.filter(([, w]) => !shy || w === 'web').forEach(([ip, w]) => at.set(ip, { ip, names: [], open: w === 'web' ? [80] : [], you: me.ips.includes(ip) }));
+      }
+      // Other places a web page often is, and the names these boards go by.
+      const more = [...at.values()].flatMap((d) => [8080, 8123, 81, 5000, 8000, 3000].map((p) => [d, p])), named = [];
+      await Promise.all([pool(more, 24, async ([d, p]) => { if (await knock(d.ip, p, 1500) === 'web') d.open.push(p); }),
+        pool(LAN_NAMES, 14, async (n) => { if (await knock(n + '.local', 80, 3000) === 'web') named.push(n + '.local'); })]);
+      const pages = new Map(), read = async (host, port) => { const r = await lanRead('http://' + host + (port === 80 ? '' : ':' + port) + '/', 3000); return r ? r.body : null; };
+      const ident = async (d) => {
+        const p = d.open.includes(80) ? 80 : d.open[0]; if (!p) return;
+        const page = await read(d.ip, p); d.web = p; d.shut = page == null;
+        if (page != null) { pages.set(d.ip, page); d.http = { port: p, title: ((/<title[^>]*>([^<]{0,120})/i.exec(page) || [])[1] || '').trim() }; }
+        // Some say who they are to anyone who asks.
+        const j = async (path) => { try { return JSON.parse((await lanRead('http://' + d.ip + path, 2500)).body); } catch (e) { return null; } };
+        if (p === 80 && (page == null || /WLED/.test(page))) { const w = await j('/json/info'); if (w && w.ver && (w.brand === 'WLED' || w.leds)) { d.names.push(String(w.name || 'WLED').slice(0, 60)); d.kind = 'WLED lights (ESP32 / ESP8266)'; d.vendor = 'version ' + String(w.ver).slice(0, 20); } }
+        if (p === 80 && page == null && !d.kind) { const s = await j('/shelly'); if (s && (s.type || s.model || s.app)) { d.kind = 'Shelly (ESP based)'; d.names.push(String(s.name || s.id || s.app || s.type).slice(0, 60)); } }
+      };
+      await pool([...at.values()], 24, ident);
+      for (const n of named) {   // the same page under an address and a name is one device
+        const page = await read(n, 80), same = page && [...at.values()].filter((d) => pages.get(d.ip) === page);
+        if (same && same.length === 1) same[0].names.unshift(n); else at.set(n, { ip: n, names: [n], open: [80], web: 80, shut: page == null, http: page != null ? { port: 80, title: ((/<title[^>]*>([^<]{0,120})/i.exec(page) || [])[1] || '').trim() } : null });
+      }
+      const num = (ip) => ip.split('.').reduce((s, x) => s * 256 + (parseInt(x, 10) || 0), 0), devices = [...at.values()].sort((a, b) => num(a.ip) - num(b.ip));
+      devices.forEach((d) => { d.kind = d.kind || lanKind(d, pages.get(d.ip)) || (d.shut ? 'Something with a web page (open its address to see it)' : ''); d.ports = d.open.sort((a, b) => a - b).map((p) => ({ port: p, name: p === 80 ? 'web page' : 'web' })); });
+      return { networks: nets.map(({ n }) => ({ net: n + '.0/24' })), devices: devices.filter((d) => d.open.length), quiet: devices.filter((d) => !d.open.length).map((d) => d.ip), me: { ips: me.ips }, browser: true, left, ms: Date.now() - t0 };
+    }
     async function scanLan(args, io) {
-      const list = st.computers || (await computers(io, true)), w = bare(args).toLowerCase(), a = w ? list.find((x) => x.name.toLowerCase() === w || (x.host || '').toLowerCase() === w) : null;
-      if (w && !a) no('There’s no computer called “' + bare(args) + '”.');
-      io.line('Looking around the home network of ' + (a ? a.name : list.length === 1 ? list[0].name : 'your computer') + '… (about 10 seconds)', 'dim');
-      const d = await api('/term/ask', { agent: a ? a.id : '', op: 'scan', args: {} }, 50000), r = d.result || {};
-      st.devices = { at: Date.now(), from: d.agent ? d.agent.name : '', r };
-      showDevices(io);
+      const w = bare(args).toLowerCase().replace(/^(on|from)\s+/, ''), m = /^(\d{1,3}\.\d{1,3}\.\d{1,3})(\.(\d{1,3}|x|\*))?(\/\d+)?\.?$/.exec(w);
+      if (m && !isHomeIp(m[1] + '.1')) no('Only a network at home: 192.168.x, 10.x.x or 172.16–31.x.');
+      const me = await lanMe();
+      try {
+        io.line('Looking around the Wi-Fi this device is on…', 'dim');
+        const near = m ? null : await nearPc(me, w ? null : io);
+        if (!m) st.near = { at: Date.now(), id: near ? near.a.id : '' };
+        if (w && !m) {   // a computer by name: only if it's here
+          const a = (st.computers || (await computers(io, true))).find((x) => x.name.toLowerCase() === w || (x.host || '').toLowerCase() === w);
+          if (!a) no('There’s no computer called “' + bare(args) + '”. scan alone looks around the Wi-Fi this device is on.');
+          if (a.cloud) no('The cloud computer is in a data center: it can’t see your Wi-Fi. scan alone looks from this device.');
+          if (!near || near.a.id !== a.id) no(a.name + (a.online ? ' isn’t on the Wi-Fi this device is on' : ' isn’t connected') + ', so it can’t scan it. scan alone looks from this device. To look around ' + a.name + '’s own network: ssh ' + a.name + ', then python3 saints-agent.py --scan');
+        }
+        let r, from;
+        if (near) {
+          io.line(near.a.name + ' is on it too (' + near.net + '), so it looks: it sees more than a browser. About 10 seconds.', 'dim');
+          const d = await api('/term/ask', { agent: near.a.id, op: 'scan', args: { ice: me.ice } }, 50000); r = d.result || {}; from = near.a.name;
+        } else {
+          await lanAllowed(io);
+          const nets = m ? [{ n: m[1] }] : me.ips.length ? [...new Set(me.ips.map((ip) => ip.replace(/\.\d+$/, '')))].slice(0, 3).map((n) => ({ n })) : await lanFind(io);
+          io.line('Asking every address on ' + nets.map((x) => x.n + '.x').join(', ') + '. About ' + (5 + 15 * nets.length) + ' seconds.', 'dim');
+          r = await lanLook(io, nets, me); from = 'this device';
+        }
+        st.devices = { at: Date.now(), from, r };
+        showDevices(io);
+      } finally { me.done(); }
     }
     function showDevices(io) {
       if (!st.devices) no('No scan yet. Type scan.');
-      const { r, from, at } = st.devices, list = r.devices || [];
-      io.line(plural(list.length, 'device') + ' on ' + ((r.networks || []).map((n) => n.net).join(', ') || 'no network') + ', seen from ' + from + ' (' + (r.me && r.me.ips ? r.me.ips.join(', ') : '') + ') ' + ago(at) + '.', 'dim');
-      if (list.length) io.table(list.map((x) => [x.ip, [kindOf(x) || '?', kindOf(x) ? 'hi' : 'dim'], [[...(x.names || []).slice(0, 2), x.http && x.http.title ? '“' + x.http.title + '”' : '', (x.ports || []).map((p) => p.port + (p.name ? ' ' + p.name : '')).join(', '), x.vendor && !/private address/.test(x.vendor) ? x.vendor : ''].filter(Boolean).join(' · '), 'dim']]));
+      const { r, from, at } = st.devices, list = r.devices || [], ips = (r.me && r.me.ips) || [];
+      io.line(plural(list.length, 'device') + (r.browser ? ' with a web page' : '') + ' on ' + ((r.networks || []).map((n) => n.net).join(', ') || 'no network') + ', seen from ' + from + (ips.length ? ' (' + ips.join(', ') + ')' : '') + ' ' + ago(at) + '.', 'dim');
+      if (list.length) io.table(list.map((x) => [x.ip, [kindOf(x) || '?', kindOf(x) ? 'hi' : 'dim'], [[...(x.names || []).slice(0, 2), x.http && x.http.title ? '“' + x.http.title + '”' : '', (x.ports || []).map((p) => p.port + (p.name ? ' ' + p.name : '')).join(', '), x.vendor && !/private address/.test(x.vendor) ? x.vendor : '', x.you && kindOf(x) !== 'This device' ? 'this device' : ''].filter(Boolean).join(' · '), 'dim']]));
       (r.serial || []).forEach((s) => io.line('Plugged in by USB: ' + s.port + ' — ' + s.what, 'hi'));
-      if (list.length) io.line('Talk to one: lan get http://' + (list.find((x) => (x.open || []).includes(80)) || list[0]).ip + '/ · Build an interface for one: ssh, then claude (it can run python3 saints-agent.py --scan --json there).', 'dim');
+      const pick = list.find((x) => /ESP/.test(kindOf(x))) || list.find((x) => (x.open || []).includes(80) && kindOf(x) !== 'Router') || list[0];
+      if (r.browser) {
+        if ((r.quiet || []).length) io.line('Also there, with no web page (phones, computers…): ' + r.quiet.slice(0, 24).join(', ') + (r.quiet.length > 24 ? ' and ' + (r.quiet.length - 24) + ' more' : ''), 'dim');
+        if (r.left) io.line('The last ' + r.left + ' addresses weren’t asked: the browser has too many connections still waiting. Scan again in two minutes.', 'hi');
+        const wide = (r.networks || []).map((n) => /^192\.168\.(4|68)\.0/.exec(n.net)).find(Boolean);
+        if (wide) io.line('Some mesh routers (eero, Deco) spread over the next numbers too: scan 192.168.' + (+wide[1] + 1) + ' looks there.', 'dim');
+        io.line((pick ? 'Talk to one: lan get http://' + pick.ip + '/ · ' : '') + 'A browser sees only what has a web page: for names, makers and every port, pair a computer that’s on this Wi-Fi. Not your network? Give the start of this device’s address (its Wi-Fi settings show it), like: scan 192.168.5', 'dim');
+      } else if (pick) io.line('Talk to one: lan get http://' + pick.ip + '/ · Build an interface for one: ssh ' + from + ', then claude (it can run python3 saints-agent.py --scan --json there).', 'dim');
+    }
+    // From this page to a device on its Wi-Fi. A device must allow web pages
+    // (CORS) for its answer to be read; a plain request reaches it either way.
+    async function lanDirect(io, method, url, body) {
+      let u; try { u = new URL(url); } catch (e) { no('Like: lan get http://192.168.1.50/'); }
+      const h = u.hostname;
+      if (!isHomeIp(h) && !/^[a-z0-9-]+(\.local)?$/i.test(h) && !/^127\./.test(h)) no('Only devices on the home network (192.168.x.x, 10.x.x.x, *.local …). For the internet, use curl.');
+      await lanAllowed(io);
+      const has = body && !/^(GET|HEAD)$/.test(method), json = has && /^\s*[{[]/.test(body);
+      const go = (type) => lanRead(u.href, 10000, { method, ...(has ? { body, headers: { 'Content-Type': type } } : {}) });
+      let r = await go(json ? 'application/json' : 'text/plain');
+      // JSON is asked about first (a preflight). A device that doesn't answer that never got it: sent as plain text, it does.
+      if (!r && json && method === 'POST') r = await go('text/plain');
+      if (r) return r;
+      // (Only a page's answer counts: some systems say "nobody there" the way a device says no.)
+      if (await knock(h, Number(u.port) || 80, 4000) !== 'web') no('Nothing answers at ' + u.host + ' on the Wi-Fi this device is on. scan shows what’s there.');
+      const plain = /^(GET|HEAD|POST)$/.test(method);
+      io.line(u.host + ' is there' + (plain ? ' and got the request' : '') + ', but it doesn’t let a web page ' + (plain ? 'read its answer.' : 'send it ' + method + '.'), 'hi');
+      io.line('If it’s your own ESP32, one line in its sketch allows it: server.enableCORS(true); (WebServer.h, before server.begin()) or DefaultHeaders::Instance().addHeader("Access-Control-Allow-Origin", "*"); (ESPAsyncWebServer). Any website you visit could then read it too. Or pair a computer on this Wi-Fi: it can read every device.', 'dim');
+      return null;
     }
     const LAN_METHODS = ['get', 'post', 'put', 'patch', 'delete', 'head', 'options'];
     async function lan(args, io) {
@@ -35588,7 +35825,18 @@ let refreshReasoning = () => {};
       let method = 'get', url = m[1], body = m[3];
       if (LAN_METHODS.includes(m[1].toLowerCase()) && m[2]) { method = m[1].toLowerCase(); url = m[2]; } else { url = m[1]; body = [m[2], m[3]].filter(Boolean).join(' '); }
       if (!/^https?:\/\//i.test(url)) url = 'http://' + url;
-      const d = await api('/term/ask', { op: 'http', args: { method: method.toUpperCase(), url, body: body ? body : undefined } }, 30000), r = d.result || {};
+      method = method.toUpperCase();
+      // (Which computer is here is remembered for a minute; it still checks each time.)
+      const known = st.near && Date.now() - st.near.at < 60000, me = known && !st.near.id ? { ips: [], done() {} } : await lanMe();
+      let r;
+      try {
+        if (!known) { const n = await nearPc(me); st.near = { at: Date.now(), id: n ? n.a.id : '' }; }
+        r = st.near.id && me.ice ? (await api('/term/ask', { agent: st.near.id, op: 'http', args: { ice: me.ice, method, url, body: body ? body : undefined } }, 30000)).result || {} : await lanDirect(io, method, url, body);
+      } catch (e) {
+        if (/isn’t on the Wi-Fi/.test(e.message)) st.near = null;
+        throw e;
+      } finally { me.done(); }
+      if (!r) return;
       io.line(r.status + ' ' + (r.reason || '') + ' · ' + r.url + (r.ms != null ? ' · ' + r.ms + ' ms' : ''), r.status >= 400 ? 'bad' : 'hi');
       const hs = (r.headers || []).filter(([k]) => /^(content-type|server|location|content-length)$/i.test(k));
       if (hs.length) io.table(hs.map(([k, v]) => [k, [v, 'dim']]));
@@ -35668,9 +35916,9 @@ let refreshReasoning = () => {};
       ['Computers', 'computers', '', 'Your paired computers, and which are online', (a, io) => computers(io), { also: ['agents', 'hosts'] }],
       ['Computers', 'pair', '[name]', 'Add a computer (it gets a code and a command to run)', pair, { also: ['add'] }],
       ['Computers', 'unpair', '<computer>', 'Remove a computer', unpair, { more: pcNames }],
-      ['Computers', 'scan', '[computer]', 'Find the devices on its home network (ESP32s, Pis, printers …)', scanLan, { also: ['lanscan', 'nmap'], more: pcNames }],
+      ['Computers', 'scan', '[start of an address]', 'Find the devices on the Wi-Fi this device is on (ESP32s, Pis, printers …)', scanLan, { also: ['lanscan', 'nmap'] }],
       ['Computers', 'devices', '', 'What the last scan found', (a, io) => showDevices(io)],
-      ['Computers', 'lan', '<get|post|put|delete> <url> [body]', 'A request to a device at home, through your computer', lan, { also: ['http'], more: () => LAN_METHODS.map((m) => m + ' http://') }],
+      ['Computers', 'lan', '<get|post|put|delete> <url> [body]', 'A request to a device on the Wi-Fi this device is on', lan, { also: ['http'], more: () => LAN_METHODS.map((m) => m + ' http://') }],
       ['Server', 'where', '', 'Where the Worker runs, and how you reach it', (a, io) => where(io), { also: ['worker'] }],
       ['Server', 'curl', '[-I] <url>', 'Fetch a public address from the Worker', curl, { also: ['fetch', 'wget'] }],
       ['Server', 'dig', '<name> [type]', 'Look up DNS records', dig, { also: ['nslookup', 'host'] }],

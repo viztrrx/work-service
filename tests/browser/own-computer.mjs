@@ -14,23 +14,33 @@
 //          stop, start again with the files, reset, stopping when idle.
 //          CLOUD_DOCKER=<image> uses real containers of that image instead
 //          (built from cloud/Dockerfile; saves are docker commit).
-//   node tests/browser/own-computer.mjs [outDir] [app | file | phone | cloud]
+//   wifi   scan and lan are about the Wi-Fi the file is open on: two homes with
+//          the same addresses and different devices (lan-lab.py: Linux, root and
+//          pyroute2; left out without them, LAB_PYTHON names another python3).
+//          From the file alone, by a paired computer on that Wi-Fi, and never by
+//          one that's elsewhere.
+//   node tests/browser/own-computer.mjs [outDir] [app | file | phone | cloud | wifi]
 import fs from 'node:fs';
 import os from 'node:os';
 import http from 'node:http';
+import net from 'node:net';
+import tls from 'node:tls';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { execFileSync, spawn } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { launch, serve, ROOT } from './harness.mjs';
+import { chromium, launch, serve, ROOT } from './harness.mjs';
 import { startEnv } from './env.mjs';
 import { pointAtWorker } from '../../web/offline.js';
 
 const OUT = path.resolve(process.argv[2] || 'own-computer-out'), PART = process.argv[3] || '';
 fs.mkdirSync(OUT, { recursive: true });
+const LAB_PY = process.env.LAB_PYTHON || 'python3', LAB = path.join(ROOT, 'tests/browser/lan-lab.py');
+const canLab = () => { try { execFileSync(LAB_PY, ['-c', 'import os, pyroute2; assert os.getuid() == 0'], { stdio: 'ignore' }); return process.platform === 'linux'; } catch (e) { return false; } };
 if (!PART) {
-  const runs = await Promise.all(['app', 'file', 'phone', 'cloud'].map((p) => new Promise((done) => {
+  if (!canLab()) console.log('SKIP  [wifi] needs Linux, root and pyroute2 (LAB_PYTHON=<a python3 that has it>)');
+  const runs = await Promise.all(['app', 'file', 'phone', 'cloud', ...(canLab() ? ['wifi'] : [])].map((p) => new Promise((done) => {
     const c = spawn(process.execPath, [fileURLToPath(import.meta.url), OUT, p], { stdio: ['ignore', 'pipe', 'inherit'] }); let text = '';
     c.stdout.on('data', (d) => { text += d; }); c.on('close', (code) => done({ code, text }));
   })));
@@ -40,13 +50,13 @@ if (!PART) {
   process.exit(runs.every((r) => r.code === 0) ? 0 : 1);
 }
 const { devices: PHONES } = createRequire(path.join(ROOT, 'package.json'))('playwright');
-const results = [], errors = [];
+const results = [], errors = [], lab = [];
 const check = (name, ok, detail = '') => { results.push(!!ok); console.log(`${ok ? 'PASS' : 'FAIL'}  [${PART}] ${name}${!ok && detail ? '  — ' + String(detail).replace(/\n/g, ' ⏎ ').slice(-700) : ''}`); };
 const TOKEN = 'test-admin-token-0123456789abcdef', OWNER_CODE = 'owner-code-test-0123456789', PIN = '246810', run = Date.now().toString(36).slice(-4);
 const ADA = 'ada' + run, SAM = 'sam' + run;
 // The script as the Worker fetches it (CONSOLE_SCRIPT_URL). The file part
 // gets it as it is in the repo, so the Worker can make files from it itself.
-const scriptHost = await serve((rq, rs) => { rs.setHeader('Content-Type', 'text/plain'); const code = fs.readFileSync(path.join(ROOT, 'script.js'), 'utf8'); rs.end(PART === 'file' ? code : pointAtWorker(code, env.workerUrl)); });
+const scriptHost = await serve((rq, rs) => { rs.setHeader('Content-Type', 'text/plain'); const code = fs.readFileSync(path.join(ROOT, 'script.js'), 'utf8'); rs.end(['file', 'wifi'].includes(PART) ? code : pointAtWorker(code, env.workerUrl)); });
 // The cloud computer's Worker (part "cloud"), at an address of its own.
 const cloudBox = { ns: null, boxes: new Map(), snaps: new Map(), made: [], log: '' };
 const cloudHost = PART === 'cloud' ? await startCloud() : null;
@@ -593,11 +603,125 @@ try {
     const idle = await (async () => { for (let i = 0; i < 100; i++) { if (!up()) return true; await p.waitForTimeout(1000); } return false; })();
     check('Left alone, it saves its files and stops', idle && cloudBox.snaps.size === before + 1 && Date.now() - t0 > 30000, (Date.now() - t0) + ' ms ' + cloudBox.log.slice(-600));
   }
+
+  if (PART === 'wifi') {
+    // Two homes, both 192.168.1.x, each behind its own router. The file is open
+    // on "me" (.23 in both); .50 is an ESP32 in one and a printer in the other.
+    execFileSync(LAB_PY, [LAB, 'up', 'home:me=23,pc=10,esp=50,old=51,phone=77', 'school:me=23,esp=50'], { stdio: 'inherit' });
+    const inNet = (at, cmd, args, o) => spawn('nsenter', ['--net=/var/run/netns/saints-' + at, cmd, ...args], { stdio: ['ignore', 'pipe', 'pipe'], ...o });
+    const port = Number(new URL(W).port), PUB = 'http://203.0.113.1:' + port;
+    const relay = net.createServer((c) => { const o = net.connect(port, '127.0.0.1'); c.pipe(o); o.pipe(c); c.on('error', () => o.destroy()); o.on('error', () => c.destroy()); });
+    await new Promise((r) => relay.listen(port, '203.0.113.1', r));
+    lab.push(() => relay.close());
+    // …and over https, as the web app is (Chrome then asks before a page may look at the network)
+    const pem = path.join(home, 'tls'); execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '2', '-subj', '/CN=203.0.113.1', '-keyout', pem + '.key', '-out', pem + '.crt'], { stdio: 'ignore' });
+    const secure = tls.createServer({ key: fs.readFileSync(pem + '.key'), cert: fs.readFileSync(pem + '.crt') }, (c) => { const o = net.connect(port, '127.0.0.1'); c.pipe(o); o.pipe(c); c.on('error', () => o.destroy()); o.on('error', () => c.destroy()); });
+    await new Promise((r) => secure.listen(0, '203.0.113.1', r));
+    lab.push(() => secure.close());
+    const APP = 'https://203.0.113.1:' + secure.address().port + '/console/';
+    // What's in the homes: a page with that title. cors: lets web pages read it (as WLED does, and enableCORS(true)).
+    const heard = {};
+    const device = (at, title, cors) => {
+      const d = inNet(at, process.execPath, ['-e', `let led = false; require('http').createServer((q, r) => { let b = ''; q.on('data', (x) => { b += x; }); q.on('end', () => {
+        console.log(q.method + ' ' + q.url + ' ' + b); if (${!!cors}) { r.setHeader('Access-Control-Allow-Origin', '*'); r.setHeader('Access-Control-Allow-Headers', '*'); }
+        if (q.method === 'OPTIONS') { r.statusCode = ${cors ? 204 : 404}; r.end(); return; }
+        if (q.url === '/led') { try { led = !!JSON.parse(b).on; } catch (e) {} r.setHeader('Content-Type', 'application/json'); r.end(JSON.stringify({ led })); return; }
+        if (q.url !== '/') { r.statusCode = 404; r.end('no'); return; }
+        r.setHeader('Content-Type', 'text/html'); r.end('<!doctype html><title>${title}</title>'); }); }).listen(80, '0.0.0.0')`]);
+      heard[at] = ''; d.stdout.on('data', (x) => { heard[at] += x; }); lab.push(() => d.kill('SIGKILL'));
+    };
+    device('home-router', 'Home Router'); device('home-esp', 'ESP32 Kitchen Light', true); device('home-old', 'ESP32 Garage Door');
+    device('school-router', 'School Router'); device('school-esp', 'School Office Printer', true);
+    // The file, opened in a browser on that Wi-Fi (the lab has no way out, so no proxy).
+    const file = path.join(OUT, 'wifi-file.html'); fs.writeFileSync(file, await (await fetch(PUB + '/download/saints-service.html')).text());
+    const browsers = {};
+    const at = async (place, perms, url = pathToFileURL(file).href) => {
+      if (!browsers[place]) {
+        const sh = path.join(home, 'browser-' + place + '.sh');
+        fs.writeFileSync(sh, `#!/bin/sh\nexec nsenter --net=/var/run/netns/saints-${place} "${process.env.CHROMIUM || chromium.executablePath()}" "$@"\n`, { mode: 0o755 });
+        browsers[place] = await launch({ executablePath: sh, args: ['--no-proxy-server', '--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
+        lab.push(() => browsers[place].close());
+      }
+      const ctx = await browsers[place].newContext({ ...DESK, ignoreHTTPSErrors: true }); ctx.setDefaultTimeout(8000);
+      if (perms) await ctx.grantPermissions(perms);
+      await ctx.addInitScript(() => {
+        const app = location.protocol === 'https:'; if (app) Object.defineProperty(navigator, 'standalone', { value: true, configurable: true });
+        try { localStorage.setItem('gpa_openai_key_skip', '1'); if (app) localStorage.setItem('gpa_admin_tele_endpoint', location.origin); } catch (e) { /* storage off */ }
+      });
+      const page = await ctx.newPage(); page.on('pageerror', (e) => errors.push(place + ': ' + e));
+      await page.goto(url, { waitUntil: 'commit', timeout: 30000 }); await page.waitForFunction(() => !!document.getElementById('gpa-root-host'), null, { timeout: 30000 });
+      await signIn(page, 'ivan'); await page.keyboard.press('Control+Backquote'); await ready(page);
+      return page;
+    };
+    const wide = (page) => R(page, (r) => { r.querySelector('.gsh-out').textContent = ''; r.querySelector('.gsh-big').click(); });
+
+    // At home, with nothing paired: the file looks by itself
+    const [h, sc, app] = await Promise.all([at('home-me'), at('school-me'), at('home-me', null, APP)]);
+    await wide(h); await wide(sc);
+    const inApp = async () => {   // the web app: Chrome asks first (with no window it says no by itself), then with it allowed
+      const asked = await cmd(app, 'scan', { ms: 90000 });
+      await app.context().grantPermissions(['local-network-access'], { origin: new URL(APP).origin });
+      return { asked, out: await cmd(app, 'scan', { ms: 60000 }) };
+    };
+    const [h1, s1, a1] = await Promise.all([cmd(h, 'scan', { ms: 60000 }), cmd(sc, 'scan', { ms: 60000 }), inApp()]);
+    check('The web app says the browser asks, and what to do when it’s not allowed', /Press Allow/.test(a1.asked) && /Allow “Local network” for this site/.test(a1.asked) && !/Asking every/.test(a1.asked), a1.asked);
+    check('…and allowed, scans the same Wi-Fi', /3 devices with a web page on 192\.168\.1\.0\/24, seen from this device/.test(a1.out) && /ESP32 Kitchen Light/.test(a1.out), a1.out);
+    check('…and lan works there', /ESP32 Kitchen Light/.test(await cmd(app, 'lan get http://192.168.1.50/')));
+    await app.context().close();
+    check('With no computer paired, the file scans its own Wi-Fi', /3 devices with a web page on 192\.168\.1\.0\/24, seen from this device/.test(h1) && /192\.168\.1\.50/.test(h1) && /ESP32 Kitchen Light/.test(h1), h1);
+    check('…and only that one, not the provider’s box beyond the router', /192\.168\.0\.x answers too, but it’s beyond your router/.test(h1) && !/192\.168\.0\.1\n/.test(h1) && /beyond your router/.test(s1), h1 + s1);
+    check('…says what is an ESP32, and the router', /ESP32 \/ ESP8266/.test(h1) && /Router/.test(h1), h1);
+    check('…finds a device whose page it may not read', /192\.168\.1\.51/.test(h1), h1);
+    check('…and the ones with no web page', /Also there, with no web page[^\n]*192\.168\.1\.10[^\n]*192\.168\.1\.77/.test(h1), h1);
+    check('At the other place, the same addresses are that place’s devices', /2 devices/.test(s1) && /School Office Printer/.test(s1) && !/Kitchen|Garage/.test(s1), s1);
+    await shot(h, 'scan-file', '08-scan-this-wifi');
+    const g1 = await cmd(h, 'lan get http://192.168.1.50/'), led1 = await cmd(h, 'lan post http://192.168.1.50/led {"on":true}');
+    check('lan talks to a device straight from the file', /^200/.test(g1) && /ESP32 Kitchen Light/.test(g1) && /"led": true/.test(led1), g1 + led1);
+    heard['home-old'] = '';
+    const g2 = await cmd(h, 'lan post http://192.168.1.51/led {"on":true}');
+    check('…one that doesn’t let a page read it gets the request anyway, and lan says so', /got the request, but it doesn’t let a web page read its answer/.test(g2) && /enableCORS/.test(g2) && (heard['home-old'].match(/POST \/led \{"on":true\}/g) || []).length === 1, g2 + heard['home-old']);
+    const g3 = await cmd(h, 'lan get http://192.168.1.99/', { ms: 30000 });
+    check('…nobody there says so', /Nothing answers at 192\.168\.1\.99/.test(g3), g3);
+
+    // A computer paired at home
+    const py = path.join(home, 'saints-agent.py'); fs.writeFileSync(py, await (await fetch(PUB + '/term/agent.py')).text());
+    const code = (/code ([A-Z0-9]{4}-[A-Z0-9]{4})/.exec(await cmd(h, 'pair homepc')) || [])[1];
+    agent = inNet('home-pc', 'python3', [py, '--pair', code, '--config', path.join(home, 'agent.json'), '--name', 'homepc'], { cwd: home, env: { PATH: process.env.PATH, HOME: home, SHELL: '/bin/bash', LANG: 'C.UTF-8' } });
+    agent.stdout.on('data', (d) => { agentLog += d; }); agent.stderr.on('data', (d) => { agentLog += d; });
+    check('A computer at home is paired', await waitFor(h, (r) => /homepc \(.*\) is paired and connected/.test(r.querySelector('.gsh-out').innerText), null, 20000), agentLog);
+    // (hm, sm: the microphone allowed there. Browsers then give their address, the same .23 in both homes, instead of a one-time name.)
+    const [hm, sm] = await Promise.all([at('home-me', ['microphone']), at('school-me', ['microphone'])]);
+    const [h2, h5] = await Promise.all([cmd(h, 'scan', { ms: 60000 }), cmd(hm, 'scan', { ms: 60000 })]);
+    check('On the same Wi-Fi it does the scan, and sees more', /homepc is on it too \(192\.168\.1\.0\/24\)/.test(h2) && /seen from homepc/.test(h2) && /ESP32 Garage Door/.test(h2) && /192\.168\.1\.23[^\n]*\n?[^\n]*\n?[^\n]*this device/i.test(h2), h2);
+    check('…and lan reads every device through it', /ESP32 Garage Door/.test(await cmd(h, 'lan get http://192.168.1.51/')));
+
+    // The same account at school: homepc must not be used, though every address matches
+    heard['home-esp'] = heard['home-router'] = ''; const before = agentLog.length;
+    const [s2, s5] = await Promise.all([cmd(sc, 'scan', { ms: 60000 }), cmd(sm, 'scan', { ms: 60000 })]);
+    check('Elsewhere, the computer at home isn’t used', /homepc is on another network, so it isn’t used/.test(s2) && /seen from this device/.test(s2) && /School Office Printer/.test(s2) && !/Kitchen|Garage/.test(s2), s2);
+    await shot(sc, 'scan-elsewhere', '09-scan-elsewhere');
+    const s3 = await cmd(sc, 'scan homepc', { ms: 30000 });
+    check('…not by name either', /homepc isn’t on the Wi-Fi this device is on/.test(s3) && /ssh homepc/.test(s3), s3);
+    const s4 = await cmd(sc, 'lan get http://192.168.1.50/');
+    check('…and lan reaches the device here, not the one with the same address at home', /School Office Printer/.test(s4), s4);
+    check('…home’s devices heard nothing, and homepc looked at nothing', !heard['home-esp'] && !heard['home-router'] && !/scanning|request to/.test(agentLog.slice(before)), JSON.stringify([heard['home-esp'], heard['home-router'], agentLog.slice(before)]));
+
+    // The Worker and the agent insist, whatever asks
+    const me = await login('ivan'), id = (await term(me, '/term/agents')).agents[0].id;
+    const old = await term(me, '/term/ask', { agent: id, op: 'scan', args: {} });
+    check('The Worker refuses a scan that doesn’t say where it’s from (an older file)', old.status === 409 && /Wi-Fi this device is on/.test(old.error), JSON.stringify(old));
+    const fake = await term(me, '/term/ask', { agent: id, op: 'scan', args: { ice: { cands: [{ host: '192.168.1.23', port: 50000 }], ufrag: 'abcd', pwd: 'a'.repeat(24) } } });
+    check('The computer refuses one that only claims an address there', !fake.result && /isn’t on the Wi-Fi/.test(fake.error), JSON.stringify(fake));
+
+    check('With the microphone allowed: at home homepc still knows it’s here', /seen from homepc/.test(h5), h5);
+    check('…and elsewhere, with the very same address, that it isn’t', /homepc is on another network/.test(s5) && /School Office Printer/.test(s5) && !/Kitchen|Garage/.test(s5), s5);
+  }
   check('No page errors', !errors.length, errors.join(' | '));
 } catch (e) {
   check('ran to the end', false, (e && e.stack) || e);
 } finally {
   if (agent) { agent.kill('SIGKILL'); }
+  if (PART === 'wifi') { for (const f of lab.reverse()) { try { await f(); } catch (e) { /* gone */ } } try { execFileSync(LAB_PY, [LAB, 'down'], { stdio: 'ignore' }); } catch (e) { /* gone */ } }
   if (cloudHost) {
     for (const b of cloudBox.boxes.values()) await b.ctx.container.destroy().catch(() => {});
     cloudHost.srv.close();
