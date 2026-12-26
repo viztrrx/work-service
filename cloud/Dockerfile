@@ -2,13 +2,15 @@
 # which connects out to the site's Worker (it's downloaded from there at each
 # start, so it's always the newest; see start.sh).
 #
-# Every step here has to stay small: under about 200 MB on disk (60 MB or so
-# as uploaded). Docker gives up on an upload when the registry takes more than
-# 30 seconds to confirm one step's files ("failed commit on ref … timeout
-# awaiting response headers"), and Cloudflare's did with steps of 240 MB. That
-# is why this starts from the slim image (node:24-trixie has one such step),
-# installs in several steps, and cuts Claude Code, one very big program, in
-# parts. tests/browser/own-computer.mjs checks the sizes (CLOUD_DOCKER).
+# Keep every step here small: under about 200 MB on disk (60 MB or so as
+# uploaded). Cloudflare's registry takes about 0.7 seconds per MB to confirm
+# one step's files, and Docker gives up after 30 ("failed commit on ref …
+# timeout awaiting response headers"). docker.mjs uploads them in its place
+# and waits longer; small steps keep each wait short, and a try that fails
+# cheap. That is why this starts from the slim image (node:24-trixie has a step
+# of 240 MB), installs in several steps, and cuts Claude Code, one very big
+# program, in parts. tests/browser/own-computer.mjs checks the sizes
+# (CLOUD_DOCKER).
 
 # Claude Code, from npm; its program in four parts (start.sh joins them).
 FROM node:24-trixie-slim AS claude
