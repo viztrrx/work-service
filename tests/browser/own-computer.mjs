@@ -20,6 +20,9 @@
 //          From the file alone, by a paired computer on that Wi-Fi, and never by
 //          one that's elsewhere.
 //   node tests/browser/own-computer.mjs [outDir] [app | file | phone | cloud | wifi]
+// AGENT_PYTHON=python3.15 runs the paired computer's agent with that Python.
+// AGENT_MAC=1 runs it as if on a Mac (tests/fixtures/as-mac.py), started the way
+// a Mac does at login: with a bare PATH.
 import fs from 'node:fs';
 import os from 'node:os';
 import http from 'node:http';
@@ -36,6 +39,8 @@ import { pointAtWorker } from '../../web/offline.js';
 
 const OUT = path.resolve(process.argv[2] || 'own-computer-out'), PART = process.argv[3] || '';
 fs.mkdirSync(OUT, { recursive: true });
+const MAC = !!process.env.AGENT_MAC, AGENT_RUN = [process.env.AGENT_PYTHON || 'python3', ...(MAC ? [path.join(ROOT, 'tests/fixtures/as-mac.py')] : [])];
+const AGENT_PATH = MAC ? '/usr/bin:/bin:/usr/sbin:/sbin' : process.env.PATH;
 const LAB_PY = process.env.LAB_PYTHON || 'python3', LAB = path.join(ROOT, 'tests/browser/lan-lab.py');
 const canLab = () => { try { execFileSync(LAB_PY, ['-c', 'import os, pyroute2; assert os.getuid() == 0'], { stdio: 'ignore' }); return process.platform === 'linux'; } catch (e) { return false; } };
 if (!PART) {
@@ -97,13 +102,13 @@ const ESP = 'http://127.0.0.1:' + esp.address().port;
 // The agent as a person runs it: downloaded from the Worker, no --server.
 const home = fs.mkdtempSync(path.join(os.tmpdir(), 'saints-agent-' + PART + '-'));
 fs.writeFileSync(path.join(home, '.bashrc'), "PS1='me@homepc:\\w\\$ '\n");
-fs.writeFileSync(path.join(home, '.bash_profile'), '[ -f ~/.bashrc ] && . ~/.bashrc\n');
+fs.writeFileSync(path.join(home, '.bash_profile'), '[ -f ~/.bashrc ] && . ~/.bashrc\n' + (MAC ? 'export PATH="$PATH:' + process.env.PATH + '"\n' : ''));
 let agent = null, agentLog = '';
 async function startAgent(args) {
   const py = path.join(home, 'saints-agent.py');
   if (!fs.existsSync(py)) fs.writeFileSync(py, await (await fetch(W + '/term/agent.py')).text());
-  agent = spawn('python3', [py, ...args, '--config', path.join(home, 'agent.json'), '--name', 'homepc'], { cwd: home, stdio: ['ignore', 'pipe', 'pipe'],
-    env: { PATH: process.env.PATH, HOME: home, SHELL: '/bin/bash', LANG: 'C.UTF-8', NO_PROXY: '127.0.0.1,localhost', no_proxy: '127.0.0.1,localhost', TZ: 'UTC' } });
+  agent = spawn(AGENT_RUN[0], [...AGENT_RUN.slice(1), py, ...args, '--config', path.join(home, 'agent.json'), '--name', 'homepc'], { cwd: home, stdio: ['ignore', 'pipe', 'pipe'],
+    env: { PATH: AGENT_PATH, HOME: home, SHELL: '/bin/bash', LANG: 'C.UTF-8', NO_PROXY: '127.0.0.1,localhost', no_proxy: '127.0.0.1,localhost', TZ: 'UTC' } });
   agent.exited = new Promise((r) => agent.on('exit', (code) => r(code)));
   agent.stdout.on('data', (d) => { agentLog += d; }); agent.stderr.on('data', (d) => { agentLog += d; });
   return agent;
@@ -206,9 +211,9 @@ async function open(where, user, opts = DESK, init) {
   const ctx = await browser.newContext({ acceptDownloads: true, ...opts }); ctx.setDefaultTimeout(8000);
   await ctx.addInitScript((u) => { if (/^http/.test(location.protocol)) Object.defineProperty(navigator, 'standalone', { value: true, configurable: true }); try { localStorage.setItem('gpa_admin_tele_endpoint', u); localStorage.setItem('gpa_openai_key_skip', '1'); } catch (e) { /* ignore */ } }, W);
   if (init) await ctx.addInitScript(init);
-  if (process.env.WSLOG) await ctx.addInitScript(() => {   // WSLOG=1: the terminal's last messages, in window.__ws, shown when the vim check fails
+  if (process.env.WSLOG) await ctx.addInitScript(() => {   // WSLOG=1: the terminal's last messages, in terminal-messages.log
     const L = window.__ws = [], t0 = Date.now(), snd = WebSocket.prototype.send;
-    const rec = (dir, d) => { if (!/"t":"(in|out|opened|hello|agent|exit|gone|err|size|open|attach)"/.test(d)) return; L.push(((Date.now() - t0) / 1000).toFixed(2) + ' ' + dir + ' ' + d.slice(0, 160)); if (L.length > 60) L.shift(); };
+    const rec = (dir, d) => { if (!/"t":"(in|out|opened|hello|agent|exit|gone|err|size|open|attach)"/.test(d)) return; L.push(((Date.now() - t0) / 1000).toFixed(2) + ' ' + dir + ' ' + d.replace(/"(c|sid)":"\w+",/g, '')); if (L.length > 400) L.shift(); };
     WebSocket.prototype.send = function (d) { if (/\/term\//.test(this.url)) rec('>', String(d)); return snd.call(this, d); };
     const Orig = window.WebSocket;
     window.WebSocket = function (u, pr) { const ws = new Orig(u, pr); if (/\/term\//.test(u)) ws.addEventListener('message', (e) => rec('<', String(e.data))); ws.addEventListener('close', (e) => L.push('close ' + e.code)); return ws; };
@@ -284,6 +289,7 @@ try {
     check('computers shows it online, with its user and address', /homepc\s+online/.test(list) && /@/.test(list), list);
     const tl = await cmd(p, 'tools', { ms: 40000 });
     check('tools: what’s installed on it, with versions', /Bash\s+\d+\.\d/.test(tl) && /Python\s+\d+\.\d/.test(tl) && /Git\s+\d+\.\d/.test(tl), tl);
+    check('…also what only a terminal’s PATH has (node, npm)', /Node\.js\s+\d+\.\d/.test(tl) && /npm\s+\d+\.\d/.test(tl) && tl.includes(MAC ? 'mac, ' : 'linux, '), tl);
     check('get git: it’s there already', /git is installed on homepc already \(\d/.test(await cmd(p, 'get git')));
 
     // ---- ssh ----
@@ -315,7 +321,8 @@ try {
     check('…and when vim ends, the shell’s screen is back', await waitFor(p, (r) => !r.querySelector('.gtm').classList.contains('alt'), null, 8000) && await onScreen(p, /hello-42/), await screen(p));
     await onScreen(p, /me@homepc:~[#$]\s*$/m); await p.waitForTimeout(300);
     await enter(p, 'cat ~/note.txt');
-    check('…with the file vim wrote', await onScreen(p, /^Hello from vim$/m), await screen(p) + ' ¦ ' + await who(p) + ' ¦ focus: ' + await R(p, (r) => (r.activeElement ? r.activeElement.className : 'none')) + (process.env.WSLOG ? ' ¦ ' + await p.evaluate(() => (window.__ws || []).join('\n')) : ''));
+    check('…with the file vim wrote', await onScreen(p, /^Hello from vim$/m), await screen(p) + ' ¦ ' + await who(p) + ' ¦ focus: ' + await R(p, (r) => (r.activeElement ? r.activeElement.className : 'none')) );
+    if (process.env.WSLOG) fs.writeFileSync(path.join(OUT, 'terminal-messages.log'), await p.evaluate(() => (window.__ws || []).join('\n')));
     await enter(p, 'sleep 30; echo SLEPT');
     await p.waitForTimeout(400); await p.keyboard.press('Control+c');
     check('Ctrl+C stops what runs', await onScreen(p, /\^C\s*\n?.*me@homepc:~[#$]\s*$/m, 4000) && !/^SLEPT$/m.test(await screen(p)), await screen(p));
@@ -355,7 +362,7 @@ try {
     const grid = await R(p, (r) => ({ n: r.querySelectorAll('.gtm-scr .gtm-r').length, boxes: r.querySelectorAll('.gtm-scr .f').length }));
     check('…box drawing and symbols sit in their own cells', grid.boxes > 0, JSON.stringify(grid));
     await p.keyboard.press('Control+c'); await p.waitForTimeout(300); await p.keyboard.press('Control+c'); await p.waitForTimeout(1200);
-    if (await inTerm(p)) { await p.keyboard.press('Control+d'); await onScreen(p, /me@homepc/, 5000); await enter(p, 'exit'); }
+    if (await inTerm(p)) { await p.keyboard.press('Control+d'); await waitFor(p, (r) => !r.querySelector('#gsh').classList.contains('term') || /me@homepc:~[#$]\s*$/.test([...r.querySelectorAll('.gtm-scr .gtm-r')].map((e) => e.textContent).join('\n')), null, 8000); if (await inTerm(p)) await enter(p, 'exit'); }   // (on the console's own command line, exit closes the shell)
     await waitFor(p, (r) => !r.querySelector('#gsh').classList.contains('term'), null, 8000);
     check('Ctrl+C twice quits claude; then exit', !(await inTerm(p)), await screen(p).catch(() => ''));
 
@@ -686,7 +693,7 @@ try {
     // A computer paired at home
     const py = path.join(home, 'saints-agent.py'); fs.writeFileSync(py, await (await fetch(PUB + '/term/agent.py')).text());
     const code = (/code ([A-Z0-9]{4}-[A-Z0-9]{4})/.exec(await cmd(h, 'pair homepc')) || [])[1];
-    agent = inNet('home-pc', 'python3', [py, '--pair', code, '--config', path.join(home, 'agent.json'), '--name', 'homepc'], { cwd: home, env: { PATH: process.env.PATH, HOME: home, SHELL: '/bin/bash', LANG: 'C.UTF-8' } });
+    agent = inNet('home-pc', AGENT_RUN[0], [...AGENT_RUN.slice(1), py, '--pair', code, '--config', path.join(home, 'agent.json'), '--name', 'homepc'], { cwd: home, env: { PATH: AGENT_PATH, HOME: home, SHELL: '/bin/bash', LANG: 'C.UTF-8' } });
     agent.stdout.on('data', (d) => { agentLog += d; }); agent.stderr.on('data', (d) => { agentLog += d; });
     check('A computer at home is paired', await waitFor(h, (r) => /homepc \(.*\) is paired and connected/.test(r.querySelector('.gsh-out').innerText), null, 20000), agentLog);
     // (hm, sm: the microphone allowed there. Browsers then give their address, the same .23 in both homes, instead of a one-time name.)

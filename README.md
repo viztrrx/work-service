@@ -833,6 +833,12 @@ The admin shell can open a real terminal on **your own computer** (a laptop or d
    ```
 3. The shell says when it's connected. From then on, `python3 saints-agent.py` connects it again, and `python3 saints-agent.py --install` starts it with the computer (a systemd user service on Linux, a LaunchAgent on a Mac, the Startup folder on Windows).
 
+**On a Mac:**
+
+- Python from [python.org](https://www.python.org/downloads/) comes without the list of certificate authorities it needs for secure connections, so other Python programs fail with `CERTIFICATE_VERIFY_FAILED` until you run *Install Certificates.command* (Applications → Python 3.x). The agent doesn't need that: it uses the Mac's own list. The server's certificate is always checked.
+- With `--install`, the Mac asks whether Python may find devices on your local network: press **Allow**, or `scan` can't use that Mac. Later: System Settings → Privacy & Security → Local Network. Started from Terminal, it needs no permission.
+- `get` uses [Homebrew](https://brew.sh); without it, `get brew` first. `get git` without Homebrew installs Apple's Command Line Tools (a window opens on the Mac itself).
+
 ![pair: the code, the commands to run on the computer, and the buttons](docs/screenshots/20-terminal/02-pair.png)
 
 **Then:**

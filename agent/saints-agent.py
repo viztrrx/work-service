@@ -25,9 +25,13 @@ one, else you get a simple line-by-line shell.
 import argparse
 import base64
 import codecs
+import errno
 import getpass
+import glob
 import hashlib
 import hmac
+import http.client
+import importlib
 import ipaddress
 import json
 import os
@@ -50,9 +54,10 @@ import urllib.parse
 import urllib.request
 import zlib
 
-VERSION = '1.2.0'
+VERSION = '1.2.1'
 DEFAULT_SERVER = ''
 WINDOWS = os.name == 'nt'
+MAC = sys.platform == 'darwin'
 KEEP_DETACHED_S = 15 * 60       # a terminal nobody looks at keeps running this long
 REPLAY_BYTES = 256 * 1024       # what a terminal shows again when it is reopened
 UNACKED_MAX = 2 * 1024 * 1024   # output in flight before a program has to wait
@@ -105,11 +110,62 @@ class WSError(Exception):
         self.body = body
 
 
+# Where systems keep the certificate authorities they trust (a Mac: the first).
+TRUST_FILES = ['/etc/ssl/cert.pem', '/etc/ssl/certs/ca-certificates.crt', '/etc/pki/tls/certs/ca-bundle.crt', '/etc/ssl/ca-bundle.pem',
+               '/opt/homebrew/etc/ca-certificates/cert.pem', '/usr/local/etc/ca-certificates/cert.pem']
+MAC_ROOTS = '/System/Library/Keychains/SystemRootCertificates.keychain'
+
+
+def knows_authorities(ctx):
+    if ctx.cert_store_stats().get('x509_ca'):
+        return True
+    try:   # a folder of them is only read when one is needed
+        return any(re.match(r'^[0-9a-f]{8}\.\d+$', n) for n in os.listdir(ssl.get_default_verify_paths().capath or ''))
+    except OSError:
+        return False
+
+
 def ssl_context():
+    """The server's certificate is always checked. Python from python.org comes to a Mac
+    without any list of authorities to check it against (until its “Install
+    Certificates.command” is run), and then no secure connection works: so the
+    system's own list is used, the one curl goes by."""
     ctx = ssl.create_default_context()
     if os.environ.get('SAINTS_AGENT_CA'):
         ctx.load_verify_locations(os.environ['SAINTS_AGENT_CA'])
+
+    def add(**where):
+        try:
+            ctx.load_verify_locations(**where)
+        except (OSError, ValueError):   # (ssl.SSLError is an OSError)
+            pass
+    if MAC or not knows_authorities(ctx):
+        for f in TRUST_FILES:
+            if os.path.isfile(f):
+                add(cafile=f)
+        pem = run_quiet(['security', 'find-certificate', '-a', '-p', MAC_ROOTS]) if MAC else ''
+        if pem:
+            add(cadata=pem)
+    if not knows_authorities(ctx):   # Mozilla's list, which pip brings
+        for name in ('certifi', 'pip._vendor.certifi'):
+            try:
+                add(cafile=importlib.import_module(name).where())
+                break
+            except Exception:  # noqa: BLE001 (not here)
+                pass
     return ctx
+
+
+def why(e):
+    """What went wrong with a connection, in words."""
+    if isinstance(e, urllib.error.URLError) and isinstance(e.reason, Exception):
+        e = e.reason
+    if isinstance(e, ssl.SSLCertVerificationError):
+        return ('this Python can’t confirm the server’s certificate: %s.%s If that doesn’t help, check this computer’s date and time, and whether a filter or an antivirus looks into secure connections'
+                % (getattr(e, 'verify_message', '') or e, ' Open Applications → Python %d.%d, double-click “Install Certificates.command”, then try again.' % sys.version_info[:2] if MAC else ''))
+    if isinstance(e, socket.gaierror):
+        return 'the server’s address wasn’t found. Is this computer online?'
+    return str(e) or e.__class__.__name__
 
 
 def proxy_for(scheme, host):
@@ -320,7 +376,7 @@ def login_shell():
 def utf8_locale(env):
     if any('UTF-8' in (env.get(k) or '').upper() or 'UTF8' in (env.get(k) or '').upper() for k in ('LC_ALL', 'LC_CTYPE', 'LANG')):
         return
-    env['LANG'] = 'en_US.UTF-8' if sys.platform == 'darwin' else 'C.UTF-8'
+    env['LANG'] = 'en_US.UTF-8' if MAC else 'C.UTF-8'
 
 
 class Session:
@@ -634,7 +690,7 @@ MDNS_TYPES = ['_services._dns-sd._udp', '_http._tcp', '_esphomelib._tcp', '_ardu
 
 def run_quiet(argv, timeout=4):
     try:
-        return subprocess.run(argv, capture_output=True, text=True, timeout=timeout, errors='replace').stdout
+        return subprocess.run(argv, capture_output=True, text=True, timeout=timeout, errors='replace', stdin=subprocess.DEVNULL).stdout
     except (OSError, subprocess.SubprocessError):
         return ''
 
@@ -850,6 +906,25 @@ def browser_here(ice):
     return None
 
 
+def lan_blocked():
+    """Does this Mac keep the agent from its local network? macOS lets programs run in
+    Terminal use it, but one started at login needs the person's permission. This
+    also makes the Mac ask for it."""
+    if not MAC:
+        return False
+    for gw in default_gateways():   # the router is there (the agent is online): "no route" to it means not allowed
+        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        try:
+            s.sendto(b'', (gw, 9))
+        except OSError as e:
+            if e.errno == errno.EHOSTUNREACH:
+                return True
+        finally:
+            s.close()
+    return False
+
+
+LAN_BLOCKED = 'This Mac doesn\u2019t let the agent use its local network yet. On the Mac, open System Settings \u2192 Privacy & Security \u2192 Local Network, turn on Python, then scan again.'
 NOT_HERE = 'This computer isn\u2019t on the Wi-Fi your device is using, so it doesn\u2019t look around for you.'
 
 
@@ -1139,8 +1214,7 @@ def http_identify(ip, port):
 
 def serial_ports():
     out = []
-    pats = ['/dev/ttyUSB*', '/dev/ttyACM*'] if sys.platform.startswith('linux') else ['/dev/cu.usbserial*', '/dev/cu.SLAB_USBtoUART*', '/dev/cu.wchusbserial*', '/dev/cu.usbmodem*'] if sys.platform == 'darwin' else []
-    import glob
+    pats = ['/dev/ttyUSB*', '/dev/ttyACM*'] if sys.platform.startswith('linux') else ['/dev/cu.usbserial*', '/dev/cu.SLAB_USBtoUART*', '/dev/cu.wchusbserial*', '/dev/cu.usbmodem*'] if MAC else []
     for p in pats:
         for dev in sorted(glob.glob(p)):
             d = {'port': dev, 'what': ''}
@@ -1237,7 +1311,7 @@ def default_gateways():
             m = re.match(r'^default via ([\d.]+)', line)
             if m:
                 gws.add(m.group(1))
-    elif sys.platform == 'darwin':
+    elif MAC:
         m = re.search(r'gateway: ([\d.]+)', run_quiet(['route', '-n', 'get', 'default']))
         if m:
             gws.add(m.group(1))
@@ -1388,7 +1462,7 @@ PM_CMD = {'apt': 'apt-get'}
 # 'prefer' puts the ways in another order. 'check': the commands that mean it's
 # installed already.
 RECIPES = {
-    'git': {'linux': 'git', 'brew': 'git', 'winget': 'Git.Git', 'choco': 'git', 'scoop': 'git'},
+    'git': {'linux': 'git', 'brew': 'git', 'mac': 'xcode-select --install', 'winget': 'Git.Git', 'choco': 'git', 'scoop': 'git'},
     'node': {'also': ['nodejs', 'node.js', 'npm', 'npx'], 'linux': 'nodejs npm', 'brew': 'node', 'winget': 'OpenJS.NodeJS.LTS', 'choco': 'nodejs-lts', 'scoop': 'nodejs-lts'},
     'python': {'also': ['python3', 'py'], 'check': ['python3', 'python', 'py'], 'apt': 'python3 python3-pip python3-venv', 'linux': 'python3 python3-pip',
                'pacman': 'python python-pip', 'apk': 'python3 py3-pip', 'brew': 'python', 'winget': 'Python.Python.3.13', 'choco': 'python', 'scoop': 'python'},
@@ -1406,7 +1480,7 @@ RECIPES = {
     'ripgrep': {'also': ['rg'], 'check': ['rg'], 'linux': 'ripgrep', 'brew': 'ripgrep', 'choco': 'ripgrep', 'scoop': 'ripgrep'},
     'fd': {'check': ['fd', 'fdfind'], 'apt': 'fd-find', 'linux': 'fd', 'brew': 'fd'},
     'sqlite': {'also': ['sqlite3'], 'check': ['sqlite3'], 'apt': 'sqlite3', 'linux': 'sqlite', 'brew': 'sqlite'},
-    'make': {'linux': 'make', 'brew': 'make'}, 'cmake': {'linux': 'cmake', 'brew': 'cmake', 'choco': 'cmake', 'scoop': 'cmake'},
+    'make': {'linux': 'make', 'brew': 'make', 'mac': 'xcode-select --install', 'prefer': ['mac', 'pm']}, 'cmake': {'linux': 'cmake', 'brew': 'cmake', 'choco': 'cmake', 'scoop': 'cmake'},
     'gcc': {'also': ['build-essential', 'cc', 'g++', 'compiler'], 'check': ['gcc', 'cc'], 'apt': 'build-essential', 'linux': 'gcc gcc-c++ make',
             'pacman': 'base-devel', 'apk': 'build-base', 'mac': 'xcode-select --install', 'prefer': ['mac', 'pm']},
     'gh': {'also': ['github', 'github-cli'], 'linux': 'gh', 'pacman': 'github-cli', 'apk': 'github-cli', 'brew': 'gh', 'winget': 'GitHub.cli', 'choco': 'gh', 'scoop': 'gh'},
@@ -1452,16 +1526,52 @@ def tool_version(path, args):
     return ''
 
 
+# On a Mac without Apple's Command Line Tools these only open a window that offers
+# them (and Java's says there is none): not installed, then, and best not run.
+MAC_STUBS = {'git', 'python3', 'pip3', 'gcc', 'cc', 'g++', 'make', 'java'}
+MAC_BIN = '/usr/bin'
+BARE_PATH = {'/usr/local/sbin', '/usr/local/bin', '/usr/sbin', '/usr/bin', '/sbin', '/bin', '/usr/games', '/usr/local/games', '/snap/bin'}
+
+
+def wide_path():
+    """Started at login, a program gets a bare PATH (on a Mac /usr/bin:/bin:/usr/sbin:/sbin):
+    no Homebrew, node or claude in it. So this adds what your own terminal has and
+    where their installers put things. Terminals opened here get it too."""
+    if WINDOWS:
+        return
+    dirs = [d for d in os.environ.get('PATH', '').split(os.pathsep) if d]
+    if set(dirs) <= BARE_PATH:
+        said = re.findall(r'^PATH=(/.*)$', run_quiet([login_shell(), '-lc', 'printf "\\nPATH=%s\\n" "$PATH"']), re.M)
+        if said:
+            dirs = said[-1].split(os.pathsep) + dirs
+    home = os.path.expanduser('~')
+    dirs += ['/opt/homebrew/bin', '/usr/local/bin'] if MAC else []
+    dirs += [os.path.join(home, d) for d in ('.local/bin', '.cargo/bin')]
+    num = lambda p: [int(n) for n in re.findall(r'\d+', p[len(home):])]   # noqa: E731 (the newest version first)
+    for pat in ('.nvm/versions/node/*/bin', 'Library/Python/*/bin'):
+        dirs += sorted(glob.glob(os.path.join(glob.escape(home), pat)), key=num, reverse=True)
+    os.environ['PATH'] = os.pathsep.join(dict.fromkeys(d for d in dirs if d))
+
+
+def find_cmd(c):
+    p = shutil.which(c)
+    if p and MAC and c in MAC_STUBS and os.path.dirname(p) == MAC_BIN:
+        there = run_quiet(['/usr/libexec/java_home'] if c == 'java' else ['xcode-select', '-p']).strip()
+        if not there or not os.path.isdir(there):
+            return None
+    return p
+
+
 def which_first(cmds):
     for c in cmds:
-        p = shutil.which(c)
+        p = find_cmd(c)
         if p:
             return c, p
     return '', ''
 
 
 def package_manager():
-    order = ['winget', 'choco', 'scoop'] if WINDOWS else (['brew'] if sys.platform == 'darwin' else list(LINUX_PMS) + ['brew'])
+    order = ['winget', 'choco', 'scoop'] if WINDOWS else (['brew'] if MAC else list(LINUX_PMS) + ['brew'])
     for pm in order:
         if shutil.which(PM_CMD.get(pm, pm)):
             return pm
@@ -1481,6 +1591,7 @@ def sudo_word():
 
 def tools():
     """What's installed here, with versions (looked up side by side: a few seconds at most)."""
+    wide_path()
     found, missing, lock = [], [], threading.Lock()
 
     def look(t):
@@ -1503,7 +1614,7 @@ def tools():
     found.sort(key=lambda x: order.get(x['name'], 999))
     missing.sort(key=lambda x: order.get(x['name'], 999))
     return {'tools': found, 'missing': missing, 'pm': package_manager(), 'root': is_root(), 'sudo': bool(sudo_word()),
-            'system': 'windows' if WINDOWS else ('mac' if sys.platform == 'darwin' else 'linux')}
+            'system': 'windows' if WINDOWS else ('mac' if MAC else 'linux')}
 
 
 def pm_line(pm, pkgs, sudo):
@@ -1540,7 +1651,21 @@ def pip_line(pkg, pm, sudo):
     if pm in LINUX_PMS or pm == 'brew':
         pipx_pkg = 'python-pipx' if pm == 'pacman' else 'pipx'
         return '%s && pipx ensurepath && pipx install %s' % (pm_line(pm, [pipx_pkg], sudo), pkg), 'pipx'
-    return '%s -m pip install --user %s' % (python_cmd(), pkg), 'pip'
+    # Python from python.org is the person's own, and its folder is one terminals
+    # look in; what --user installs on a Mac lands where they don't.
+    at = os.path.dirname(os.path.realpath(find_cmd('python3') or '/'))
+    own = MAC and '/Python.framework/Versions/' in at and os.access(at, os.W_OK)
+    return '%s -m pip install %s%s' % (python_cmd(), '' if own else '--user ', pkg), 'pip'
+
+
+def npm_line(pkg, sudo):
+    """npm install -g, with sudo where npm's folder belongs to the system (Node from nodejs.org, apt …)."""
+    lib = os.path.join(run_quiet(['npm', 'prefix', '-g'], 8).strip() or '/nowhere', 'lib')
+    lib = os.path.join(lib, 'node_modules') if os.path.isdir(os.path.join(lib, 'node_modules')) else lib
+    return '%snpm install -g %s' % (sudo if os.path.isdir(lib) and not os.access(lib, os.W_OK) else '', pkg)
+
+
+NO_BREW = 'On a Mac %s comes from Homebrew, which isn’t installed here. Get that first: get brew'
 
 
 def plan(args):
@@ -1549,8 +1674,9 @@ def plan(args):
     force = bool(args.get('force'))
     if not raw:
         raise ValueError('Install what? For example: get git, get node, get pip:esptool, get npm:typescript')
+    wide_path()
     pm, sudo = package_manager(), sudo_word()
-    system = 'windows' if WINDOWS else ('mac' if sys.platform == 'darwin' else 'linux')
+    system = 'windows' if WINDOWS else ('mac' if MAC else 'linux')
     way, _, pkg = raw.partition(':') if ':' in raw and raw.split(':', 1)[0].lower() in WAYS else ('', '', raw)
     way = way.lower()
     if not PKG_RE.match(pkg):
@@ -1561,7 +1687,7 @@ def plan(args):
         if way == 'npm':
             if not shutil.which('npm'):
                 raise ValueError('npm isn’t installed here. Get it first: get node')
-            out.update(cmd='npm install -g %s' % pkg, how='npm')
+            out.update(cmd=npm_line(pkg, sudo), how='npm')
         elif way in ('pip', 'pipx'):
             line, how = pip_line(pkg, pm, sudo)
             out.update(cmd=line, how=how)
@@ -1583,6 +1709,8 @@ def plan(args):
     r = RECIPES.get(key) if key else None
     if not r:   # not one we know: ask the installer for a package of that name
         if not pm:
+            if system == 'mac':
+                raise ValueError(NO_BREW % pkg)
             raise ValueError('There’s no installer on this computer that this knows (apt, dnf, pacman, brew, winget …).')
         out.update(cmd=pm_line(pm, [pkg], '' if pm == 'brew' else sudo), how=pm, guess=True,
                    note='Not one this knows: asking %s for a package called “%s”. Other ways: get npm:%s, get pip:%s' % (pm, pkg, pkg, pkg))
@@ -1608,7 +1736,7 @@ def plan(args):
                 out.update(cmd=pm_line(pm, names.split(), '' if pm in ('brew', 'winget', 'choco', 'scoop') else sudo), how=pm)
                 return out
         elif w == 'npm' and r.get('npm') and shutil.which('npm'):
-            out.update(cmd='npm install -g %s' % r['npm'], how='npm')
+            out.update(cmd=npm_line(r['npm'], sudo), how='npm')
             return out
         elif w == 'pip' and r.get('pip'):
             line, how = pip_line(r['pip'], pm, sudo)
@@ -1616,6 +1744,8 @@ def plan(args):
             return out
         elif w == 'mac' and r.get('mac') and system == 'mac':
             out.update(cmd=r['mac'], how='macOS')
+            if 'xcode-select' in r['mac']:
+                out['note'] = 'A window opens on the Mac itself: press Install there. It brings git, make and a C compiler.'
             return out
         elif w == 'unix' and r.get('unix') and not WINDOWS:
             out.update(cmd=r['unix'], how='its installer')
@@ -1625,6 +1755,8 @@ def plan(args):
             return out
     if r.get('npm') and not shutil.which('npm'):
         raise ValueError('%s comes from npm, which isn’t installed here. Get it first: get node' % key)
+    if system == 'mac' and not pm and r.get('brew'):
+        raise ValueError(NO_BREW % key)
     raise ValueError(r.get('note') or ('This doesn’t know how to install %s on this computer%s.' % (key, (' (it has %s)' % pm) if pm else '')))
 
 
@@ -1663,7 +1795,7 @@ class Agent:
         for ip, _ in local_networks():
             ips.append(ip)
         osname = platform.system()
-        if sys.platform == 'darwin':
+        if MAC:
             osname = 'macOS ' + platform.mac_ver()[0]
         elif sys.platform.startswith('linux'):
             try:
@@ -1758,7 +1890,7 @@ class Agent:
             raise ValueError('The cloud computer is in a data center: it can\u2019t see your Wi-Fi.')
         at = browser_here(args.get('ice'))
         if not at:
-            raise ValueError(NOT_HERE)
+            raise ValueError(LAN_BLOCKED if lan_blocked() else NOT_HERE)
         return at
 
     def answer(self, m):
@@ -1773,6 +1905,8 @@ class Agent:
             elif op == 'near':
                 at = None if self.no_lan or self.cloud else browser_here(args.get('ice'))
                 result = {'near': bool(at), **({'ip': at['ip'], 'me': at['me'], 'net': str(at['net'])} if at else {})}
+                if not at and not self.no_lan and lan_blocked():
+                    result['blocked'] = LAN_BLOCKED
             elif op == 'http':
                 if self.no_lan:
                     raise ValueError('Requests to devices are turned off on this computer (--no-lan).')
@@ -1893,14 +2027,14 @@ class Agent:
                 delay = min(60, delay * 2)
                 continue
             except (OSError, ssl.SSLError) as e:
-                if isinstance(e, ssl.SSLCertVerificationError) and sys.platform == 'darwin':
-                    log('Python can’t check the Worker’s certificate. Run “Install Certificates.command” in your Python folder (Applications → Python 3.x), then start again.')
-                log('can’t connect (%s); trying again in %ds' % (e, delay))
+                log('can’t connect (%s); trying again in %ds' % (why(e), delay))
                 time.sleep(delay + random.random())
                 delay = min(60, delay * 2)
                 continue
             self.ws, self.last_heard, delay = ws, time.time(), 1
             log(('connected to %s as “%s”. Open the shell in the console and type: ssh' if first else 'connected again to %s (“%s”)') % (server, self.cfg.get('name', '')))
+            if first and not self.no_lan:
+                threading.Thread(target=lambda: lan_blocked() and log(LAN_BLOCKED), daemon=True).start()
             first = False
             self.hello()
             threading.Thread(target=self.heartbeat, args=(ws,), daemon=True).start()
@@ -1953,9 +2087,15 @@ def install(cfg_path):
         ok = subprocess.run(['systemctl', '--user', 'daemon-reload']).returncode == 0 and subprocess.run(['systemctl', '--user', 'enable', '--now', 'saints-agent']).returncode == 0
         log('installed %s%s' % (unit, '' if ok else ' (systemctl didn’t start it: start it with  systemctl --user start saints-agent)'))
         log('to keep it running while you are logged out:  loginctl enable-linger %s' % getpass.getuser())
-    elif sys.platform == 'darwin':
+    elif MAC:
         plist = os.path.expanduser('~/Library/LaunchAgents/com.saints-service.agent.plist')
         os.makedirs(os.path.dirname(plist), exist_ok=True)
+        # What starts at login may not read these folders: then it runs from a copy.
+        if any(script.startswith(os.path.expanduser(d)) for d in ('~/Downloads/', '~/Documents/', '~/Desktop/')):
+            copy = os.path.join(os.path.dirname(os.path.abspath(cfg_path)), 'saints-agent.py')
+            os.makedirs(os.path.dirname(copy), exist_ok=True)
+            shutil.copyfile(script, copy)
+            script = copy
         with open(plist, 'w') as f:
             f.write('<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">\n'
                     '<plist version="1.0"><dict><key>Label</key><string>com.saints-service.agent</string><key>ProgramArguments</key><array>'
@@ -1965,6 +2105,7 @@ def install(cfg_path):
         subprocess.run(['launchctl', 'unload', plist], capture_output=True)
         subprocess.run(['launchctl', 'load', '-w', plist])
         log('installed %s (its log: /tmp/saints-agent.log)' % plist)
+        log('if the Mac asks whether Python may find devices on your local network, press Allow: scan needs it. (Later: System Settings → Privacy & Security → Local Network.)')
     elif WINDOWS:
         startup = os.path.join(os.environ.get('APPDATA', ''), 'Microsoft', 'Windows', 'Start Menu', 'Programs', 'Startup', 'saints-agent.bat')
         pyw = py.replace('python.exe', 'pythonw.exe') if os.path.exists(py.replace('python.exe', 'pythonw.exe')) else py
@@ -1979,7 +2120,7 @@ def uninstall():
     if sys.platform.startswith('linux'):
         subprocess.run(['systemctl', '--user', 'disable', '--now', 'saints-agent'])
         p = os.path.expanduser('~/.config/systemd/user/saints-agent.service')
-    elif sys.platform == 'darwin':
+    elif MAC:
         p = os.path.expanduser('~/Library/LaunchAgents/com.saints-service.agent.plist')
         subprocess.run(['launchctl', 'unload', p], capture_output=True)
     elif WINDOWS:
@@ -2081,7 +2222,11 @@ def main():
         if not server:
             log('which Worker? Add --server https://…workers.dev')
             return 1
-        status, d = post_json(server + '/term/pair', {'code': a.pair, 'host': socket.gethostname(), 'os': platform.system(), 'v': VERSION, 'name': a.name or ''})
+        try:
+            status, d = post_json(server + '/term/pair', {'code': a.pair, 'host': socket.gethostname(), 'os': platform.system(), 'v': VERSION, 'name': a.name or ''})
+        except (OSError, http.client.HTTPException, ValueError) as e:
+            log('pairing didn’t work, and the code isn’t used up: %s' % why(e))
+            return 1
         if status != 200 or not d.get('ok'):
             log('pairing didn’t work: %s' % (d.get('error') or 'HTTP %d' % status))
             return 1

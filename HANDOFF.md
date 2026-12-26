@@ -67,6 +67,13 @@ list (rounds 1–3) was finished and pushed.
     check must say it's "controlled" (else 487 half the time). Aborted requests
     keep two sockets each trying, of 256: `lanSweep()` checks there's room, or
     everything looks empty. Not tried: Safari, Firefox, Windows, Mac, a phone.
+  - **Macs** (agent 1.2.1): python.org's Python has no certificate authorities,
+    so `ssl_context()` adds the system's (never unverified). What launchd starts
+    has a bare PATH: `wide_path()`. Apple's stand-ins in /usr/bin aren't tools:
+    `find_cmd()`. A LaunchAgent needs the Local Network permission (Apple's
+    TN3179), Terminal doesn't: `lan_blocked()` guesses from EHOSTUNREACH to the
+    router. Tested with `tests/fixtures/as-mac.py` on Linux (`AGENT_MAC=1
+    AGENT_PYTHON=python3.15 node tests/browser/own-computer.mjs`), not on a Mac.
   - Who: the Worker gate is the same as Spotify's (verified owner/admin, app or
     `Origin: null`). Each account sees only its own computers. Audit actions:
     `term_pair_code`, `term_paired`, `term_open`, `term_scan`, `term_lan`,

@@ -238,6 +238,13 @@ test('claude draws the same screen', { skip: !TMUX || spawnSync('claude', ['--ve
   assert.ok(lines(t).some((l) => /claude|Claude/.test(l)), 'its screen is there');
 });
 
+test('vim’s questions about keys get no answer: one that comes after vim has quit would be typed into the shell', () => {
+  const t = term();
+  for (const k of ['6b36', '4632', '2531', '544e;436f']) t.write('\x1bP+q' + k + '\x1b\\');
+  assert.deepEqual(t.replies, []);
+  t.write('\x1bP$qm\x1b\\ok'); assert.deepEqual(t.replies, ['\x1bP1$r0m\x1b\\'], 'other questions still do');
+});
+
 test('the copy in script.js is identical to web/vt.js', () => {
   const mod = fs.readFileSync(new URL('../web/vt.js', import.meta.url), 'utf8');
   const lib = mod.slice(mod.indexOf('// ---- Terminal (vt) ----'), mod.indexOf('// ---- end of the copied block ----')).trim();
