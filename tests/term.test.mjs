@@ -3,14 +3,15 @@
 // agent/saints-agent.py), and the agent's own parts that decide things: which
 // addresses count as home, how an mDNS answer is read, what a device is
 // guessed to be, and that requests to devices stay at home.
-// (The whole path, with a real agent and a browser: tests/browser/terminal.mjs.)
+// (The whole path, with a real agent and a browser: tests/browser/own-computer.mjs.)
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { pairCode, makeTicket, readTicket, agentScript, userKey, TERM_TICKET_MS } from '../web/term.js';
+import os from 'node:os';
+import { pairCode, makeTicket, readTicket, agentScript, userKey, cloudUrl, TERM_TICKET_MS } from '../web/term.js';
 import AGENT_PY from '../web/agent.generated.js';
 import { agentModule } from '../scripts/embed-agent.mjs';
 
@@ -141,4 +142,99 @@ test('the agent’s command line: --help, --version, and --scan --json for progr
   const help = execFileSync('python3', ['-I', AGENT, '--help'], { encoding: 'utf8' });
   for (const f of ['--pair', '--install', '--uninstall', '--no-shell', '--no-lan', '--scan', '--json']) assert.ok(help.includes(f), f);
   assert.match(execFileSync('python3', ['-I', AGENT, '--version'], { encoding: 'utf8' }), /^saints-agent \d+\.\d+\.\d+/);
+});
+
+test('tickets for the cloud computer say so, and a terminal’s say nothing', async () => {
+  const now = Date.now();
+  assert.equal((await readTicket(env, await makeTicket(env, 'ivan', ID, now, 'cloud-start'), now)).p, 'cloud-start');
+  assert.equal((await readTicket(env, await makeTicket(env, 'ivan', ID, now), now)).p, undefined);
+});
+
+test('the cloud Worker’s address: CLOUD_URL, else saints-cloud next to this Worker on workers.dev', () => {
+  const at = (u) => new URL(u);
+  assert.equal(cloudUrl({}, at('https://donnajbe.viztrrx.workers.dev/term/cloud')), 'https://saints-cloud.viztrrx.workers.dev');
+  assert.equal(cloudUrl({ CLOUD_URL: 'https://box.example.com/' }, at('https://donnajbe.viztrrx.workers.dev/')), 'https://box.example.com');
+  assert.equal(cloudUrl({}, at('https://saints.example.com/')), '', 'not on workers.dev: only when set');
+  assert.equal(cloudUrl({}, at('http://127.0.0.1:8787/')), '');
+  assert.equal(cloudUrl({ CLOUD_URL: 'javascript:alert(1)' }, at('https://a.b.workers.dev/')), '');
+  assert.equal(cloudUrl({ CLOUD_URL: 'https://x.example.com/path' }, at('https://a.b.workers.dev/')), '', 'an origin, nothing more');
+});
+
+// get: the agent's plan, on computers made of stand-in programs (only what's
+// on PATH counts), as root and not.
+function fakePc(progs) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'saints-fakepc-'));
+  for (const [name, out] of Object.entries(progs)) fs.writeFileSync(path.join(dir, name), `#!/bin/sh\necho "${out || name + ' 1.2.3'}"\n`, { mode: 0o755 });
+  return dir;
+}
+const plan = (dir, names, { root = true, windows = false } = {}) => JSON.parse(execFileSync('/usr/bin/python3', ['-I', '-c', `import importlib.util, json, os
+spec = importlib.util.spec_from_file_location('agent', ${JSON.stringify(AGENT)})
+A = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(A)
+A.is_root = lambda: ${root ? 'True' : 'False'}
+A.WINDOWS = ${windows ? 'True' : 'False'}
+out = {}
+for n in ${JSON.stringify(names)}:
+    try:
+        out[n] = A.plan({'name': n.replace(' --force', ''), 'force': n.endswith('--force')})
+    except ValueError as e:
+        out[n] = {'error': str(e)}
+print(json.dumps(out))`], { encoding: 'utf8', env: { PATH: dir, HOME: dir }, timeout: 30000 }));
+
+test('get on Debian or Ubuntu: apt, with sudo when not root; what’s there already says so', () => {
+  const dir = fakePc({ 'apt-get': 'apt 2.8.4 (amd64)', sudo: '', git: 'git version 2.43.0', npm: '10.9.9' });
+  const r = plan(dir, ['git', 'git --force', 'node', 'python', 'pip', 'fd', 'gcc', 'gh', 'docker', 'typescript', 'npm:typescript', 'pip:esptool', 'esptool', 'cowsay', 'claude', 'rust', 'apt:ffmpeg', 'brew:wget', 'bad;rm', ''], { root: false });
+  assert.equal(r.git.cmd, ''); assert.equal(r.git.have, '2.43.0');
+  assert.equal(r['git --force'].cmd, 'sudo apt-get update && sudo apt-get install -y git');
+  assert.equal(r.node.cmd, 'sudo apt-get update && sudo apt-get install -y nodejs npm');
+  assert.equal(r.python.cmd, 'sudo apt-get update && sudo apt-get install -y python3 python3-pip python3-venv');
+  assert.equal(r.pip.cmd, 'sudo apt-get update && sudo apt-get install -y python3-pip');
+  assert.equal(r.fd.cmd, 'sudo apt-get update && sudo apt-get install -y fd-find');
+  assert.equal(r.gcc.cmd, 'sudo apt-get update && sudo apt-get install -y build-essential');
+  assert.equal(r.gh.cmd, 'sudo apt-get update && sudo apt-get install -y gh');
+  assert.equal(r.docker.cmd, 'sudo apt-get update && sudo apt-get install -y docker.io');
+  assert.equal(r.typescript.cmd, 'npm install -g typescript'); assert.equal(r['npm:typescript'].cmd, 'npm install -g typescript');
+  assert.equal(r['pip:esptool'].cmd, 'sudo apt-get update && sudo apt-get install -y pipx && pipx ensurepath && pipx install esptool', 'pipx first (PEP 668)');
+  assert.equal(r.esptool.cmd, r['pip:esptool'].cmd);
+  assert.equal(r.cowsay.cmd, 'sudo apt-get update && sudo apt-get install -y cowsay'); assert.equal(r.cowsay.guess, true); assert.match(r.cowsay.note, /Not one this knows/);
+  assert.equal(r.claude.cmd, 'curl -fsSL https://claude.ai/install.sh | bash');
+  assert.match(r.rust.cmd, /^curl --proto '=https' --tlsv1\.2 -sSf https:\/\/sh\.rustup\.rs \| sh$/);
+  assert.equal(r['apt:ffmpeg'].cmd, 'sudo apt-get update && sudo apt-get install -y ffmpeg');
+  assert.match(r['brew:wget'].error, /brew isn’t on this computer\. It uses apt: get apt:wget/);
+  assert.match(r['bad;rm'].error, /characters/); assert.match(r[''].error, /Install what\?/);
+});
+
+test('…as root (the cloud computer): no sudo; with pipx already there it’s used as is', () => {
+  const r = plan(fakePc({ 'apt-get': '', pipx: '1.7.1', npm: '' }), ['jq', 'pip:esptool', 'npm:pnpm']);
+  assert.equal(r.jq.cmd, 'apt-get update && apt-get install -y jq');
+  assert.equal(r['pip:esptool'].cmd, 'pipx install esptool');
+  assert.equal(r['npm:pnpm'].cmd, 'npm install -g pnpm');
+});
+
+test('get on Fedora, Arch, Alpine and a Mac with Homebrew', () => {
+  assert.equal(plan(fakePc({ dnf: '' }), ['go']).go.cmd, 'dnf install -y golang');
+  assert.equal(plan(fakePc({ pacman: '' }), ['gh']).gh.cmd, 'pacman -S --needed --noconfirm github-cli');
+  assert.equal(plan(fakePc({ apk: '' }), ['gcc']).gcc.cmd, 'apk add build-base');
+  const mac = plan(fakePc({ brew: '' }), ['node', 'pnpm', 'cowsay'], { root: false });
+  assert.equal(mac.node.cmd, 'brew install node', 'brew never with sudo'); assert.equal(mac.pnpm.cmd, 'brew install pnpm'); assert.equal(mac.cowsay.cmd, 'brew install cowsay');
+});
+
+test('get on Windows: winget, with its ids; Claude Code from winget', () => {
+  const r = plan(fakePc({ winget: 'v1.9' }), ['git', 'node', 'python', 'claude', 'gh'], { windows: true });
+  const w = (id) => 'winget install --id ' + id + ' -e --accept-source-agreements --accept-package-agreements';
+  assert.equal(r.git.cmd, w('Git.Git')); assert.equal(r.node.cmd, w('OpenJS.NodeJS.LTS')); assert.equal(r.python.cmd, w('Python.Python.3.13'));
+  assert.equal(r.claude.cmd, w('Anthropic.ClaudeCode')); assert.equal(r.gh.cmd, w('GitHub.cli'));
+});
+
+test('get with no installer at all says so; npm tools say to get node first', () => {
+  const r = plan(fakePc({}), ['cowsay', 'typescript', 'npm:typescript']);
+  assert.match(r.cowsay.error, /no installer/); assert.match(r.typescript.error, /get node/); assert.match(r['npm:typescript'].error, /get node/);
+});
+
+test('tools: what’s on PATH, with the version number alone, and the installer', () => {
+  const dir = fakePc({ git: 'git version 2.43.0', node: 'v24.1.0', python3: 'Python 3.13.5', 'apt-get': 'apt 2.8.4 (amd64)' });
+  const r = JSON.parse(execFileSync('/usr/bin/python3', ['-I', AGENT, '--tools', '--json'], { encoding: 'utf8', env: { PATH: dir, HOME: dir }, timeout: 30000 }));
+  assert.deepEqual(r.tools.map((t) => [t.cmd, t.version]), [['git', '2.43.0'], ['node', '24.1.0'], ['python3', '3.13.5'], ['apt-get', '2.8.4']]);
+  assert.equal(r.pm, 'apt'); assert.equal(r.system, 'linux');
+  assert.ok(r.missing.some((m) => m.cmd === 'npm'));
 });

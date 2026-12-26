@@ -1,0 +1,31 @@
+// The cloud computer's Worker (see worker.js and README.md, "A cloud computer").
+// Deployed apart from the site's Worker: from this folder, where Docker runs
+// (npx wrangler deploy builds the Dockerfile), or as a second Workers Build
+// whose root directory is cloud/. Needs the Workers Paid plan.
+{
+  "$schema": "../node_modules/wrangler/config-schema.json",
+  "name": "saints-cloud",
+  "main": "worker.js",
+  "compatibility_date": "2026-09-01",
+  // Its calls to the site's Worker go out like any other site's would.
+  "compatibility_flags": ["global_fetch_strictly_public"],
+  "workers_dev": true,
+  "vars": {
+    // The site's Worker, which says whose computer to start (it must be this one's).
+    "SERVER": "https://donnajbe.viztrrx.workers.dev",
+    // How big: lite, basic, standard-1 (½ CPU, 4 GB memory, 8 GB disk), standard-2 …
+    "INSTANCE": "standard-1",
+    // With nothing typed and nothing printed for this long, it saves its files and stops.
+    "IDLE_MINUTES": "30"
+  },
+  "containers": [
+    {
+      "class_name": "CloudBox",
+      "scheduling_policy": "durable_object",
+      "images": { "box": { "dockerfile": "./Dockerfile" } }
+    }
+  ],
+  "durable_objects": { "bindings": [{ "name": "BOX", "class_name": "CloudBox" }] },
+  "migrations": [{ "tag": "cloud-box-v1", "new_sqlite_classes": ["CloudBox"] }],
+  "observability": { "enabled": true }
+}

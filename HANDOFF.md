@@ -11,9 +11,38 @@ list (rounds 1–3) was finished and pushed.
 ## 0. Read this first
 
 ### Status right now
-- **Terminal on your own computer, LAN scan, file updates (2026-12-26)**, on
-  branch `claude/jolly-cerf-rht3fv`; not in `main` until the owner says so.
-  README: "A terminal on your own computer" (#own-computer), "offline file →
+- **Command-line tools and the cloud computer (2026-12-26)**, on branch
+  `claude/jolly-cerf-rht3fv`; not in `main` until the owner says so. README:
+  "Installing tools" (#get-tools), "A cloud computer" (#cloud-computer).
+  - Agent (1.1.0): ask ops `tools` (TOOLS list, versions read side by side)
+    and `plan` (RECIPES + the computer's installer; `npm:`/`pip:`/`apt:`…
+    prefixes; unknown names go to the installer as they are, `guess: true`).
+    `get` in the console runs the plan's command in a terminal there (sudo
+    prompts stay on that computer). `--tools`, `--plan NAME` on the command
+    line. A started command is typed once the shell has gone quiet.
+  - Cloud: `cloud/` is a second Worker, `saints-cloud` (Cloudflare Containers,
+    `ctx.container`, one CloudBox DO per cloud agent id; needs Workers Paid and
+    Docker or a Workers Build with root `cloud`). NOT deployed by the main
+    build; the site works without it (`cloud` says it isn't set up).
+  - Flow: console → main `/term/cloud {op}` (status/start/stop/reset; KV
+    `termcloud:<user>`, a `termagent:` rec with `cloud: true`) → a ticket with
+    purpose `cloud-start`/`cloud-reset` (`/term/ws` refuses tickets with a
+    purpose) → the browser POSTs it to the cloud Worker → it redeems at main
+    `/term/cloud/redeem` (public, one use via the hub's nonces) → main rotates
+    the key (kept in the hub's storage, `cloud-set`/`cloud-auth`; the agent
+    key is `c-<b64 user>.<key>`) → the container starts with SAINTS_* env and
+    runs `agent.py --cloud` (start.sh downloads it from main each start).
+  - Keep-alive: the agent pings cloud `/ping` every 4 min (10 min inactivity
+    timeout); after IDLE_MINUTES (30) with no input/output it POSTs `/save`
+    (snapshotContainer) and exits. `cloud stop` = hub `/shutdown` → agent
+    saves and exits. Restore: `start({containerSnapshot})`, reruns start.sh.
+  - Tests: `tests/cloud.test.mjs` (8, a fake container),
+    `tests/browser/own-computer.mjs` part `cloud` (cloud/worker.js in Node,
+    the agent as a process; `CLOUD_DOCKER=<image>` for real containers: it
+    passed with an image from cloud/Dockerfile minus its apt step, which this
+    sandbox can't reach). The production image's apt step was not built here.
+- **Terminal on your own computer, LAN scan, file updates (2026-12-26)**,
+  merged to `main` (viztrrx/work-service PR 9) and deployed. README: "A terminal on your own computer" (#own-computer), "offline file →
   Updating".
   - Pieces: `web/vt.js` (the emulator, no DOM; script.js has a verbatim copy
     between `// ---- vt (copy of web/vt.js` and `// ---- end vt ----`, which
@@ -37,7 +66,7 @@ list (rounds 1–3) was finished and pushed.
     `saints_file_update_snooze`, not `gpa_`: those are swapped per profile).
   - New binding + migration in wrangler.jsonc (`TERM_HUB`, `term-hub-v1`).
   - Tests: `tests/vt.test.mjs` (17, incl. tmux comparisons), `tests/term.test.mjs`
-    (9), `tests/browser/own-computer.mjs` (app, file, phone: a real agent, vim,
+    (9), `tests/browser/own-computer.mjs` (app, file, phone, cloud: a real agent, vim,
     claude, scan, a stand-in ESP32). Files downloaded before this change have
     no version: they need one manual download.
 - **Player buttons and the admin shell (2026-12-26)**, on the session branch;
