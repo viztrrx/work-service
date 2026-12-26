@@ -20,6 +20,7 @@ import path from 'node:path';
 import { createRequire } from 'node:module';
 import { serve, launch, ROOT, HOST_PAGE } from './harness.mjs';
 import { startEnv } from './env.mjs';
+import { pointAtWorker } from '../../web/offline.js';
 
 const OUT = process.argv[2] || 'playlists-out';
 fs.mkdirSync(OUT, { recursive: true });
@@ -63,7 +64,7 @@ const stub = await serve((rq, rs) => {
 });
 const S = `http://127.0.0.1:${stub.port}`;
 
-const scriptHost = await serve((rq, rs) => { rs.setHeader('Content-Type', 'text/plain'); rs.end(fs.readFileSync(path.join(ROOT, 'script.js'))); });
+const scriptHost = await serve((rq, rs) => { rs.setHeader('Content-Type', 'text/plain'); rs.end(code); });
 const YT_KEY = 'yt-key-test';
 const env = await startEnv({ extraEnv: { ADMIN_TOKEN: ADMIN, CONSOLE_SCRIPT_URL: `http://127.0.0.1:${scriptHost.port}/script.js`, SPOTIFY_WEB: S + '/spotify', APPLE_MUSIC_WEB: S + '/apple', YOUTUBE_API: S + '/youtube', YOUTUBE_API_KEY: YT_KEY } });
 const site = await serve((rq, rs) => { rs.setHeader('Content-Type', 'text/html'); rs.end(HOST_PAGE.replace('Some ordinary page', 'A school website')); });
@@ -73,7 +74,7 @@ const R = (page, fn, arg) => page.evaluate(([f, a]) => (0, eval)(f)(document.get
 const run = Date.now().toString(36).slice(-4);
 const ANA = 'ana' + run, KJ = 'kj' + run;
 const sr = (sel) => `#gpa-root-host >> ${sel}`;
-const code = fs.readFileSync(path.join(ROOT, 'script.js'), 'utf8');
+const code = pointAtWorker(fs.readFileSync(path.join(ROOT, 'script.js'), 'utf8'), env.workerUrl);
 const waitFor = (page, fnSrc, arg, ms = 15000) => page.waitForFunction(([src, a]) => (0, eval)(src)(document.getElementById('gpa-root-host').shadowRoot, a), [String(fnSrc), arg], { timeout: ms, polling: 100 }).then(() => true, () => false);
 const shot = (page, name) => page.screenshot({ path: path.join(OUT, name) });
 const track = (page) => { page._errors = []; page.on('pageerror', (e) => page._errors.push(String(e))); return page; };
