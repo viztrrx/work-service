@@ -52,3 +52,21 @@ test('local engine: the committed copy is a built engine', () => {
   assert.ok(committed.includes('SaintsLocalProxy') && committed.includes('saintsLocalFrame'));
   assert.ok(committed.length > 1_000_000 && committed.length < 8 * 1024 * 1024);
 });
+
+// An old file (Origin: null) fetches the new one itself, so every answer has to be readable from there.
+test('the file and its version answer directly, with CORS, also when they fail', async () => {
+  const real = globalThis.fetch;
+  const ask = (path, up) => { globalThis.fetch = async (u) => (String(u) === CONSOLE_SCRIPT_SRC ? up() : new Response('nope', { status: 404 })); return offlineRoute(new Request('https://w.example' + path, { headers: { Origin: 'null' } }), {}); };
+  try {
+    for (const path of ['/download/version?have=0123', '/download/saints-service.html']) {
+      const ok = await ask(path, () => new Response(script));
+      assert.equal(ok.status, 200, path + ': no redirect');
+      assert.equal(ok.headers.get('access-control-allow-origin'), '*');
+      assert.match(ok.headers.get('access-control-expose-headers'), /X-Saints-File-Version/);
+      assert.match(ok.headers.get('x-saints-file-version'), /^[0-9a-f]{16}$/);
+      const bad = await ask(path, () => new Response('down', { status: 503 }));
+      assert.equal(bad.status, 502, path);
+      assert.equal(bad.headers.get('access-control-allow-origin'), '*', path + ': the error is readable too');
+    }
+  } finally { globalThis.fetch = real; }
+});

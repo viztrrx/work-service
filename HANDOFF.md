@@ -64,6 +64,9 @@ list (rounds 1–3) was finished and pushed.
     local proxy, devtools length), `/download/version?have=`, the
     `fileUpdates()` IIFE in script.js (banner `.gpa-fileupd`, snooze in
     `saints_file_update_snooze`, not `gpa_`: those are swapped per profile).
+    Signed out or at a gate it's pinned over that screen (CSS after
+    `.gpa-fileupd-go`); it used to be hidden there. Checked by hand with
+    Chrome's real save window against the live Worker (tests stub the picker).
   - New binding + migration in wrangler.jsonc (`TERM_HUB`, `term-hub-v1`).
   - Tests: `tests/vt.test.mjs` (17, incl. tmux comparisons), `tests/term.test.mjs`
     (9), `tests/browser/own-computer.mjs` (app, file, phone, cloud: a real agent, vim,

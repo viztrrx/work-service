@@ -97,7 +97,7 @@ export async function offlineRoute(req, env) {
     } });
   }
   const f = await currentFile(env, url.origin);
-  if (f.error) return f.error;
+  if (f.error) { for (const k in FILE_CORS) f.error.headers.set(k, FILE_CORS[k]); return f.error; }   // (readable too, so the file can say what went wrong)
   const icon = assets['/console/icon-192.png'];
   const html = offlineHtml(f.code, { iconBase64: icon && icon.base64 ? icon.body : '', built: new Date().toISOString().slice(0, 16).replace('T', ' ') + ' UTC', devtools, localProxy: f.localProxy, version: f.version });
   // Readable from the file itself (CORS), so an older file can fetch this one.
