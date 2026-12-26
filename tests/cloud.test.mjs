@@ -145,3 +145,12 @@ test('without containers (no Workers Paid plan, or deployed without Docker): it 
   assert.equal((await call({ ...env, BOX: undefined }, '/start', { ticket: 'ok-14' })).status, 503);
   assert.match((await call({ ...env, SERVER: '' }, '/start', { ticket: 'ok-15' })).error, /SERVER is not set/);
 });
+
+test('cloud/package-lock.json is there and in step: Cloudflare installs with npm ci, which stops without it', async () => {
+  const { readFileSync } = await import('node:fs');
+  const read = (f) => JSON.parse(readFileSync(new URL('../cloud/' + f, import.meta.url), 'utf8'));
+  const pkg = read('package.json'), lock = read('package-lock.json');
+  assert.ok(lock.lockfileVersion >= 1); assert.deepEqual(lock.packages[''].devDependencies, pkg.devDependencies);
+  assert.equal(lock.packages['node_modules/wrangler'].version, pkg.devDependencies.wrangler);
+  assert.equal(pkg.devDependencies.wrangler, JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).devDependencies.wrangler, 'the same wrangler as the site');
+});
