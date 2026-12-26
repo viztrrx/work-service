@@ -11,7 +11,7 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import os from 'node:os';
-import { pairCode, makeTicket, readTicket, agentScript, userKey, cloudUrl, TERM_TICKET_MS } from '../web/term.js';
+import { pairCode, makeTicket, readTicket, agentScript, userKey, cloudUrl, cleanIce, atLeast, lanRefusal, LAN_AGENT, TERM_TICKET_MS } from '../web/term.js';
 import AGENT_PY from '../web/agent.generated.js';
 import { agentModule } from '../scripts/embed-agent.mjs';
 
@@ -136,6 +136,63 @@ print(json.dumps(out))`);
   assert.match(r.public, /Only devices on the home network/);
   assert.match(r.scheme, /Like: http:\/\//);
   assert.match(r.method, /method isn’t allowed/);
+});
+
+// ---- Scans are of the Wi-Fi the console is open on ----
+const NAME = '3f2c1a90-1111-4222-8333-0123456789ab.local';
+test('what a browser says of itself: only one-time names and home addresses, with its secret', () => {
+  const ok = { cands: [{ host: NAME.toUpperCase(), port: 50000 }, { host: '192.168.1.23', port: '50001' }], ufrag: 'cDK+', pwd: 'JIWAH9awlL/XU5O1UIrBeNgP' };
+  assert.deepEqual(cleanIce(ok), { cands: [{ host: NAME, port: 50000 }, { host: '192.168.1.23', port: 50001 }], ufrag: 'cDK+', pwd: ok.pwd });
+  for (const host of ['8.8.8.8', '172.32.0.1', '192.168.1.999', '127.0.0.1', 'esp32.local', 'example.com', '', null]) assert.equal(cleanIce({ ...ok, cands: [{ host, port: 5 }] }), null, String(host));
+  for (const port of [0, 65536, 1.5, 'x']) assert.equal(cleanIce({ ...ok, cands: [{ host: NAME, port }] }), null, String(port));
+  for (const x of [null, {}, 'x', { ...ok, pwd: '' }, { ...ok, ufrag: 'a b c d' }, { ...ok, cands: 'x' }]) assert.equal(cleanIce(x), null);
+  assert.equal(cleanIce({ ...ok, cands: Array(50).fill(ok.cands[0]) }).cands.length, 6);
+});
+
+test('who may look around for the console: not the cloud computer, not an older agent, nobody without that', () => {
+  const ice = {}, pc = { name: 'homepc' };
+  assert.equal(lanRefusal(pc, { v: LAN_AGENT }, ice), '');
+  assert.match(lanRefusal({ name: 'cloud', cloud: true }, { v: '9.0.0' }, ice), /data center/);
+  assert.match(lanRefusal(pc, { v: '1.1.0' }, ice), /homepc is older/); assert.match(lanRefusal(pc, null, ice), /older/);
+  assert.match(lanRefusal(pc, { v: LAN_AGENT }, null), /Wi-Fi this device is on/);
+  assert.ok(atLeast('1.10.0', '1.2.0') && atLeast('2.0.0', '1.2.0') && !atLeast('1.1.9', '1.2.0') && !atLeast('', '1.2.0'));
+  assert.ok(atLeast(/VERSION = '([^']+)'/.exec(fs.readFileSync(AGENT, 'utf8'))[1], LAN_AGENT), 'the agent served now is new enough');
+});
+
+test('an address alone proves nothing: the browser there must sign the answer', () => {
+  // A stand-in browser: answers as Chrome does (it leads, so it refuses who claims to: 487).
+  const r = py(`
+import hashlib, hmac, os, socket, struct, threading
+from ipaddress import ip_network
+UFRAG, PWD = 'cDK+', 'JIWAH9awlL/XU5O1UIrBeNgP'
+s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); s.bind(('127.0.0.1', 0)); port = s.getsockname()[1]
+def attrs(d):
+    i, out = 20, {}
+    while i + 4 <= len(d):
+        t, n = struct.unpack('!HH', d[i:i + 4]); out[t] = (i, d[i + 4:i + 4 + n]); i += 4 + n + (-n % 4)
+    return out
+def browser():
+    while True:
+        d, a = s.recvfrom(2048); at = attrs(d); i, mac = at[8]
+        good = mac == hmac.new(PWD.encode(), d[:2] + struct.pack('!H', i + 4) + d[4:i], hashlib.sha1).digest() and at[6][1].decode().split(':')[0] == UFRAG
+        s.sendto(b'\\x00\\x00junk', a)   # (something else on that port first)
+        head = struct.pack('!HH', 0x0101 if good and 0x802A not in at else 0x0111, 24) + d[4:20]
+        s.sendto(head + struct.pack('!HH', 8, 20) + hmac.new(PWD.encode(), head, hashlib.sha1).digest(), a)
+threading.Thread(target=browser, daemon=True).start()
+quiet = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); quiet.bind(('127.0.0.1', 0))
+A.local_networks = lambda whole=False: [('127.0.0.1', ip_network('127.0.0.0/8'))]
+def here(host, port, ufrag=UFRAG, pwd=PWD):
+    x = A.browser_here({'cands': [{'host': host, 'port': port}], 'ufrag': ufrag, 'pwd': pwd}); return x and {k: str(v) for k, v in x.items()}
+class PC: cloud = False
+class Cloud: cloud = True
+def refused(who, args):
+    try: A.Agent.here(who, args); return ''
+    except ValueError as e: return str(e)
+print(json.dumps({'here': here('127.0.0.1', port), 'secret': here('127.0.0.1', port, pwd='z' * 24), 'silent': here('127.0.0.1', quiet.getsockname()[1]),
+    'elsewhere': here('192.168.1.23', port), 'none': A.browser_here(None), 'pc': refused(PC, {}), 'cloud': refused(Cloud, {})}))`);
+  assert.deepEqual(r.here, { ip: '127.0.0.1', me: '127.0.0.1', net: '127.0.0.0/24' }, 'in a big network, the part around the browser');
+  assert.equal(r.secret, null); assert.equal(r.silent, null); assert.equal(r.elsewhere, null); assert.equal(r.none, null);
+  assert.match(r.pc, /isn’t on the Wi-Fi/); assert.match(r.cloud, /data center/);
 });
 
 test('the agent’s command line: --help, --version, and --scan --json for programs', () => {

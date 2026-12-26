@@ -6,9 +6,10 @@
 // remote-desktop and tunnel tools do: a small program on the computer at home
 // (agent/saints-agent.py, served at /term/agent.py) connects OUT to the Worker
 // and keeps that connection open. The Worker passes the terminal between it and
-// the console. On that computer, the agent also scans the home network for
-// devices (an ESP32, a Raspberry Pi, a printer) and makes requests to them, so
-// anything running there (claude included) can work with them.
+// the console. On that computer, the agent can also look around its network for
+// devices (an ESP32, a Raspberry Pi, a printer) and make requests to them, so
+// anything running there (claude included) can work with them. For the console's
+// own scan it does so only on the Wi-Fi the console is open on (see LAN_OPS).
 //
 //   Pairing    The shell's "agent add" asks for a code (POST /term/pair-code,
 //              10 minutes, once). On the computer: python3 saints-agent.py
@@ -101,6 +102,36 @@ export function cloudUrl(env, url) {
   return url.hostname.endsWith('.workers.dev') && h.length >= 4 ? 'https://saints-cloud.' + h.slice(1).join('.') : '';
 }
 const cloudKeyId = (user) => 'c-' + b64u(enc.encode(userKey(user)));
+
+// ---- Scans are of the Wi-Fi the console is open on ----
+// The console looks around its own Wi-Fi itself. A paired computer only does it
+// (it sees more) when it is on that same Wi-Fi, which it checks: the console
+// sends what its browser says of itself (WebRTC's one-time .local name or its
+// address, and a one-time secret), and only a computer on that network can reach
+// it (browser_here() in the agent). So a scan never shows where a computer
+// elsewhere is, or the data center this Worker or the cloud computer runs in.
+export const LAN_OPS = ['scan', 'http', 'near'];
+export const LAN_AGENT = '1.2.0';   // the first agent that checks
+export function cleanIce(x) {
+  const word = (v) => (typeof v === 'string' && /^[A-Za-z0-9+/]{4,256}$/.test(v) ? v : '');
+  const home = (h) => { const m = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(h); if (!m || m.slice(1).some((n) => +n > 255)) return false; const [a, b] = [+m[1], +m[2]]; return a === 10 || (a === 192 && b === 168) || (a === 172 && b >= 16 && b < 32); };
+  const cands = (x && Array.isArray(x.cands) ? x.cands : []).slice(0, 12).map((c) => ({ host: String((c && c.host) || '').toLowerCase(), port: Number(c && c.port) }))
+    .filter((c) => (/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}\.local$/.test(c.host) || home(c.host)) && Number.isInteger(c.port) && c.port > 0 && c.port < 65536).slice(0, 6);
+  const ufrag = word(x && x.ufrag), pwd = word(x && x.pwd);
+  return cands.length && ufrag && pwd ? { cands, ufrag, pwd } : null;
+}
+export function atLeast(v, want) {
+  const a = String(v || '0').split('.').map(Number), b = want.split('.').map(Number);
+  for (let i = 0; i < 3; i++) { if ((a[i] || 0) !== b[i]) return (a[i] || 0) > b[i]; }
+  return true;
+}
+// Why this computer may not look around for the console, or ''.
+export function lanRefusal(rec, info, ice) {
+  if (rec.cloud) return 'The cloud computer is in a data center: it can’t see your Wi-Fi. Type scan alone to look from this device.';
+  if (!ice) return 'Scans are now of the Wi-Fi this device is on. Get the newest file (Update now), or reload the web app, and try again.';
+  if (!atLeast(info && info.v, LAN_AGENT)) return 'The agent on ' + rec.name + ' is older and can’t tell whether it’s on your Wi-Fi. Download it again there and restart it.';
+  return '';
+}
 
 // The agent, with this Worker's address in it so --server isn't needed.
 export function agentScript(origin) {
@@ -256,10 +287,15 @@ export async function termApi(req, env, url, o) {
     }
     if (path === '/term/ask' && req.method === 'POST') {
       const op = String(b.op || '');
-      if (!['scan', 'http', 'sessions', 'info', 'tools', 'plan', 'save'].includes(op)) return json({ ok: false, error: 'unknown op' }, 400);
+      if (!['scan', 'http', 'near', 'sessions', 'info', 'tools', 'plan', 'save'].includes(op)) return json({ ok: false, error: 'unknown op' }, 400);
       const { rec, online } = await pick(b.agent);
       if (!online) return json({ ok: false, offline: true, error: rec.name + ' isn’t connected. Start the agent there: python3 saints-agent.py' }, 409);
       const args = b.args && typeof b.args === 'object' ? b.args : {};
+      if (LAN_OPS.includes(op)) {
+        args.ice = cleanIce(args.ice);
+        const why = lanRefusal(rec, online.info, args.ice);
+        if (why) return json({ ok: false, near: false, error: why }, 409);
+      }
       if (op === 'http') { let host = ''; try { host = new URL(String(args.url || '')).host; } catch (e) { /* the agent says why */ } await audit('term_lan', host || String(args.url || '').slice(0, 80), { agent: rec.id, method: String(args.method || 'GET').slice(0, 8) }); }
       if (op === 'scan') await audit('term_scan', rec.name, { agent: rec.id });
       const r = await hub(env, me).fetch('https://hub/ask', { method: 'POST', body: JSON.stringify({ agent: rec.id, op, args, wait: op === 'scan' ? 40000 : op === 'save' ? 60000 : 25000 }) });
