@@ -996,7 +996,9 @@ function modelSupportsReasoning(id) { return /^(gpt-[5-9]|o\d)/i.test((id || '')
     { at: '2026-12-26T11:46:00-05:00', commit: '', title: 'scan looks at the Wi-Fi you’re on', parts: {
       admin: ['fix', 'Owner and admins: scan and lan are now about the Wi-Fi this device is on, wherever you open the file or the app. They work with no computer paired: the page asks its own network itself. A paired computer helps only when it’s on that same Wi-Fi, and the cloud computer never does. (Computers paired before need the agent downloaded again to help.)'] } },
     { at: '2026-12-26T12:56:00-05:00', commit: '', title: 'No more solid strip on the queue', parts: {
-      music: ['fix', 'Spotify and Apple Music: the title and search box of the queue, and the search box on the Search page, no longer sit on a solid strip. The background shows through like the rest, and only the songs under them scroll'] } }
+      music: ['fix', 'Spotify and Apple Music: the title and search box of the queue, and the search box on the Search page, no longer sit on a solid strip. The background shows through like the rest, and only the songs under them scroll'] } },
+    { at: '2026-12-26T13:24:00-05:00', commit: '', title: 'Pairing a Mac works', parts: {
+      admin: ['fix', 'Owner and admins: pairing a Mac no longer stops with CERTIFICATE_VERIFY_FAILED when its Python came from python.org, and a problem while pairing is now one plain sentence. On a Mac, tools and get find Homebrew, node and claude when the agent starts at login, get says what to do when Homebrew or Apple’s developer tools are missing, and scan says when the Mac keeps the agent from its network. Leaving vim quickly no longer swallows the next command. Run the command from pair again on a computer to get the new agent.'] } }
   ];
   const PART_NAMES = {
     console: 'Console shell', selection: 'Selection assistant', welcome: 'Welcome', scan: 'Page Insights', ask: 'Ask AI', chat: 'Chat',
@@ -34580,7 +34582,10 @@ let refreshReasoning = () => {};
         else if (q === ' q') reply('\x1bP1$r' + (t.cursorStyle || 1) + ' q\x1b\\');
         else if (q === 'r') reply('\x1bP1$r' + (top + 1) + ';' + (bot + 1) + 'r\x1b\\');
         else reply('\x1bP0$r\x1b\\');
-      } else if (s.startsWith('+q')) reply('\x1bP0+r\x1b\\');
+      }
+      // (Which keys it has, "+q", is left unanswered, as most terminals do: vim asks
+      // some twenty times as it starts, and answers that come once it has quit
+      // would be typed into the shell.)
     }
 
     // ---- The parser (after the VT500 state diagram by Paul Williams) ----
@@ -35623,7 +35628,7 @@ let refreshReasoning = () => {};
       const on = list.filter((a) => a.online && !a.cloud);
       const said = await Promise.all(on.map((a) => api('/term/ask', { agent: a.id, op: 'near', args: { ice: me.ice } }, 9000).then((d) => ({ a, ...(d.result || {}) }), (e) => ({ a, near: false, why: /older/.test(e.message) ? e.message : '' }))));
       const hit = said.find((x) => x.near);
-      if (io && !hit) said.forEach((x) => io.line(x.why || x.a.name + ' is on another network, so it isn’t used.', 'dim'));
+      if (io && !hit) said.forEach((x) => (x.blocked ? io.line(x.a.name + ': ' + String(x.blocked).slice(0, 300), 'hi') : io.line(x.why || x.a.name + ' is on another network, so it isn’t used.', 'dim')));
       return hit || null;
     }
     // May this page talk to its network? Asks the browser for it in the web app.

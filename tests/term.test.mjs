@@ -8,7 +8,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { execFileSync } from 'node:child_process';
+import https from 'node:https';
+import { execFile, execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import os from 'node:os';
 import { pairCode, makeTicket, readTicket, agentScript, userKey, cloudUrl, cleanIce, atLeast, lanRefusal, LAN_AGENT, TERM_TICKET_MS } from '../web/term.js';
@@ -294,4 +295,110 @@ test('tools: what’s on PATH, with the version number alone, and the installer'
   assert.deepEqual(r.tools.map((t) => [t.cmd, t.version]), [['git', '2.43.0'], ['node', '24.1.0'], ['python3', '3.13.5'], ['apt-get', '2.8.4']]);
   assert.equal(r.pm, 'apt'); assert.equal(r.system, 'linux');
   assert.ok(r.missing.some((m) => m.cmd === 'npm'));
+});
+
+// On a Mac: Python from python.org has no certificate authorities to check a
+// server against, and what starts at login has a bare PATH.
+const asMac = (code, env = {}) => JSON.parse(execFileSync('/usr/bin/python3', ['-I', '-c', `import importlib.util, json, os, sys
+spec = importlib.util.spec_from_file_location('agent', ${JSON.stringify(AGENT)})
+A = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(A)
+A.MAC, A.is_root, A.said, real = True, (lambda: False), {}, A.run_quiet
+A.run_quiet = lambda argv, timeout=4: A.said[argv[0]] if argv[0] in A.said else real(argv, timeout)
+${code}`], { encoding: 'utf8', env: { PATH: '/usr/bin:/bin', SHELL: '/bin/sh', ...env }, timeout: 30000 }));
+
+test('a Python with no certificate authorities uses the system’s, and still refuses a server they don’t vouch for', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'saints-tls-')), f = (n) => path.join(dir, n), ssl = (...a) => execFileSync('openssl', a, { stdio: 'ignore', cwd: dir });
+  for (const ca of ['home', 'other']) ssl('req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '2', '-subj', '/CN=' + ca + ' authority', '-keyout', ca + '.key', '-out', ca + '.pem',
+    '-addext', 'keyUsage=critical,keyCertSign,cRLSign');
+  ssl('req', '-newkey', 'rsa:2048', '-nodes', '-subj', '/CN=localhost', '-keyout', 'srv.key', '-out', 'srv.csr');
+  fs.writeFileSync(f('ext'), 'subjectAltName=DNS:localhost\nauthorityKeyIdentifier=keyid\nsubjectKeyIdentifier=hash\n');
+  ssl('x509', '-req', '-in', 'srv.csr', '-CA', 'home.pem', '-CAkey', 'home.key', '-CAcreateserial', '-days', '1', '-extfile', 'ext', '-out', 'srv.pem');
+  let asked = 0;
+  const srv = https.createServer({ key: fs.readFileSync(f('srv.key')), cert: fs.readFileSync(f('srv.pem')) }, (rq, rs) => { asked++; rs.statusCode = 404; rs.end('{"ok":false,"error":"That code is unknown"}'); });
+  await new Promise((r) => srv.listen(0, '127.0.0.1', r));
+  const pair = (lists, mac) => new Promise((done) => execFile('python3', ['-I', '-c', `import importlib.util, sys
+spec = importlib.util.spec_from_file_location('agent', ${JSON.stringify(AGENT)})
+A = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(A)
+A.TRUST_FILES, A.MAC = ${JSON.stringify(lists.map(f))}, ${mac ? 'True' : 'False'}
+sys.argv = ['saints-agent.py', '--server', 'https://localhost:${srv.address().port}', '--pair', 'ABCD-EFGH', '--config', ${JSON.stringify(f('agent.json'))}]
+sys.exit(A.main())`], { env: { PATH: process.env.PATH, HOME: dir, SSL_CERT_FILE: '/no/cert.pem', SSL_CERT_DIR: '/no/certs' }, timeout: 30000 }, (e, out, err) => done({ code: e ? e.code : 0, out, err })));
+  try {
+    for (const mac of [true, false]) {
+      const ok = await pair(['home.pem'], mac);
+      assert.match(ok.out, /pairing didn’t work: That code is unknown/, 'it got through: ' + ok.err); assert.equal(ok.err, '');
+    }
+    assert.equal(asked, 2);
+    for (const lists of [['other.pem'], []]) {
+      const no = await pair(lists, true);
+      assert.equal(no.code, 1); assert.equal(no.err, '', 'a sentence, not a traceback');
+      assert.match(no.out, /the code isn’t used up: this Python can’t confirm the server’s certificate: .*Applications → Python 3\.\d+, double-click “Install Certificates\.command”/);
+    }
+    assert.equal(asked, 2, 'nothing was sent to a server that isn’t vouched for');
+  } finally { srv.close(); fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('started at login: finds what the person’s own terminal has, and where installers put things', () => {
+  const dir = fakePc({ node: 'v24.1.0' });
+  for (const d of ['.local/bin', '.nvm/versions/node/v9.1.0/bin', '.nvm/versions/node/v22.3.0/bin']) fs.mkdirSync(path.join(dir, d), { recursive: true });
+  fs.writeFileSync(path.join(dir, '.profile'), 'echo Welcome back\nPATH="' + dir + ':$PATH"\n');
+  const r = asMac(`A.wide_path(); one = os.environ['PATH']; A.wide_path(); print(json.dumps({'path': one.split(':'), 'same': one == os.environ['PATH'], 'node': A.which_first(['node'])}))`, { HOME: dir });
+  assert.equal(r.path[0], dir); assert.deepEqual(r.node, ['node', path.join(dir, 'node')]); assert.ok(r.same, 'the second time changes nothing');
+  for (const d of ['/usr/bin', '/bin', '/opt/homebrew/bin', '/usr/local/bin', path.join(dir, '.local/bin')]) assert.ok(r.path.includes(d), d);
+  assert.ok(r.path.indexOf(path.join(dir, '.nvm/versions/node/v22.3.0/bin')) < r.path.indexOf(path.join(dir, '.nvm/versions/node/v9.1.0/bin')), 'the newest node first');
+});
+
+test('a Mac without Apple’s Command Line Tools: its stand-ins for git and python3 don’t count, and get says what to do', () => {
+  const dir = fakePc({ git: 'xcode-select: note: No developer tools were found', python3: '', java: '', curl: 'curl 8.7.1' });
+  const go = (clt) => asMac(`A.MAC_BIN, A.said = ${JSON.stringify(dir)}, {'xcode-select': ${JSON.stringify(clt)}, '/usr/libexec/java_home': ''}
+out = {'have': [t['cmd'] for t in A.tools()['tools']]}
+for n in ['git', 'gcc', 'make', 'node', 'jq', 'brew', 'claude', 'cowsay']:
+    try:
+        out[n] = A.plan({'name': n, 'force': n != 'git'})
+    except ValueError as e:
+        out[n] = {'error': str(e)}
+print(json.dumps(out))`, { PATH: dir, HOME: dir });
+  const r = go('');
+  const own = (x) => x.have.filter((c) => ['git', 'python3', 'java', 'curl'].includes(c));   // (/usr/local/bin here may have more)
+  assert.deepEqual(own(r), ['curl']);
+  for (const n of ['git', 'gcc', 'make']) { assert.equal(r[n].cmd, 'xcode-select --install', n); assert.match(r[n].note, /window opens on the Mac/); }
+  for (const n of ['node', 'jq', 'cowsay']) assert.match(r[n].error, new RegExp('On a Mac ' + n + ' comes from Homebrew.*get brew'));
+  assert.match(r.brew.cmd, /Homebrew\/install/); assert.match(r.claude.cmd, /claude\.ai\/install\.sh/);
+  assert.deepEqual(own(go('/tmp\n')), ['git', 'python3', 'curl'], 'with them, they do');
+});
+
+test('pip and npm put a tool where the terminal finds it: no --user in python.org’s own folder, sudo for a system npm', () => {
+  const dir = fakePc({ sudo: '' }), fw = path.join(dir, 'Library/Frameworks/Python.framework/Versions/3.15/bin');
+  fs.mkdirSync(fw, { recursive: true }); fs.writeFileSync(path.join(fw, 'python3'), '#!/bin/sh\necho Python 3.15.0\n', { mode: 0o755 });
+  fs.writeFileSync(path.join(dir, 'npm'), '#!/bin/sh\n', { mode: 0o755 }); fs.mkdirSync(path.join(dir, 'sys/lib/node_modules'), { recursive: true });
+  const r = asMac(`plan = lambda n: A.plan({'name': n})['cmd']
+A.said['npm'] = ${JSON.stringify(path.join(dir, 'sys') + '\n')}
+real_access = os.access
+out = {'pip': plan('pip:esptool'), 'npm': plan('npm:typescript')}
+os.access = lambda p, m, **k: m != os.W_OK and real_access(p, m, **k)
+out.update(pip2=plan('pip:esptool'), npm2=plan('npm:typescript'))
+print(json.dumps(out))`, { PATH: fw + ':' + dir, HOME: dir });
+  assert.deepEqual(r, { pip: 'python3 -m pip install esptool', npm: 'npm install -g typescript', pip2: 'python3 -m pip install --user esptool', npm2: 'sudo npm install -g typescript' });
+});
+
+test('a Mac that keeps the agent from the local network: said, not “nothing found”', () => {
+  const r = asMac(`import errno, socket
+class S:
+    def __init__(s, *a): pass
+    def sendto(s, d, at): raise OSError(S.no, 'x')
+    def close(s): pass
+real, A.default_gateways, out = socket.socket, (lambda: {'192.168.1.1'}), {}
+socket.socket = S
+for n in ('EHOSTUNREACH', 'ENETDOWN'):
+    S.no = getattr(errno, n); out[n] = A.lan_blocked()
+A.browser_here, S.no = (lambda ice: None), errno.EHOSTUNREACH
+ag = A.Agent({'server': 'http://x', 'id': 'a', 'key': 'b'}); sent = []; ag.send = sent.append
+ag.answer({'id': 1, 'op': 'near', 'args': {}}); ag.answer({'id': 2, 'op': 'scan', 'args': {}})
+A.MAC = False; out['linux'] = A.lan_blocked()
+ag.answer({'id': 3, 'op': 'near', 'args': {}})
+out['sent'] = sent; print(json.dumps(out))`);
+  assert.equal(r.EHOSTUNREACH, true); assert.equal(r.ENETDOWN, false); assert.equal(r.linux, false);
+  assert.equal(r.sent[0].result.near, false); assert.match(r.sent[0].result.blocked, /Privacy & Security → Local Network, turn on Python/);
+  assert.equal(r.sent[1].ok, false); assert.match(r.sent[1].error, /Local Network/); assert.deepEqual(r.sent[2].result, { near: false });
 });

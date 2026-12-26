@@ -392,7 +392,10 @@ function vtTerm(opts) {
       else if (q === ' q') reply('\x1bP1$r' + (t.cursorStyle || 1) + ' q\x1b\\');
       else if (q === 'r') reply('\x1bP1$r' + (top + 1) + ';' + (bot + 1) + 'r\x1b\\');
       else reply('\x1bP0$r\x1b\\');
-    } else if (s.startsWith('+q')) reply('\x1bP0+r\x1b\\');
+    }
+    // (Which keys it has, "+q", is left unanswered, as most terminals do: vim asks
+    // some twenty times as it starts, and answers that come once it has quit
+    // would be typed into the shell.)
   }
 
   // ---- The parser (after the VT500 state diagram by Paul Williams) ----
