@@ -33,3 +33,5 @@ ask-context-out/
 # folder always exists for wrangler.
 proxy-dist/*
 !proxy-dist/.assetsignore
+__pycache__/
+*.pyc
