@@ -1,0 +1,1528 @@
+#!/usr/bin/env python3
+"""Saints Service agent: your computer at home, in the console's terminal.
+
+Run this on a computer of yours (a desktop, a laptop, a Raspberry Pi, a
+Chromebook's Linux). It connects OUT to the Saints Service Worker and stays
+connected, so the owner's or an admin's console can open a real shell on it
+(the shell's "ssh"), run programs such as claude there, scan the home network
+for devices (an ESP32, a printer, a TV) and make requests to them. Nothing has
+to be opened on the router: the connection starts here, like any web page.
+
+  1. In the console's shell, type:  agent add
+  2. Here:   python3 saints-agent.py --pair ABCD-EFGH
+  3. Later:  python3 saints-agent.py            (stays connected; Ctrl+C stops it)
+             python3 saints-agent.py --install  (starts it when you log in)
+
+Only the account that paired this computer can open it, and only while that
+account is the owner's or an admin's. The key is kept in the config file
+(readable by you only); remove the computer with "agent remove" in the shell,
+or delete that file. Every terminal that opens is printed here.
+
+Needs Python 3.8 or newer and nothing else. Linux, macOS and Raspberry Pi OS
+have real terminals; on Windows install "pywinpty" (pip install pywinpty) for
+one, else you get a simple line-by-line shell.
+"""
+import argparse
+import base64
+import codecs
+import getpass
+import hashlib
+import ipaddress
+import json
+import os
+import platform
+import random
+import re
+import select
+import signal
+import socket
+import ssl
+import struct
+import subprocess
+import sys
+import threading
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+
+VERSION = '1.0.0'
+DEFAULT_SERVER = ''
+WINDOWS = os.name == 'nt'
+KEEP_DETACHED_S = 15 * 60       # a terminal nobody looks at keeps running this long
+REPLAY_BYTES = 256 * 1024       # what a terminal shows again when it is reopened
+UNACKED_MAX = 2 * 1024 * 1024   # output in flight before a program has to wait
+SESSIONS_MAX = 8
+
+if not WINDOWS:
+    import fcntl
+    import pty
+    import termios
+
+
+def log(*a):
+    print('[saints-agent]', *a, flush=True)
+
+
+def config_path():
+    if WINDOWS:
+        return os.path.join(os.environ.get('APPDATA') or os.path.expanduser('~'), 'saints-agent', 'config.json')
+    return os.path.join(os.environ.get('XDG_CONFIG_HOME') or os.path.expanduser('~/.config'), 'saints-agent.json')
+
+
+def load_config(path):
+    try:
+        with open(path, encoding='utf-8') as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return {}
+
+
+def save_config(path, cfg):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    tmp = path + '.tmp'
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, 'w', encoding='utf-8') as f:
+        json.dump(cfg, f, indent=2)
+    os.replace(tmp, path)
+    if not WINDOWS:
+        os.chmod(path, 0o600)
+
+
+# ---------------------------------------------------------------------------
+# A WebSocket client (RFC 6455), with nothing but the standard library.
+# ---------------------------------------------------------------------------
+class WSError(Exception):
+    def __init__(self, msg, status=0, body=''):
+        super().__init__(msg)
+        self.status = status
+        self.body = body
+
+
+def ssl_context():
+    ctx = ssl.create_default_context()
+    if os.environ.get('SAINTS_AGENT_CA'):
+        ctx.load_verify_locations(os.environ['SAINTS_AGENT_CA'])
+    return ctx
+
+
+def proxy_for(scheme, host):
+    """The HTTPS proxy to go through, if the environment names one."""
+    no = [h.strip().lower() for h in (os.environ.get('NO_PROXY') or os.environ.get('no_proxy') or '').split(',') if h.strip()]
+    h = host.lower()
+    if h in ('localhost', '127.0.0.1', '::1') or any(h == n.lstrip('.') or h.endswith('.' + n.lstrip('.')) or n == '*' for n in no):
+        return None
+    p = os.environ.get('HTTPS_PROXY') or os.environ.get('https_proxy') if scheme == 'wss' else os.environ.get('HTTP_PROXY') or os.environ.get('http_proxy')
+    return urllib.parse.urlparse(p) if p else None
+
+
+class WebSocket:
+    def __init__(self, sock):
+        self.sock = sock
+        self.lock = threading.Lock()
+        self.closed = False
+        self.buf = b''
+
+    @classmethod
+    def connect(cls, url, headers=None, timeout=20):
+        u = urllib.parse.urlparse(url)
+        secure = u.scheme == 'wss'
+        host, port = u.hostname, u.port or (443 if secure else 80)
+        px = proxy_for(u.scheme, host)
+        if px:
+            raw = socket.create_connection((px.hostname, px.port or 8080), timeout=timeout)
+            auth = ''
+            if px.username:
+                auth = 'Proxy-Authorization: Basic ' + base64.b64encode(('%s:%s' % (urllib.parse.unquote(px.username), urllib.parse.unquote(px.password or ''))).encode()).decode() + '\r\n'
+            raw.sendall(('CONNECT %s:%d HTTP/1.1\r\nHost: %s:%d\r\n%s\r\n' % (host, port, host, port, auth)).encode())
+            resp = b''
+            while b'\r\n\r\n' not in resp:
+                chunk = raw.recv(4096)
+                if not chunk:
+                    raise WSError('the proxy closed the connection')
+                resp += chunk
+            if not re.match(rb'HTTP/1\.[01] 200', resp):
+                raise WSError('the proxy refused: ' + resp.split(b'\r\n', 1)[0].decode('latin-1'))
+        else:
+            raw = socket.create_connection((host, port), timeout=timeout)
+        raw.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+        sock = ssl_context().wrap_socket(raw, server_hostname=host) if secure else raw
+        key = base64.b64encode(os.urandom(16)).decode()
+        path = (u.path or '/') + ('?' + u.query if u.query else '')
+        lines = ['GET %s HTTP/1.1' % path, 'Host: %s' % (host if port in (80, 443) else '%s:%d' % (host, port)), 'Upgrade: websocket', 'Connection: Upgrade',
+                 'Sec-WebSocket-Key: ' + key, 'Sec-WebSocket-Version: 13', 'User-Agent: saints-agent/' + VERSION]
+        for k, v in (headers or {}).items():
+            lines.append('%s: %s' % (k, v))
+        sock.sendall(('\r\n'.join(lines) + '\r\n\r\n').encode())
+        resp = b''
+        while b'\r\n\r\n' not in resp:
+            chunk = sock.recv(4096)
+            if not chunk:
+                raise WSError('the server closed the connection')
+            resp += chunk
+            if len(resp) > 65536:
+                raise WSError('the answer was too long')
+        head, rest = resp.split(b'\r\n\r\n', 1)
+        status_line = head.split(b'\r\n', 1)[0].decode('latin-1')
+        m = re.match(r'HTTP/1\.[01] (\d{3})', status_line)
+        status = int(m.group(1)) if m else 0
+        if status != 101:
+            body = rest
+            try:
+                sock.settimeout(3)
+                while len(body) < 4000:
+                    c = sock.recv(4096)
+                    if not c:
+                        break
+                    body += c
+            except OSError:
+                pass
+            raise WSError(status_line, status, body.decode('utf-8', 'replace').strip())
+        accept = base64.b64encode(hashlib.sha1((key + '258EAFA5-E914-47DA-95CA-C5AB0DC85B11').encode()).digest()).decode()
+        if accept.lower().encode() not in head.lower():
+            raise WSError('the server did not accept the WebSocket')
+        sock.settimeout(None)
+        ws = cls(sock)
+        ws.buf = rest
+        return ws
+
+    def _send(self, opcode, data):
+        header = bytearray([0x80 | opcode])
+        n = len(data)
+        if n < 126:
+            header.append(0x80 | n)
+        elif n < 65536:
+            header.append(0x80 | 126)
+            header += struct.pack('!H', n)
+        else:
+            header.append(0x80 | 127)
+            header += struct.pack('!Q', n)
+        mask = os.urandom(4)
+        header += mask
+        # XOR with the mask, fast: as one big integer.
+        if n:
+            k = (mask * (n // 4 + 1))[:n]
+            data = (int.from_bytes(data, 'big') ^ int.from_bytes(k, 'big')).to_bytes(n, 'big')
+        with self.lock:
+            if self.closed:
+                raise WSError('closed')
+            self.sock.sendall(bytes(header) + data)
+
+    def send(self, text):
+        self._send(0x1, text.encode('utf-8'))
+
+    def send_json(self, obj):
+        self.send(json.dumps(obj, separators=(',', ':'), ensure_ascii=False))
+
+    def _read(self, n):
+        while len(self.buf) < n:
+            chunk = self.sock.recv(65536)
+            if not chunk:
+                raise WSError('connection closed')
+            self.buf += chunk
+        out, self.buf = self.buf[:n], self.buf[n:]
+        return out
+
+    def recv(self):
+        """The next text message, or None when the connection closes."""
+        parts, kind = [], None
+        while True:
+            b1, b2 = self._read(2)
+            fin, op, n = b1 & 0x80, b1 & 0x0f, b2 & 0x7f
+            if n == 126:
+                n = struct.unpack('!H', self._read(2))[0]
+            elif n == 127:
+                n = struct.unpack('!Q', self._read(8))[0]
+            if n > 64 * 1024 * 1024:
+                raise WSError('message too big')
+            mask = self._read(4) if b2 & 0x80 else None
+            data = self._read(n)
+            if mask:
+                data = bytes(b ^ mask[i % 4] for i, b in enumerate(data))
+            if op == 0x8:
+                code = struct.unpack('!H', data[:2])[0] if len(data) >= 2 else 1005
+                try:
+                    self._send(0x8, data[:2])
+                except (OSError, WSError):
+                    pass
+                self.closed = True
+                self.close_code, self.close_reason = code, data[2:].decode('utf-8', 'replace')
+                return None
+            if op == 0x9:
+                self._send(0xA, data)
+                continue
+            if op == 0xA:
+                continue
+            if op in (0x1, 0x2):
+                kind, parts = op, [data]
+            elif op == 0x0:
+                parts.append(data)
+            if fin and kind is not None:
+                payload = b''.join(parts)
+                if kind == 0x1:
+                    return payload.decode('utf-8', 'replace')
+                parts, kind = [], None
+
+    def close(self, code=1000):
+        try:
+            self._send(0x8, struct.pack('!H', code))
+        except (OSError, WSError):
+            pass
+        self.closed = True
+        try:
+            self.sock.shutdown(socket.SHUT_RDWR)
+        except OSError:
+            pass
+        try:
+            self.sock.close()
+        except OSError:
+            pass
+
+
+def post_json(url, body, timeout=20):
+    req = urllib.request.Request(url, data=json.dumps(body).encode(), headers={'Content-Type': 'application/json', 'User-Agent': 'saints-agent/' + VERSION}, method='POST')
+    ctx = ssl_context() if url.startswith('https:') else None
+    try:
+        with urllib.request.urlopen(req, timeout=timeout, context=ctx) as r:
+            return r.status, json.loads(r.read().decode('utf-8') or '{}')
+    except urllib.error.HTTPError as e:
+        try:
+            return e.code, json.loads(e.read().decode('utf-8') or '{}')
+        except ValueError:
+            return e.code, {'error': str(e)}
+
+
+# ---------------------------------------------------------------------------
+# Terminals
+# ---------------------------------------------------------------------------
+def login_shell():
+    if WINDOWS:
+        return os.environ.get('COMSPEC') or 'cmd.exe'
+    sh = os.environ.get('SHELL')
+    if not sh:
+        try:
+            import pwd
+            sh = pwd.getpwuid(os.getuid()).pw_shell
+        except (ImportError, KeyError):
+            sh = ''
+    for c in (sh, '/bin/bash', '/bin/zsh', '/bin/sh'):
+        if c and os.path.exists(c):
+            return c
+    return '/bin/sh'
+
+
+def utf8_locale(env):
+    if any('UTF-8' in (env.get(k) or '').upper() or 'UTF8' in (env.get(k) or '').upper() for k in ('LC_ALL', 'LC_CTYPE', 'LANG')):
+        return
+    env['LANG'] = 'en_US.UTF-8' if sys.platform == 'darwin' else 'C.UTF-8'
+
+
+class Session:
+    """One shell, in a pseudo-terminal: what programs such as claude, vim or
+    htop need to draw, read keys one at a time and know the window's size."""
+
+    def __init__(self, agent, sid, client, cols, rows, cmd):
+        self.agent, self.sid, self.client = agent, sid, client
+        self.cols, self.rows = max(2, min(500, int(cols or 80))), max(1, min(300, int(rows or 24)))
+        self.cmd = cmd or ''
+        self.started = time.time()
+        self.alive = True
+        self.code = None
+        self.sent = self.acked = 0
+        self.ring = []
+        self.ring_n = 0
+        self.lock = threading.Condition()
+        self.detached_at = None
+        self.decoder = codecs.getincrementaldecoder('utf-8')('replace')
+        self.mode = 'pty'
+        self.line = ''
+        self.start()
+
+    # -- starting --
+    def start(self):
+        env = dict(os.environ)
+        env.update({'TERM': 'xterm-256color', 'COLORTERM': 'truecolor', 'TERM_PROGRAM': 'SaintsService', 'SAINTS_AGENT': '1'})
+        env.pop('TERM_PROGRAM_VERSION', None)
+        utf8_locale(env)
+        home = os.path.expanduser('~')
+        shell = login_shell()
+        if WINDOWS:
+            try:
+                from winpty import PtyProcess  # pip install pywinpty
+                self.proc = PtyProcess.spawn([shell], dimensions=(self.rows, self.cols), cwd=home, env=env)
+                self.mode = 'winpty'
+            except ImportError:
+                self.start_pipes([shell], env, home)
+        elif self.agent.no_pty:
+            self.start_pipes([shell, '-i'], env, home)
+        else:
+            pid, fd = pty.fork()
+            if pid == 0:   # the child: becomes the shell
+                try:
+                    fcntl.ioctl(0, termios.TIOCSWINSZ, struct.pack('HHHH', self.rows, self.cols, 0, 0))
+                    os.chdir(home)
+                    os.execvpe(shell, ['-' + os.path.basename(shell)], env)
+                finally:
+                    os._exit(127)
+            self.pid, self.fd = pid, fd
+        threading.Thread(target=self.pump, daemon=True).start()
+        if self.cmd:
+            # Typed in for you, as if you typed it: when it ends, the shell is still there.
+            self.write(self.cmd + ('\r' if self.mode != 'pipes' else '\n'))
+
+    def start_pipes(self, argv, env, home):
+        self.mode = 'pipes'
+        flags = subprocess.CREATE_NEW_PROCESS_GROUP if WINDOWS else 0
+        self.proc = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, cwd=home, env=env, bufsize=0,
+                                     creationflags=flags, start_new_session=not WINDOWS)
+        self.emit('(This computer has no real terminal here, so programs that draw the whole screen won’t work.' + (' Install one: pip install pywinpty' if WINDOWS else '') + ')\r\n')
+
+    # -- output --
+    def read_chunk(self):
+        if self.mode == 'pty':
+            try:
+                return os.read(self.fd, 65536)
+            except OSError:
+                return b''
+        if self.mode == 'winpty':
+            try:
+                s = self.proc.read(65536)
+                return s.encode('utf-8') if isinstance(s, str) else s
+            except EOFError:
+                return b''
+        return self.proc.stdout.read1(65536) if hasattr(self.proc.stdout, 'read1') else self.proc.stdout.read(4096)
+
+    def pump(self):
+        while True:
+            with self.lock:
+                while self.client and self.sent - self.acked > UNACKED_MAX and self.alive:
+                    self.lock.wait(1)
+            if self.mode == 'pty':
+                try:
+                    r, _, _ = select.select([self.fd], [], [], 1)
+                except (OSError, ValueError):
+                    break
+                if not r:
+                    if not self.alive:
+                        break
+                    continue
+            data = self.read_chunk()
+            if not data:
+                break
+            text = self.decoder.decode(data)
+            if self.mode == 'pipes':
+                text = re.sub(r'(?<!\r)\n', '\r\n', text)
+            if text:
+                self.emit(text)
+        self.finish()
+
+    def emit(self, text):
+        # Kept for a terminal opened again, and sent in order with what attach() replays.
+        with self.lock:
+            self.ring.append(text)
+            self.ring_n += len(text)
+            while self.ring_n > REPLAY_BYTES and len(self.ring) > 1:
+                self.ring_n -= len(self.ring.pop(0))
+            c = self.client
+            if c:
+                self.sent += len(text)
+                self.agent.send({'t': 'out', 'c': c, 'sid': self.sid, 'd': text})
+
+    def finish(self):
+        if self.code is not None:
+            return
+        code = 0
+        try:
+            if self.mode == 'pty':
+                _, status = os.waitpid(self.pid, 0)
+                code = os.waitstatus_to_exitcode(status) if hasattr(os, 'waitstatus_to_exitcode') else (status >> 8)
+            elif self.mode == 'winpty':
+                code = self.proc.exitstatus or 0
+            else:
+                code = self.proc.wait(5)
+        except (OSError, ChildProcessError, subprocess.TimeoutExpired):
+            pass
+        self.code = code
+        self.alive = False
+        if self.mode == 'pty':
+            try:
+                os.close(self.fd)
+            except OSError:
+                pass
+        if self.client:
+            self.agent.send({'t': 'exit', 'c': self.client, 'sid': self.sid, 'code': code})
+        self.agent.forget(self)
+        log('terminal %s ended (%s)' % (self.sid[:6], code))
+
+    # -- input --
+    def write(self, text):
+        if not self.alive:
+            return
+        if self.mode == 'pipes':
+            return self.pipe_input(text)
+        if self.mode == 'winpty':
+            self.proc.write(text)
+            return
+        data = text.encode('utf-8')
+        while data:
+            try:
+                n = os.write(self.fd, data)
+            except BlockingIOError:
+                select.select([], [self.fd], [], 1)
+                continue
+            except OSError:
+                return
+            data = data[n:]
+
+    def pipe_input(self, text):
+        # A line at a time, with the editing a terminal would do: echo, backspace, Ctrl+C.
+        for ch in text:
+            if ch in '\r\n':
+                self.emit('\r\n')
+                try:
+                    self.proc.stdin.write((self.line + '\n').encode('utf-8'))
+                    self.proc.stdin.flush()
+                except OSError:
+                    pass
+                self.line = ''
+            elif ch in '\x7f\x08':
+                if self.line:
+                    self.line = self.line[:-1]
+                    self.emit('\b \b')
+            elif ch == '\x03':
+                self.line = ''
+                self.emit('^C\r\n')
+                try:
+                    if WINDOWS:
+                        self.proc.send_signal(signal.CTRL_BREAK_EVENT)
+                    else:
+                        os.killpg(self.proc.pid, signal.SIGINT)
+                except (OSError, AttributeError, NameError):
+                    pass
+            elif ch == '\x1b' or ord(ch) < 32 and ch != '\t':
+                continue
+            else:
+                self.line += ch
+                self.emit(ch)
+
+    def resize(self, cols, rows):
+        self.cols, self.rows = max(2, min(500, int(cols or 80))), max(1, min(300, int(rows or 24)))
+        if self.mode == 'pty':
+            try:
+                fcntl.ioctl(self.fd, termios.TIOCSWINSZ, struct.pack('HHHH', self.rows, self.cols, 0, 0))
+            except OSError:
+                pass
+        elif self.mode == 'winpty':
+            try:
+                self.proc.setwinsize(self.rows, self.cols)
+            except Exception:
+                pass
+
+    def ack(self, n):
+        with self.lock:
+            self.acked = min(self.sent, self.acked + max(0, int(n or 0)))
+            self.lock.notify_all()
+
+    def attach(self, client):
+        with self.lock:
+            self.client = client
+            self.sent = self.acked = 0
+            self.detached_at = None
+            replay = ''.join(self.ring)
+            self.agent.send({'t': 'opened', 'c': client, 'sid': self.sid, 'replay': True, 'cmd': self.cmd, 'mode': self.mode})
+            for i in range(0, len(replay), 32768):
+                self.agent.send({'t': 'out', 'c': client, 'sid': self.sid, 'd': replay[i:i + 32768], 'replay': True})
+            self.lock.notify_all()
+        # A full-screen program draws itself again when the size changes.
+        if self.mode == 'pty' and self.cols > 2:
+            cols = self.cols
+            self.resize(cols - 1, self.rows)
+            time.sleep(0.05)
+            self.resize(cols, self.rows)
+
+    def detach(self):
+        with self.lock:
+            self.client = None
+            self.detached_at = time.time()
+            self.lock.notify_all()
+
+    def kill(self):
+        if not self.alive:
+            return
+        try:
+            if self.mode == 'pty':
+                os.killpg(os.getpgid(self.pid), signal.SIGHUP)
+            elif self.mode == 'winpty':
+                self.proc.terminate(True)
+            elif WINDOWS:
+                self.proc.kill()
+            else:
+                os.killpg(self.proc.pid, signal.SIGHUP)
+        except (OSError, AttributeError):
+            pass
+
+        def later():
+            time.sleep(3)
+            if self.alive and self.mode == 'pty':
+                try:
+                    os.killpg(os.getpgid(self.pid), signal.SIGKILL)
+                except OSError:
+                    pass
+        threading.Thread(target=later, daemon=True).start()
+
+
+# ---------------------------------------------------------------------------
+# The home network
+# ---------------------------------------------------------------------------
+# The first half of the hardware address names the maker. Espressif makes the
+# ESP32 and ESP8266; the others are common on home networks.
+ESPRESSIF = '''08:3A:F2 08:B6:1F 0C:8B:95 0C:B8:15 0C:DC:7E 10:06:1C 10:52:1C 10:91:A8 10:97:BD 18:8B:0E 18:FE:34 1C:69:20 1C:9D:C2 24:0A:C4 24:4C:AB
+24:58:7C 24:62:AB 24:6F:28 24:A1:60 24:B2:DE 24:D7:EB 24:DC:C3 24:EC:4A 2C:3A:E8 2C:BC:BB 2C:F4:32 30:30:F9 30:83:98 30:AE:A4 30:C6:F7 30:C9:22
+34:5F:45 34:85:18 34:86:5D 34:94:54 34:98:7A 34:AB:95 34:B4:72 34:B7:DA 38:18:2B 3C:61:05 3C:71:BF 3C:84:27 3C:E9:0E 40:22:D8 40:4C:CA 40:91:51
+40:F5:20 44:17:93 48:27:E2 48:31:B7 48:3F:DA 48:55:19 48:CA:43 48:E7:29 4C:11:AE 4C:75:25 4C:EB:D6 50:02:91 54:32:04 54:43:B2 54:5A:A6 58:BF:25
+58:CF:79 5C:01:3B 5C:CF:7F 60:01:94 60:55:F9 64:B7:08 64:E8:33 68:67:25 68:B6:B3 68:C6:3A 70:03:9F 70:04:1D 70:B8:F6 74:4D:BD 78:1C:3C 78:21:84
+78:E3:6D 78:EE:4C 7C:2C:67 7C:73:98 7C:87:CE 7C:9E:BD 7C:DF:A1 80:64:6F 80:65:99 80:7D:3A 84:0D:8E 84:CC:A8 84:F3:EB 84:F7:03 84:FC:E6 88:13:BF
+8C:4B:14 8C:AA:B5 8C:BF:EA 8C:CE:4E 90:15:06 90:38:0C 90:97:D5 94:3C:C6 94:54:C5 94:B5:55 94:B9:7E 94:E6:86 98:3D:AE 98:CD:AC 98:F4:AB 9C:9C:1F
+9C:9E:6E A0:20:A6 A0:76:4E A0:85:E3 A0:B7:65 A0:DD:6C A4:7B:9D A4:CF:12 A8:03:2A A8:42:E3 A8:46:74 A8:48:FA AC:0B:FB AC:15:18 AC:67:B2 AC:D0:74
+B0:81:84 B0:A7:32 B0:B2:1C B4:3A:45 B4:8A:0A B4:E6:2D B8:D6:1A B8:F8:62 BC:DD:C2 BC:FF:4D C0:49:EF C0:4E:30 C4:4F:33 C4:5B:BE C4:D8:D5 C4:DD:57
+C4:DE:E2 C8:2B:96 C8:2E:18 C8:C9:A3 C8:F0:9E CC:50:E3 CC:7B:5C CC:8D:A2 CC:DB:A7 D0:CF:13 D0:EF:76 D4:8A:FC D4:8C:49 D4:D4:DA D4:F9:8D D8:13:2A
+D8:3B:DA D8:A0:1D D8:BC:38 D8:BF:C0 D8:F1:5B DC:06:75 DC:1E:D5 DC:4F:22 DC:54:75 DC:DA:0C E0:5A:1B E0:98:06 E4:65:B8 E4:B0:63 E4:B3:23 E8:06:90
+E8:31:CD E8:68:E7 E8:6B:EA E8:9F:6D E8:DB:84 EC:62:60 EC:64:C9 EC:94:CB EC:C9:FF EC:DA:3B EC:E3:34 EC:FA:BC F0:08:D1 F0:24:F9 F0:9E:9E F0:F5:BD
+F4:12:FA F4:65:0B F4:CF:A2 FC:01:2C FC:B4:67 FC:E8:C0 FC:F5:C4'''.split()
+VENDORS = {p: 'Espressif (ESP32 / ESP8266)' for p in ESPRESSIF}
+for p in 'B8:27:EB DC:A6:32 E4:5F:01 D8:3A:DD 2C:CF:67 28:CD:C1'.split():
+    VENDORS[p] = 'Raspberry Pi'
+for p, name in [('00:17:88', 'Philips Hue'), ('EC:B5:FA', 'Philips Hue'), ('B0:4E:26', 'TP-Link'), ('50:C7:BF', 'TP-Link'), ('98:DA:C4', 'TP-Link'),
+                ('F4:F5:D8', 'Google'), ('F4:F5:E8', 'Google'), ('54:60:09', 'Google'), ('48:D6:D5', 'Google'), ('00:0E:58', 'Sonos'), ('5C:AA:FD', 'Sonos'),
+                ('78:28:CA', 'Sonos'), ('B8:E9:37', 'Sonos'), ('FC:65:DE', 'Amazon'), ('44:65:0D', 'Amazon'), ('68:54:FD', 'Amazon'), ('74:C2:46', 'Amazon'),
+                ('00:1E:C2', 'Apple'), ('3C:22:FB', 'Apple'), ('F0:18:98', 'Apple'), ('A4:83:E7', 'Apple'), ('00:11:32', 'Synology'), ('00:90:A9', 'Western Digital'),
+                ('00:24:E4', 'Withings'), ('18:B4:30', 'Nest'), ('64:16:66', 'Nest'), ('00:04:4B', 'NVIDIA'), ('48:B0:2D', 'NVIDIA'), ('3C:A9:F4', 'Intel'),
+                ('9C:B6:D0', 'Rivet (Killer)'), ('00:1A:11', 'Google'), ('70:EE:50', 'Netatmo'), ('2C:AA:8E', 'Wyze'), ('D0:3F:27', 'Wyze'), ('7C:78:B2', 'Wyze')]:
+    VENDORS[p] = name
+# Boards that show up as a serial port over USB (an ESP32 dev board, an Arduino).
+USB_SERIAL = {'10c4:ea60': 'CP210x (ESP32 dev boards)', '1a86:7523': 'CH340 (ESP32 / Arduino clones)', '1a86:55d4': 'CH9102 (ESP32 dev boards)',
+              '0403:6001': 'FTDI', '0403:6010': 'FTDI', '0403:6015': 'FTDI', '2341:0043': 'Arduino Uno', '2341:0001': 'Arduino Uno', '2e8a:0005': 'Raspberry Pi Pico',
+              '303a:1001': 'ESP32-S3 / C3 (built-in USB)', '303a:0002': 'ESP32-S2', '303a:4001': 'ESP32-S2'}
+PROBE_FIRST = [80, 443, 22, 6053, 8080, 62078]
+PROBE_MORE = [21, 23, 53, 139, 445, 548, 554, 631, 1883, 3000, 3232, 5000, 5900, 7000, 8000, 8008, 8009, 8081, 8123, 8266, 8443, 8883, 9100, 32400]
+PORT_NAMES = {21: 'ftp', 22: 'ssh', 23: 'telnet', 53: 'dns', 80: 'http', 139: 'netbios', 443: 'https', 445: 'smb', 548: 'afp', 554: 'rtsp (camera)', 631: 'ipp (printer)',
+              1883: 'mqtt', 3000: 'http (dev)', 3232: 'esp32 ota', 5000: 'http', 5900: 'vnc', 6053: 'esphome api', 7000: 'airplay', 8000: 'http', 8008: 'cast', 8009: 'cast',
+              8080: 'http', 8081: 'http', 8123: 'home assistant', 8266: 'esp8266 ota', 8443: 'https', 8883: 'mqtt (tls)', 9100: 'printer', 32400: 'plex', 62078: 'iphone sync'}
+MDNS_TYPES = ['_services._dns-sd._udp', '_http._tcp', '_esphomelib._tcp', '_arduino._tcp', '_wled._tcp', '_hap._tcp', '_googlecast._tcp', '_airplay._tcp',
+              '_raop._tcp', '_ipp._tcp', '_printer._tcp', '_ssh._tcp', '_smb._tcp', '_workstation._tcp', '_device-info._tcp', '_mqtt._tcp', '_home-assistant._tcp',
+              '_spotify-connect._tcp', '_companion-link._tcp', '_sonos._tcp', '_matter._tcp', '_hue._tcp', '_shelly._tcp', '_octoprint._tcp']
+
+
+def run_quiet(argv, timeout=4):
+    try:
+        return subprocess.run(argv, capture_output=True, text=True, timeout=timeout, errors='replace').stdout
+    except (OSError, subprocess.SubprocessError):
+        return ''
+
+
+def is_home_ip(ip):
+    try:
+        a = ipaddress.ip_address(ip)
+    except ValueError:
+        return False
+    if isinstance(a, ipaddress.IPv6Address) and a.ipv4_mapped:
+        a = a.ipv4_mapped
+    return a.is_private or a.is_loopback or a.is_link_local or (isinstance(a, ipaddress.IPv4Address) and a in ipaddress.ip_network('100.64.0.0/10'))
+
+
+def local_networks():
+    """[(my ip, network)] for this computer's home networks (private IPv4)."""
+    found = []
+    if sys.platform.startswith('linux'):
+        for line in run_quiet(['ip', '-o', '-4', 'addr', 'show']).splitlines():
+            m = re.search(r'^\d+:\s+(\S+)\s+inet\s+([\d.]+)/(\d+)', line)
+            if m:
+                found.append((m.group(1), m.group(2), int(m.group(3))))
+    elif WINDOWS:
+        ip = None
+        for line in run_quiet(['ipconfig']).splitlines():
+            m = re.search(r'IPv4[^:]*:\s*([\d.]+)', line)
+            if m:
+                ip = m.group(1)
+            m = re.search(r'(?:Subnet Mask|Subnetzmaske|Masque)[^:]*:\s*([\d.]+)', line)
+            if m and ip:
+                found.append(('', ip, ipaddress.ip_network('0.0.0.0/' + m.group(1)).prefixlen))
+                ip = None
+    else:
+        iface = ''
+        for line in run_quiet(['ifconfig']).splitlines():
+            m = re.match(r'^(\S+?):? ', line)
+            if m and not line.startswith(('\t', ' ')):
+                iface = m.group(1)
+            m = re.search(r'inet ([\d.]+) netmask (0x[0-9a-f]+|[\d.]+)', line)
+            if m:
+                mask = m.group(2)
+                prefix = bin(int(mask, 16)).count('1') if mask.startswith('0x') else ipaddress.ip_network('0.0.0.0/' + mask).prefixlen
+                found.append((iface, m.group(1), prefix))
+    if not found:   # the address the computer would use to go out
+        try:
+            s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+            s.connect(('192.0.2.1', 9))
+            found.append(('', s.getsockname()[0], 24))
+            s.close()
+        except OSError:
+            pass
+    out = []
+    for iface, ip, prefix in found:
+        a = ipaddress.ip_address(ip)
+        if a.is_loopback or a.is_link_local or not a.is_private:
+            continue
+        if re.match(r'^(docker|br-|veth|virbr|lxc|cni|flannel|tailscale|utun|zt)', iface or ''):
+            continue
+        net = ipaddress.ip_network('%s/%d' % (ip, prefix), strict=False)
+        if net.num_addresses > 1024:   # a big network: the 256 addresses around this computer
+            net = ipaddress.ip_network('%s/24' % ip, strict=False)
+        out.append((ip, net))
+    seen, uniq = set(), []
+    for ip, net in out:
+        if str(net) not in seen:
+            seen.add(str(net))
+            uniq.append((ip, net))
+    return uniq
+
+
+def neighbours():
+    """{ip: mac} from the computer's own table of who answered nearby."""
+    table = {}
+    if sys.platform.startswith('linux') and os.path.exists('/proc/net/arp'):
+        try:
+            with open('/proc/net/arp') as f:
+                for line in f.read().splitlines()[1:]:
+                    p = line.split()
+                    if len(p) >= 4 and p[2] != '0x0' and p[3] != '00:00:00:00:00:00':
+                        table[p[0]] = p[3].upper()
+        except OSError:
+            pass
+        for line in run_quiet(['ip', 'neigh']).splitlines():
+            m = re.match(r'^([\d.]+) .*lladdr ([0-9a-f:]{17})(?! FAILED)', line)
+            if m and 'FAILED' not in line and 'INCOMPLETE' not in line:
+                table[m.group(1)] = m.group(2).upper()
+    else:
+        for line in run_quiet(['arp', '-a'] if WINDOWS else ['arp', '-an']).splitlines():
+            m = re.search(r'\(?([\d.]+)\)?\s+(?:at\s+)?([0-9a-fA-F]{1,2}(?:[:-][0-9a-fA-F]{1,2}){5})', line)
+            if m:
+                mac = ':'.join(x.zfill(2) for x in re.split('[:-]', m.group(2))).upper()
+                if mac not in ('FF:FF:FF:FF:FF:FF', '00:00:00:00:00:00') and not mac.startswith('01:00:5E'):
+                    table[m.group(1)] = mac
+    return table
+
+
+def vendor(mac):
+    if not mac:
+        return ''
+    if int(mac[1], 16) & 2:
+        return 'private address (phone or laptop)'
+    return VENDORS.get(mac[:8], '')
+
+
+def open_files_left():
+    try:
+        import resource
+        soft = resource.getrlimit(resource.RLIMIT_NOFILE)[0]
+        return soft if soft > 0 else 1024
+    except (ImportError, ValueError, OSError):
+        return 512
+
+
+def tcp_probe(hosts, ports, timeout=0.5, width=None):
+    """{ip: {'open': [...], 'alive': bool}}: who answers on which port. A
+    refusal also shows that something is there."""
+    import selectors
+    todo = [(h, p) for h in hosts for p in ports]
+    res = {h: {'open': [], 'alive': False} for h in hosts}
+    width = width or max(16, min(220, open_files_left() - 48))
+    sel = selectors.DefaultSelector()
+    live = {}
+    i = 0
+    deadline_of = {}
+    while i < len(todo) or live:
+        while i < len(todo) and len(live) < width:
+            h, p = todo[i]
+            i += 1
+            s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+            s.setblocking(False)
+            try:
+                err = s.connect_ex((h, p))
+            except OSError:
+                s.close()
+                continue
+            if err == 0:
+                res[h]['open'].append(p)
+                res[h]['alive'] = True
+                s.close()
+                continue
+            if err not in (115, 36, 10035, 150, 10036, 11):   # EINPROGRESS, EWOULDBLOCK
+                if err in (111, 61, 10061):
+                    res[h]['alive'] = True
+                s.close()
+                continue
+            sel.register(s, selectors.EVENT_WRITE, (h, p))
+            live[s] = (h, p)
+            deadline_of[s] = time.time() + timeout
+        for key, _ in sel.select(0.05):
+            s = key.fileobj
+            h, p = key.data
+            err = s.getsockopt(socket.SOL_SOCKET, socket.SO_ERROR)
+            if err == 0:
+                res[h]['open'].append(p)
+                res[h]['alive'] = True
+            elif err in (111, 61, 10061):
+                res[h]['alive'] = True
+            sel.unregister(s)
+            s.close()
+            live.pop(s, None)
+            deadline_of.pop(s, None)
+        now = time.time()
+        for s in [s for s, t in deadline_of.items() if t < now]:
+            sel.unregister(s)
+            s.close()
+            live.pop(s, None)
+            deadline_of.pop(s, None)
+    sel.close()
+    for h in res:
+        res[h]['open'].sort()
+    return res
+
+
+# -- mDNS (what devices call themselves: esp32-kitchen.local) --
+def dns_name(data, i):
+    labels, jumped, end = [], False, i
+    for _ in range(80):
+        if i >= len(data):
+            break
+        n = data[i]
+        if n == 0:
+            i += 1
+            break
+        if n & 0xC0 == 0xC0:
+            if not jumped:
+                end = i + 2
+            i = ((n & 0x3F) << 8) | data[i + 1]
+            jumped = True
+            continue
+        labels.append(data[i + 1:i + 1 + n].decode('utf-8', 'replace'))
+        i += 1 + n
+    return '.'.join(labels), (end if jumped else i)
+
+
+def mdns_query(names, timeout=2.0):
+    q = bytearray(struct.pack('!HHHHHH', 0, 0, len(names), 0, 0, 0))
+    for n in names:
+        for part in (n + '.local').split('.'):
+            q.append(len(part))
+            q += part.encode()
+        q += b'\x00' + struct.pack('!HH', 12, 0x8001)   # PTR, and please answer me directly
+    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    s.settimeout(0.3)
+    found = {'ptr': {}, 'srv': {}, 'txt': {}, 'a': {}, 'from': {}}
+    try:
+        s.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_TTL, 255)
+        s.bind(('', 0))
+        s.sendto(bytes(q), ('224.0.0.251', 5353))
+        end = time.time() + timeout
+        while time.time() < end:
+            try:
+                data, addr = s.recvfrom(9000)
+            except socket.timeout:
+                continue
+            try:
+                parse_mdns(data, addr[0], found)
+            except (IndexError, struct.error, UnicodeError):
+                pass
+    except OSError:
+        pass
+    finally:
+        s.close()
+    return found
+
+
+def parse_mdns(data, src, found):
+    _, flags, qd, an, ns, ar = struct.unpack('!HHHHHH', data[:12])
+    i = 12
+    for _ in range(qd):
+        _, i = dns_name(data, i)
+        i += 4
+    for _ in range(an + ns + ar):
+        name, i = dns_name(data, i)
+        rtype, _, _, rdlen = struct.unpack('!HHIH', data[i:i + 10])
+        i += 10
+        rd = data[i:i + rdlen]
+        if rtype == 12:
+            target, _ = dns_name(data, i)
+            found['ptr'].setdefault(name.lower(), set()).add(target)
+        elif rtype == 33:
+            port = struct.unpack('!H', rd[4:6])[0]
+            target, _ = dns_name(data, i + 6)
+            found['srv'][name.lower()] = (target.lower(), port)
+        elif rtype == 16:
+            items, j = [], 0
+            while j < len(rd):
+                n = rd[j]
+                items.append(rd[j + 1:j + 1 + n].decode('utf-8', 'replace'))
+                j += 1 + n
+            found['txt'][name.lower()] = [t for t in items if t][:12]
+        elif rtype == 1 and rdlen == 4:
+            found['a'][name.lower()] = socket.inet_ntoa(rd)
+        found['from'].setdefault(src, set()).add(name.lower())
+        i += rdlen
+
+
+def mdns_devices(timeout=2.0):
+    """{ip: {'names': set, 'services': [..]}}"""
+    first = mdns_query(MDNS_TYPES, timeout)
+    extra = [t[:-len('.local')] for t in first['ptr'].get('_services._dns-sd._udp.local', set()) if t.endswith('.local') and t[:-len('.local')] not in MDNS_TYPES]
+    if extra:
+        more = mdns_query(extra[:30], timeout * 0.75)
+        for k in first:
+            for name, v in more[k].items():
+                if isinstance(v, set):
+                    first[k].setdefault(name, set()).update(v)
+                else:
+                    first[k][name] = v
+    out = {}
+    for ip, names in first['from'].items():
+        out.setdefault(ip, {'names': set(), 'services': []})
+    for host, ip in first['a'].items():
+        out.setdefault(ip, {'names': set(), 'services': []})['names'].add(host)
+    for stype, instances in first['ptr'].items():
+        if stype.startswith('_services.'):
+            continue
+        for inst in instances:
+            srv = first['srv'].get(inst.lower())
+            ip = first['a'].get(srv[0]) if srv else None
+            if not ip:
+                ip = next((k for k, v in first['from'].items() if inst.lower() in v), None)
+            if not ip:
+                continue
+            d = out.setdefault(ip, {'names': set(), 'services': []})
+            label = inst[:-len(stype) - 1] if inst.lower().endswith('.' + stype) else inst
+            d['services'].append({'type': stype.replace('.local', ''), 'name': label, 'port': srv[1] if srv else None, 'txt': first['txt'].get(inst.lower(), [])})
+            if srv:
+                d['names'].add(srv[0])
+    return out
+
+
+def ssdp_devices(timeout=2.0):
+    """{ip: {'server': str, 'location': str}} from devices that answer UPnP (TVs, routers, speakers)."""
+    msg = 'M-SEARCH * HTTP/1.1\r\nHOST: 239.255.255.250:1900\r\nMAN: "ssdp:discover"\r\nMX: 1\r\nST: ssdp:all\r\n\r\n'.encode()
+    out = {}
+    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    s.settimeout(0.3)
+    try:
+        s.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_TTL, 2)
+        s.sendto(msg, ('239.255.255.250', 1900))
+        end = time.time() + timeout
+        while time.time() < end:
+            try:
+                data, addr = s.recvfrom(4096)
+            except socket.timeout:
+                continue
+            text = data.decode('utf-8', 'replace')
+            h = {k.strip().lower(): v.strip() for k, _, v in (ln.partition(':') for ln in text.split('\r\n')[1:]) if k}
+            d = out.setdefault(addr[0], {})
+            d['server'] = d.get('server') or h.get('server', '')[:120]
+            d['location'] = d.get('location') or h.get('location', '')[:300]
+    except OSError:
+        pass
+    finally:
+        s.close()
+    return out
+
+
+def home_fetch(url, method='GET', headers=None, body=None, timeout=4.0, limit=65536):
+    """A request to a device at home (never through a proxy)."""
+    # Devices at home often have a certificate they made themselves: not checked.
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect, urllib.request.HTTPSHandler(context=ssl._create_unverified_context()))
+    req = urllib.request.Request(url, data=body, method=method, headers={'User-Agent': 'saints-agent/' + VERSION, **(headers or {})})
+    t0 = time.time()
+    try:
+        r = opener.open(req, timeout=timeout)
+    except urllib.error.HTTPError as e:
+        r = e
+    data = r.read(limit + 1) if r.fp is not None else b''
+    out = {'status': r.status if hasattr(r, 'status') else r.code, 'reason': getattr(r, 'reason', '') or '', 'headers': list(r.headers.items())[:40],
+           'ms': int((time.time() - t0) * 1000), 'cut': len(data) > limit}
+    try:
+        r.close()
+    except Exception:
+        pass
+    return out, data[:limit]
+
+
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None   # shown as it is: a redirect could lead outside the home
+
+
+def http_identify(ip, port):
+    try:
+        info, data = home_fetch('%s://%s:%d/' % ('https' if port in (443, 8443) else 'http', ip, port), timeout=2.0, limit=32768)
+    except Exception:
+        return {}
+    text = data.decode('utf-8', 'replace')
+    title = re.search(r'<title[^>]*>([^<]{0,120})', text, re.I)
+    server = next((v for k, v in info['headers'] if k.lower() == 'server'), '')
+    return {'port': port, 'status': info['status'], 'title': (title.group(1).strip() if title else '')[:120], 'server': server[:80], 'body': text[:4000]}
+
+
+def serial_ports():
+    out = []
+    pats = ['/dev/ttyUSB*', '/dev/ttyACM*'] if sys.platform.startswith('linux') else ['/dev/cu.usbserial*', '/dev/cu.SLAB_USBtoUART*', '/dev/cu.wchusbserial*', '/dev/cu.usbmodem*'] if sys.platform == 'darwin' else []
+    import glob
+    for p in pats:
+        for dev in sorted(glob.glob(p)):
+            d = {'port': dev, 'what': ''}
+            base = os.path.basename(dev)
+            sys_dir = '/sys/class/tty/%s/device' % base
+            for up in ('/..', '/../..', '/../../..'):
+                try:
+                    with open(sys_dir + up + '/idVendor') as f:
+                        vid = f.read().strip()
+                    with open(sys_dir + up + '/idProduct') as f:
+                        pid = f.read().strip()
+                    d['usb'] = vid + ':' + pid
+                    d['what'] = USB_SERIAL.get(d['usb'], '')
+                    try:
+                        with open(sys_dir + up + '/product') as f:
+                            d['product'] = f.read().strip()[:80]
+                    except OSError:
+                        pass
+                    break
+                except OSError:
+                    continue
+            if not d['what']:
+                low = dev.lower()
+                d['what'] = 'CP210x (ESP32 dev boards)' if 'slab' in low else 'CH340 (ESP32 / Arduino clones)' if 'wch' in low else ''
+            out.append(d)
+    if WINDOWS:
+        for line in run_quiet(['powershell', '-NoProfile', '-Command', 'Get-CimInstance Win32_PnPEntity | Where-Object { $_.Name -match "\\(COM\\d+\\)" } | ForEach-Object { $_.Name + "|" + $_.DeviceID }'], 8).splitlines():
+            m = re.search(r'\((COM\d+)\)\|.*VID_([0-9A-F]{4})&PID_([0-9A-F]{4})', line, re.I)
+            if m:
+                usb = (m.group(2) + ':' + m.group(3)).lower()
+                out.append({'port': m.group(1), 'usb': usb, 'what': USB_SERIAL.get(usb, ''), 'product': line.split('|')[0][:80]})
+    return out
+
+
+def guess(d):
+    """What the device most likely is, from everything it said."""
+    services = ' '.join(s['type'] for s in d.get('services', []))
+    title = (d.get('http') or {}).get('title', '') + ' ' + (d.get('http') or {}).get('server', '') + ' ' + (d.get('upnp') or {}).get('server', '')
+    body = (d.get('http') or {}).get('body', '')
+    names = ' '.join(d.get('names', [])).lower()
+    ports = d.get('open', [])
+    v = d.get('vendor', '')
+    if '_esphomelib' in services or 6053 in ports or 'esphome' in (title + body).lower():
+        return 'ESPHome device (ESP32 / ESP8266)'
+    if '_wled' in services or re.search(r'\bWLED\b', title + body):
+        return 'WLED lights (ESP32 / ESP8266)'
+    if re.search(r'tasmota', title + body, re.I):
+        return 'Tasmota device (ESP32 / ESP8266)'
+    if '_arduino' in services or 3232 in ports or 8266 in ports:
+        return 'ESP32 / ESP8266 with Arduino over-the-air updates'
+    if 'Espressif' in v or re.search(r'\besp(32|8266|-?idf)\b|espressif', (title + body + names).lower()):
+        return 'ESP32 / ESP8266 (Espressif)'
+    if '_shelly' in services or 'shelly' in names:
+        return 'Shelly (ESP based)'
+    if v == 'Raspberry Pi' or 'raspberrypi' in names:
+        return 'Raspberry Pi'
+    if 8123 in ports or '_home-assistant' in services:
+        return 'Home Assistant'
+    if '_googlecast' in services or 8008 in ports and 8009 in ports:
+        return 'Chromecast / Google speaker or TV'
+    if '_airplay' in services or '_raop' in services or 7000 in ports:
+        return 'Apple TV / AirPlay speaker'
+    if 62078 in ports or '_companion-link' in services:
+        return 'iPhone / iPad / Mac'
+    if '_ipp' in services or '_printer' in services or 9100 in ports or 631 in ports:
+        return 'Printer'
+    if 554 in ports:
+        return 'Camera'
+    if '_sonos' in services or v == 'Sonos':
+        return 'Sonos speaker'
+    if d.get('gateway'):
+        return 'Router'
+    if 1883 in ports or 8883 in ports:
+        return 'MQTT broker'
+    if 445 in ports or '_smb' in services:
+        return 'Computer or file server'
+    if 22 in ports:
+        return 'Computer (ssh)'
+    return v or ''
+
+
+def default_gateways():
+    gws = set()
+    if sys.platform.startswith('linux'):
+        try:
+            with open('/proc/net/route') as f:
+                for line in f.read().splitlines()[1:]:
+                    p = line.split()
+                    if len(p) > 2 and p[1] == '00000000' and p[2] != '00000000':
+                        gws.add(socket.inet_ntoa(struct.pack('<I', int(p[2], 16))))
+        except (OSError, ValueError):
+            pass
+        for line in run_quiet(['ip', '-4', 'route']).splitlines():
+            m = re.match(r'^default via ([\d.]+)', line)
+            if m:
+                gws.add(m.group(1))
+    elif sys.platform == 'darwin':
+        m = re.search(r'gateway: ([\d.]+)', run_quiet(['route', '-n', 'get', 'default']))
+        if m:
+            gws.add(m.group(1))
+    elif WINDOWS:
+        for m in re.finditer(r'Default Gateway[ .]*: ([\d.]+)', run_quiet(['ipconfig'])):
+            gws.add(m.group(1))
+    return gws
+
+
+def scan(args):
+    """Who is on the home network, and what each one is."""
+    t0 = time.time()
+    nets = local_networks()
+    mine = {ip for ip, _ in nets}
+    hosts = []
+    for ip, net in nets:
+        hosts += [str(h) for h in net.hosts() if str(h) not in mine]
+    hosts = list(dict.fromkeys(hosts))[:2048]
+    box = {}
+
+    def bg(name, fn):
+        th = threading.Thread(target=lambda: box.__setitem__(name, fn()), daemon=True)
+        th.start()
+        return th
+    side = [bg('mdns', mdns_devices), bg('ssdp', ssdp_devices), bg('serial', serial_ports), bg('gw', default_gateways)]
+    first = tcp_probe(hosts, PROBE_FIRST, timeout=float(args.get('timeout') or 0.5)) if hosts else {}
+    for th in side:
+        th.join(6)
+    arp = neighbours()
+    mdns, ssdp, gws = box.get('mdns', {}), box.get('ssdp', {}), box.get('gw', set())
+    alive = {h for h, r in first.items() if r['alive']} | {ip for ip in arp if ip in first} | {ip for ip in mdns if ip in first or not hosts} | {ip for ip in ssdp if ip in first}
+    alive -= mine
+    more = tcp_probe(sorted(alive), PROBE_MORE, timeout=0.8) if alive else {}
+    devices = []
+    for ip in sorted(alive, key=lambda x: tuple(int(p) for p in x.split('.')) if re.match(r'^[\d.]+$', x) else (999,)):
+        d = {'ip': ip, 'mac': arp.get(ip, ''), 'open': sorted(set(first.get(ip, {}).get('open', []) + more.get(ip, {}).get('open', [])))}
+        d['vendor'] = vendor(d['mac'])
+        m = mdns.get(ip)
+        d['names'] = sorted(m['names']) if m else []
+        d['services'] = m['services'] if m else []
+        if ip in ssdp:
+            d['upnp'] = ssdp[ip]
+        if ip in gws:
+            d['gateway'] = True
+        devices.append(d)
+    # Their web pages' titles (an ESP32's own page names it), at the same time.
+    def ident(d):
+        for p in (80, 8080, 8081, 3000, 5000, 8000, 443):
+            if p in d['open']:
+                h = http_identify(d['ip'], p)
+                if h:
+                    d['http'] = h
+                    return
+    ths = [threading.Thread(target=ident, args=(d,), daemon=True) for d in devices]
+    for th in ths:
+        th.start()
+    # Names the router knows (from DHCP), where it answers.
+    def rname(d):
+        try:
+            n = socket.gethostbyaddr(d['ip'])[0]
+            if n and not re.match(r'^[\d.]+$', n):
+                d['names'] = sorted(set(d['names']) | {n.lower()})
+        except (OSError, UnicodeError):
+            pass
+    rths = [threading.Thread(target=rname, args=(d,), daemon=True) for d in devices]
+    for th in rths:
+        th.start()
+    end = time.time() + 4
+    for th in ths + rths:
+        th.join(max(0.05, end - time.time()))
+    for d in devices:
+        d['kind'] = guess(d)
+        d['ports'] = [{'port': p, 'name': PORT_NAMES.get(p, '')} for p in d['open']]
+        if d.get('http'):
+            d['http'].pop('body', None)
+    return {'networks': [{'ip': ip, 'net': str(net)} for ip, net in nets], 'devices': devices, 'serial': box.get('serial', []),
+            'me': {'host': socket.gethostname(), 'ips': sorted(mine)}, 'ms': int((time.time() - t0) * 1000), 'scanned': len(hosts)}
+
+
+def lan_request(args):
+    url = str(args.get('url') or '')
+    u = urllib.parse.urlparse(url if '://' in url else 'http://' + url)
+    if u.scheme not in ('http', 'https') or not u.hostname:
+        raise ValueError('Like: http://192.168.1.50/ or http://esp32-kitchen.local/')
+    try:
+        addrs = {a[4][0] for a in socket.getaddrinfo(u.hostname, u.port or (443 if u.scheme == 'https' else 80), proto=socket.IPPROTO_TCP)}
+    except OSError:
+        raise ValueError('%s doesn’t answer to its name on this network.' % u.hostname)
+    if not addrs or not all(is_home_ip(a) for a in addrs):
+        raise ValueError('Only devices on the home network (192.168.x.x, 10.x.x.x, *.local …). For the internet, use curl.')
+    method = str(args.get('method') or 'GET').upper()
+    if method not in ('GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS'):
+        raise ValueError('That method isn’t allowed.')
+    body = None
+    if args.get('body64'):
+        body = base64.b64decode(args['body64'])
+    elif args.get('body') is not None:
+        body = str(args['body']).encode('utf-8')
+    headers = {str(k)[:100]: str(v)[:2000] for k, v in (args.get('headers') or {}).items()} if isinstance(args.get('headers'), dict) else {}
+    if body is not None and not any(k.lower() == 'content-type' for k in headers):
+        headers['Content-Type'] = 'application/json' if body[:1] in (b'{', b'[') else 'text/plain; charset=utf-8'
+    info, data = home_fetch(u.geturl(), method, headers, body, timeout=min(20.0, float(args.get('timeout') or 8)), limit=600 * 1024)
+    try:
+        info['body'] = data.decode('utf-8')
+    except UnicodeDecodeError:
+        info['body64'] = base64.b64encode(data).decode()
+    info['url'] = u.geturl()
+    return info
+
+
+# ---------------------------------------------------------------------------
+# The agent: one connection to the Worker, many terminals
+# ---------------------------------------------------------------------------
+class Agent:
+    def __init__(self, cfg, no_pty=False, no_shell=False, no_lan=False):
+        self.cfg, self.no_pty, self.no_shell, self.no_lan = cfg, no_pty, no_shell, no_lan
+        self.ws = None
+        self.sessions = {}
+        self.slock = threading.Lock()
+        self.last_heard = time.time()
+        self.stop = False
+
+    def send(self, obj):
+        ws = self.ws
+        if not ws:
+            return False
+        try:
+            ws.send_json(obj)
+            return True
+        except (OSError, WSError):
+            return False
+
+    def forget(self, s):
+        with self.slock:
+            if self.sessions.get(s.sid) is s:
+                del self.sessions[s.sid]
+
+    def hello(self):
+        ips = []
+        for ip, _ in local_networks():
+            ips.append(ip)
+        osname = platform.system()
+        if sys.platform == 'darwin':
+            osname = 'macOS ' + platform.mac_ver()[0]
+        elif sys.platform.startswith('linux'):
+            try:
+                with open('/etc/os-release') as f:
+                    m = re.search(r'^PRETTY_NAME="?([^"\n]+)', f.read(), re.M)
+                    if m:
+                        osname = m.group(1)
+            except OSError:
+                pass
+        else:
+            osname = osname + ' ' + platform.release()
+        try:
+            user = getpass.getuser()
+        except Exception:
+            user = ''
+        pty_ok = (not WINDOWS and not self.no_pty)
+        if WINDOWS:
+            try:
+                import winpty  # noqa: F401
+                pty_ok = True
+            except ImportError:
+                pass
+        self.send({'t': 'hello', 'v': VERSION, 'host': socket.gethostname(), 'os': osname, 'user': user, 'shell': os.path.basename(login_shell()),
+                   'pty': pty_ok and not self.no_shell, 'ips': ips})
+
+    def handle(self, m):
+        t, c, sid = m.get('t'), m.get('c'), str(m.get('sid') or '')[:40]
+        if t == 'ask':
+            threading.Thread(target=self.answer, args=(m,), daemon=True).start()
+            return
+        if t == 'detach':
+            with self.slock:
+                for s in self.sessions.values():
+                    if s.client == c:
+                        s.detach()
+            return
+        if t == 'list':
+            with self.slock:
+                items = [{'sid': s.sid, 'cmd': s.cmd, 'started': int(s.started), 'attached': bool(s.client)} for s in self.sessions.values() if s.alive]
+            self.send({'t': 'sessions', 'c': c, 'list': items})
+            return
+        if not sid:
+            return
+        with self.slock:
+            s = self.sessions.get(sid)
+        if t == 'open':
+            if self.no_shell:
+                self.send({'t': 'err', 'c': c, 'sid': sid, 'error': 'Terminals are turned off on this computer (--no-shell).'})
+                return
+            if s:
+                s.attach(c)
+                return
+            with self.slock:
+                n = sum(1 for x in self.sessions.values() if x.alive)
+            if n >= SESSIONS_MAX:
+                self.send({'t': 'err', 'c': c, 'sid': sid, 'error': 'This computer has %d terminals open already. Close one (exit).' % n})
+                return
+            cmd = str(m.get('cmd') or '')[:2000]
+            try:
+                s = Session(self, sid, c, m.get('cols'), m.get('rows'), cmd)
+            except Exception as e:  # noqa: BLE001 (any reason a shell can't start)
+                self.send({'t': 'err', 'c': c, 'sid': sid, 'error': 'The shell didn’t start: %s' % e})
+                return
+            with self.slock:
+                self.sessions[sid] = s
+            log('terminal %s opened from the console%s' % (sid[:6], (': ' + cmd) if cmd else ''))
+            self.send({'t': 'opened', 'c': c, 'sid': sid, 'mode': s.mode})
+        elif t == 'attach':
+            if s and s.alive:
+                s.attach(c)
+            else:
+                self.send({'t': 'gone', 'c': c, 'sid': sid})
+        elif not s or s.client != c:
+            return
+        elif t == 'in':
+            s.write(str(m.get('d') or ''))
+        elif t == 'size':
+            s.resize(m.get('cols'), m.get('rows'))
+        elif t == 'ack':
+            s.ack(m.get('n'))
+        elif t == 'close':
+            s.kill()
+
+    def answer(self, m):
+        op, args = m.get('op'), m.get('args') or {}
+        try:
+            if op == 'scan':
+                if self.no_lan:
+                    raise ValueError('Scanning is turned off on this computer (--no-lan).')
+                log('scanning the home network for the console')
+                result = scan(args)
+            elif op == 'http':
+                if self.no_lan:
+                    raise ValueError('Requests to devices are turned off on this computer (--no-lan).')
+                result = lan_request(args)
+                log('request to %s (%s)' % (result.get('url'), result.get('status')))
+            elif op == 'sessions':
+                with self.slock:
+                    result = [{'sid': s.sid, 'cmd': s.cmd, 'started': int(s.started), 'attached': bool(s.client)} for s in self.sessions.values() if s.alive]
+            elif op == 'info':
+                result = {'v': VERSION, 'host': socket.gethostname(), 'python': platform.python_version(), 'networks': [str(n) for _, n in local_networks()]}
+            else:
+                raise ValueError('unknown')
+            self.send({'t': 'answer', 'id': m.get('id'), 'ok': True, 'result': result})
+        except Exception as e:  # noqa: BLE001 (any failure goes back as text)
+            self.send({'t': 'answer', 'id': m.get('id'), 'ok': False, 'error': str(e)[:500] or e.__class__.__name__})
+
+    def reaper(self):
+        while not self.stop:
+            time.sleep(30)
+            now = time.time()
+            with self.slock:
+                old = [s for s in self.sessions.values() if s.detached_at and now - s.detached_at > KEEP_DETACHED_S]
+            for s in old:
+                log('terminal %s closed: nobody looked at it for %d minutes' % (s.sid[:6], KEEP_DETACHED_S // 60))
+                s.kill()
+
+    def heartbeat(self, ws):
+        while not self.stop and self.ws is ws:
+            time.sleep(25)
+            if self.ws is not ws:
+                return
+            if time.time() - self.last_heard > 80:
+                log('the connection went quiet; connecting again')
+                ws.close()
+                return
+            self.send({'t': 'ping'})
+
+    def run(self):
+        threading.Thread(target=self.reaper, daemon=True).start()
+        server = self.cfg['server'].rstrip('/')
+        url = re.sub(r'^http', 'ws', server) + '/term/agent'
+        delay = 1
+        first = True
+        while not self.stop:
+            try:
+                ws = WebSocket.connect(url, {'Authorization': 'Bearer %s.%s' % (self.cfg['id'], self.cfg['key'])})
+            except WSError as e:
+                if e.status in (401, 403):
+                    log('the Worker said no: %s' % (e.body or e))
+                    log('pair this computer again: python3 %s --pair CODE   (the code comes from “agent add” in the shell)' % os.path.basename(sys.argv[0]))
+                    return 2
+                log('can’t connect (%s); trying again in %ds' % (e, delay))
+                time.sleep(delay + random.random())
+                delay = min(60, delay * 2)
+                continue
+            except (OSError, ssl.SSLError) as e:
+                if isinstance(e, ssl.SSLCertVerificationError) and sys.platform == 'darwin':
+                    log('Python can’t check the Worker’s certificate. Run “Install Certificates.command” in your Python folder (Applications → Python 3.x), then start again.')
+                log('can’t connect (%s); trying again in %ds' % (e, delay))
+                time.sleep(delay + random.random())
+                delay = min(60, delay * 2)
+                continue
+            self.ws, self.last_heard, delay = ws, time.time(), 1
+            log(('connected to %s as “%s”. Open the shell in the console and type: ssh' if first else 'connected again to %s (“%s”)') % (server, self.cfg.get('name', '')))
+            first = False
+            self.hello()
+            threading.Thread(target=self.heartbeat, args=(ws,), daemon=True).start()
+            # Terminals that were open come back to whoever opens them again.
+            try:
+                while True:
+                    text = ws.recv()
+                    if text is None:
+                        break
+                    self.last_heard = time.time()
+                    try:
+                        m = json.loads(text)
+                    except ValueError:
+                        continue
+                    if isinstance(m, dict) and m.get('t') != 'pong':
+                        self.handle(m)
+            except (OSError, WSError):
+                pass
+            code = getattr(ws, 'close_code', None)
+            self.ws = None
+            ws.close()
+            with self.slock:
+                for s in self.sessions.values():
+                    s.detach()
+            if code == 4001:
+                log('this computer was removed in the console (agent remove). Pair it again to use it.')
+                return 3
+            if self.stop:
+                break
+            log('disconnected; connecting again')
+            time.sleep(1 + random.random())
+        return 0
+
+
+# ---------------------------------------------------------------------------
+# Starting it when you log in
+# ---------------------------------------------------------------------------
+def install(cfg_path):
+    script = os.path.abspath(sys.argv[0])
+    py = sys.executable
+    if sys.platform.startswith('linux'):
+        unit_dir = os.path.expanduser('~/.config/systemd/user')
+        os.makedirs(unit_dir, exist_ok=True)
+        unit = os.path.join(unit_dir, 'saints-agent.service')
+        with open(unit, 'w') as f:
+            f.write('[Unit]\nDescription=Saints Service agent\nAfter=network-online.target\n\n[Service]\nExecStart=%s %s --config %s\nRestart=always\nRestartSec=10\n\n[Install]\nWantedBy=default.target\n' % (py, script, cfg_path))
+        ok = subprocess.run(['systemctl', '--user', 'daemon-reload']).returncode == 0 and subprocess.run(['systemctl', '--user', 'enable', '--now', 'saints-agent']).returncode == 0
+        log('installed %s%s' % (unit, '' if ok else ' (systemctl didn’t start it: start it with  systemctl --user start saints-agent)'))
+        log('to keep it running while you are logged out:  loginctl enable-linger %s' % getpass.getuser())
+    elif sys.platform == 'darwin':
+        plist = os.path.expanduser('~/Library/LaunchAgents/com.saints-service.agent.plist')
+        os.makedirs(os.path.dirname(plist), exist_ok=True)
+        with open(plist, 'w') as f:
+            f.write('<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">\n'
+                    '<plist version="1.0"><dict><key>Label</key><string>com.saints-service.agent</string><key>ProgramArguments</key><array>'
+                    '<string>%s</string><string>%s</string><string>--config</string><string>%s</string></array>'
+                    '<key>RunAtLoad</key><true/><key>KeepAlive</key><true/><key>StandardOutPath</key><string>/tmp/saints-agent.log</string>'
+                    '<key>StandardErrorPath</key><string>/tmp/saints-agent.log</string></dict></plist>\n' % (py, script, cfg_path))
+        subprocess.run(['launchctl', 'unload', plist], capture_output=True)
+        subprocess.run(['launchctl', 'load', '-w', plist])
+        log('installed %s (its log: /tmp/saints-agent.log)' % plist)
+    elif WINDOWS:
+        startup = os.path.join(os.environ.get('APPDATA', ''), 'Microsoft', 'Windows', 'Start Menu', 'Programs', 'Startup', 'saints-agent.bat')
+        pyw = py.replace('python.exe', 'pythonw.exe') if os.path.exists(py.replace('python.exe', 'pythonw.exe')) else py
+        with open(startup, 'w') as f:
+            f.write('@echo off\r\nstart "" "%s" "%s" --config "%s"\r\n' % (pyw, script, cfg_path))
+        log('installed %s: it starts when you sign in to Windows' % startup)
+    else:
+        log('this system isn’t known here: start the agent yourself when the computer starts')
+
+
+def uninstall():
+    if sys.platform.startswith('linux'):
+        subprocess.run(['systemctl', '--user', 'disable', '--now', 'saints-agent'])
+        p = os.path.expanduser('~/.config/systemd/user/saints-agent.service')
+    elif sys.platform == 'darwin':
+        p = os.path.expanduser('~/Library/LaunchAgents/com.saints-service.agent.plist')
+        subprocess.run(['launchctl', 'unload', p], capture_output=True)
+    elif WINDOWS:
+        p = os.path.join(os.environ.get('APPDATA', ''), 'Microsoft', 'Windows', 'Start Menu', 'Programs', 'Startup', 'saints-agent.bat')
+    else:
+        return
+    if os.path.exists(p):
+        os.remove(p)
+    log('it no longer starts by itself')
+
+
+def main():
+    ap = argparse.ArgumentParser(description='Your computer at home, in the Saints Service console’s terminal.')
+    ap.add_argument('--pair', metavar='CODE', help='pair this computer with the code from “agent add” in the shell')
+    ap.add_argument('--server', help='the Worker’s address (normally built in)')
+    ap.add_argument('--name', help='what to call this computer in the console')
+    ap.add_argument('--config', default=config_path(), help='where the key is kept (default: %(default)s)')
+    ap.add_argument('--install', action='store_true', help='start the agent whenever you log in to this computer')
+    ap.add_argument('--uninstall', action='store_true', help='stop starting it by itself')
+    ap.add_argument('--forget', action='store_true', help='delete this computer’s key from this computer')
+    ap.add_argument('--no-shell', action='store_true', help='no terminals: only the network scan and requests to devices')
+    ap.add_argument('--no-lan', action='store_true', help='no network scan and no requests to devices: only terminals')
+    ap.add_argument('--no-pty', action='store_true', help=argparse.SUPPRESS)
+    ap.add_argument('--scan', action='store_true', help='scan the home network here and print what was found, then stop')
+    ap.add_argument('--json', action='store_true', help='with --scan: print the result as JSON (for programs, and for Claude Code on this computer)')
+    ap.add_argument('--version', action='version', version='saints-agent ' + VERSION)
+    a = ap.parse_args()
+
+    if a.scan:
+        r = scan({})
+        if a.json:
+            print(json.dumps(r, indent=2, ensure_ascii=False))
+            return 0
+        for d in r['devices']:
+            print('%-15s %-17s %-34s %s %s' % (d['ip'], d['mac'] or '-', (d['kind'] or '')[:34], ', '.join(d['names'][:2]), ' '.join(str(p) for p in d['open'])))
+        for s in r['serial']:
+            print('serial: %s %s' % (s['port'], s['what']))
+        print('%d devices on %s in %.1f s' % (len(r['devices']), ', '.join(n['net'] for n in r['networks']) or 'no network', r['ms'] / 1000))
+        return 0
+    if a.uninstall:
+        uninstall()
+        return 0
+    if a.forget:
+        if os.path.exists(a.config):
+            os.remove(a.config)
+        log('forgot the key (%s). Also remove the computer in the console: agent remove' % a.config)
+        return 0
+
+    cfg = load_config(a.config)
+    server = (a.server or cfg.get('server') or DEFAULT_SERVER or '').rstrip('/')
+    if a.pair:
+        if not server:
+            log('which Worker? Add --server https://…workers.dev')
+            return 1
+        status, d = post_json(server + '/term/pair', {'code': a.pair, 'host': socket.gethostname(), 'os': platform.system(), 'v': VERSION, 'name': a.name or ''})
+        if status != 200 or not d.get('ok'):
+            log('pairing didn’t work: %s' % (d.get('error') or 'HTTP %d' % status))
+            return 1
+        cfg = {'server': d.get('server') or server, 'id': d['id'], 'key': d['key'], 'name': d.get('name', ''), 'user': d.get('user', ''), 'paired': int(time.time())}
+        save_config(a.config, cfg)
+        log('paired as “%s” for %s. The key is in %s.' % (cfg['name'], cfg['user'], a.config))
+    elif not cfg.get('id'):
+        log('this computer isn’t paired yet. In the console’s shell, type “agent add”, then run:')
+        log('  python3 %s --pair CODE' % os.path.basename(sys.argv[0]))
+        return 1
+    elif a.server:
+        cfg['server'] = server
+    if a.install:
+        install(a.config)
+        return 0
+    agent = Agent(cfg, no_pty=a.no_pty, no_shell=a.no_shell, no_lan=a.no_lan)
+    try:
+        return agent.run()
+    except KeyboardInterrupt:
+        agent.stop = True
+        log('stopped')
+        return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main() or 0)

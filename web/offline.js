@@ -21,6 +21,22 @@ export const OFFLINE_PATH = '/download/' + OFFLINE_FILENAME;
 // (a test one, a fork) swaps it.
 export const LIVE_PROXY_LINE = "const OPENAI_PROXY = 'https://donnajbe.viztrrx.workers.dev';";
 
+// Which version a file is: a fingerprint of everything inside it. Each file
+// carries its own (window.__saintsFileVersion); the Worker's /download/version
+// says what a file downloaded now would carry, so an older file can say it is
+// out of date and fetch the new one. FILE_FORMAT changes with this page's shape.
+export const FILE_FORMAT = 'saints-file-2';
+export const VERSION_PATH = '/download/version';
+let versionMemo = { code: null, local: null, dev: -1, v: '' };
+export async function fileVersion(code, localProxy = '', devtoolsLength = 0) {
+  if (versionMemo.code === code && versionMemo.local === localProxy && versionMemo.dev === devtoolsLength) return versionMemo.v;
+  const parts = [FILE_FORMAT, code, localProxy, String(devtoolsLength)].join('\n\u0000');
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(parts));
+  const v = [...new Uint8Array(digest)].slice(0, 8).map((b) => b.toString(16).padStart(2, '0')).join('');
+  versionMemo = { code, local: localProxy, dev: devtoolsLength, v };
+  return v;
+}
+
 export function pointAtWorker(code, workerUrl) {
   if (!code.includes(LIVE_PROXY_LINE)) throw new Error('script.js no longer sets OPENAI_PROXY the expected way; update web/offline.js');
   return workerUrl ? code.replace(LIVE_PROXY_LINE, 'const OPENAI_PROXY = ' + JSON.stringify(String(workerUrl).replace(/\/+$/, '')) + ';') : code;
@@ -54,7 +70,8 @@ function localProxyBase64(code) {
 // Left out, the file has no Proxy tab.
 // The loading screen's sky, stars and planet are the ones inside script.js
 // (scripts/embed-planet.mjs), so the console opens over the same picture.
-export function offlineHtml(code, { iconBase64 = '', built = '', devtools = '', localProxy = '' } = {}) {
+// version: fileVersion() of the same parts, which the file checks against the Worker's.
+export function offlineHtml(code, { iconBase64 = '', built = '', devtools = '', localProxy = '', version = '' } = {}) {
   const b64 = textToBase64(code + '\n//# sourceURL=saints-service.js\n');
   const devB64 = devtools ? textToBase64(devtools + '\n//# sourceURL=eruda.js\n') : '';
   const localB64 = localProxy ? localProxyBase64(localProxy) : '';
@@ -68,6 +85,7 @@ export function offlineHtml(code, { iconBase64 = '', built = '', devtools = '', 
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="dark">
 <meta name="generator" content="saints-service offline file${built ? ' (' + built + ')' : ''}">
+${version ? `<meta name="saints-file-version" content="${version}">\n` : ''}
 <title>${TAB_TITLE}</title>
 <link rel="icon" type="image/gif" href="${BLANK_ICON}">
 <style>
@@ -104,6 +122,9 @@ ${devB64 ? `<script id="saints-devtools-code" type="application/octet-stream">${
   'use strict';
   // Full-screen console, no page underneath (see FILE_MODE in script.js).
   window.__agentConsoleFile = true;
+  // Which version this file is, so the console can tell when a newer one is out.
+  window.__saintsFileVersion = ${JSON.stringify(version)};
+  window.__saintsFileBuilt = ${JSON.stringify(built)};
   var boot = document.getElementById('boot');
   var msg = document.getElementById('boot-msg');
   function fail(e) {

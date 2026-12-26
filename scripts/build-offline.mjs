@@ -9,7 +9,7 @@
 import { readFile, writeFile, mkdir } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { offlineHtml, pointAtWorker, OFFLINE_FILENAME } from '../web/offline.js';
+import { offlineHtml, pointAtWorker, fileVersion, OFFLINE_FILENAME } from '../web/offline.js';
 import devtools from '../web/devtools.generated.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -31,7 +31,9 @@ if (!process.argv.includes('--no-local')) {
   }
   if (!localProxy) console.warn('No local proxy engine (run npm run build:proxy or sync:proxy): the file will have no Proxy tab.');
 }
-const html = offlineHtml(code, { iconBase64, built, devtools, localProxy });
+// --version x: a file that says it is version x (tests of the update notice).
+const version = arg('version') || await fileVersion(code, localProxy, devtools.length);
+const html = offlineHtml(code, { iconBase64, built, devtools, localProxy, version });
 
 await mkdir(path.dirname(out), { recursive: true });
 await writeFile(out, html);

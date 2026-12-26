@@ -986,6 +986,9 @@ function modelSupportsReasoning(id) { return /^(gpt-[5-9]|o\d)/i.test((id || '')
     { at: '2026-12-25T20:15:00-05:00', commit: '', title: 'New player buttons, and a shell for admins', parts: {
       music: ['feature', 'Play, pause, skip and back look new in Music, Spotify and Apple Music: the play button is a small planet with a ring that fills as the song plays, in the colors of your theme'],
       admin: ['feature', 'Owner and admins: a shell, in the web app and the downloaded file. Press >_ at the top, or Ctrl+` on a keyboard, and type what you want: play a song, change the theme, see who is online, mute someone. Type help to see everything. It asks before anything that affects other people'] } },
+    { at: '2026-12-25T21:45:00-05:00', commit: '', title: 'A real terminal on your own computer, and a file that updates itself', parts: {
+      admin: ['feature', 'Owner and admins: the shell opens a real terminal on your own computer. Pair it once (type pair: it gives a code and one command to run there), then ssh opens its shell right here, where claude, vim, htop and nano work as in the computer’s own Terminal. scan finds the devices on its home network (ESP32 boards, Raspberry Pis, printers…) and lan sends them requests. The server has where, curl, dig and tcping of its own'],
+      console: ['feature', 'The downloaded file tells you when a newer one is out: a line under the header with Update now, which gets the new file from the server and saves it over this one (or downloads it), without opening a page or a link'] } },
   ];
   const PART_NAMES = {
     console: 'Console shell', selection: 'Selection assistant', welcome: 'Welcome', scan: 'Page Insights', ask: 'Ask AI', chat: 'Chat',
@@ -3080,7 +3083,7 @@ function modelSupportsReasoning(id) { return /^(gpt-[5-9]|o\d)/i.test((id || '')
         background: linear-gradient(180deg, color-mix(in srgb, var(--gpa-accent) 9%, transparent), transparent 90px), color-mix(in srgb, var(--gpa-bg) 90%, transparent); -webkit-backdrop-filter: blur(16px) saturate(1.2); backdrop-filter: blur(16px) saturate(1.2);
         box-shadow: 0 -18px 50px -18px color-mix(in srgb, var(--gpa-accent) 38%, transparent); animation: gsh-in var(--gps-t2) var(--gps-ease); }
       .gsh[hidden] { display: none; }
-      .gsh.big { height: calc(100% - 52px); }
+      .gsh.big, .gsh.term { height: calc(100% - 52px); }
       .gpa-panel:has(> .gsh:not([hidden])) .gpa-toast-wrap.gpa-toast-wrap.gpa-toast-wrap { bottom: auto; top: 62px; }   /* (messages would cover the command) */
       .gsh::before { content: ''; position: absolute; left: 0; right: 0; top: -1px; height: 2px; background: linear-gradient(90deg, transparent, var(--gpa-accent) 22%, color-mix(in srgb, var(--gpa-accent2) 70%, var(--gpa-text)) 50%, var(--gpa-accent) 78%, transparent); }
       .gsh[data-busy="true"]::before { background-size: 50% 100%; background-repeat: no-repeat; background-color: color-mix(in srgb, var(--gpa-accent) 24%, transparent); animation: gsh-busy 1.1s linear infinite; }
@@ -3117,9 +3120,54 @@ function modelSupportsReasoning(id) { return /^(gpt-[5-9]|o\d)/i.test((id || '')
       .gsh-f { box-shadow: inset 0 1px 0 var(--gpa-border); }
       .gsh-f:focus-within .gsh-ps { text-shadow: 0 0 10px var(--gpa-accent); }
       .gpa-panel.gpa-narrow .gsh { height: 64%; }
-      .gpa-panel.gpa-narrow .gsh.big { height: calc(100% - 60px); }
+      .gpa-panel.gpa-narrow :is(.gsh.big, .gsh.term) { height: calc(100% - 60px); }
       .gpa-panel.gpa-narrow .gsh-t { gap: 1px 12px; }
       @media (pointer: coarse) { .gsh-h button { width: 44px; height: 44px; } .gsh-chips button { min-height: 40px; padding: 0 15px; font-size: 13px; } .gsh-i, .gsh-i:focus { height: 46px; font-size: 16px; } }
+      /* The terminal (ssh): a grid of cells drawn from web/vt.js. */
+      .gsh.term :is(.gsh-out, .gsh-chips, .gsh-f) { display: none; }
+      .gtm[hidden], .gtm-acts[hidden] { display: none; }
+      .gtm { flex: 1; min-height: 0; display: flex; flex-direction: column; --tm-fs: 13px; --tm-ch: 17px; --tm-cw: 8px; }
+      .gtm-acts { display: flex; gap: 2px; }
+      .gsh-h .gtm-acts button { width: auto; min-width: 32px; padding: 0 6px; font: 600 12px/1 'Geist Mono', ui-monospace, monospace; }
+      .gtm-view { position: relative; flex: 1; min-height: 0; overflow-y: auto; scrollbar-gutter: stable; overflow-x: hidden; overscroll-behavior: contain; padding: 4px 10px 6px; cursor: text;
+        background: color-mix(in srgb, var(--gpa-bg) 88%, #000); color: var(--gpa-text); scrollbar-width: thin; scrollbar-color: var(--gpa-border) transparent; }
+      .gtm.alt .gtm-view { overflow-y: hidden; }
+      .gtm-lines, .gtm-lines * { font-family: 'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', monospace; }
+      .gtm-lines { position: relative; font-size: var(--tm-fs);
+        line-height: var(--tm-ch); font-variant-ligatures: none; font-feature-settings: 'liga' 0, 'calt' 0; -webkit-font-smoothing: antialiased; user-select: text; -webkit-user-select: text; }
+      .gtm-r { height: var(--tm-ch); white-space: pre; overflow: hidden; }
+      .gtm.alt .gtm-sbk { display: none; }
+      .gtm-scr { position: relative; }
+      .gtm-r span { white-space: pre; }
+      .gtm-r .f { display: inline-block; width: var(--tm-cw); height: var(--tm-ch); vertical-align: top; text-align: left; overflow: visible; }
+      .gtm-r .f2 { width: calc(var(--tm-cw) * 2); }
+      .gtm-probe { position: absolute; visibility: hidden; white-space: pre; left: 0; top: 0; }
+      .gtm-cur { position: absolute; left: 0; top: 0; width: var(--tm-cw); height: var(--tm-ch); pointer-events: none; background: var(--gpa-accent); mix-blend-mode: difference; opacity: 0.9; }
+      .gtm-cur.s-bar { width: 2px; mix-blend-mode: normal; }
+      .gtm-cur.s-under { height: 2px; margin-top: calc(var(--tm-ch) - 2px); mix-blend-mode: normal; }
+      .gtm:not(.focus) .gtm-cur { background: none; mix-blend-mode: normal; box-shadow: inset 0 0 0 1px var(--gpa-accent); }
+      .gtm-cur[hidden] { display: none; }
+      @media (prefers-reduced-motion: no-preference) { .gtm.focus.blink .gtm-cur { animation: gtm-blink 1.06s steps(1) infinite; } }
+      @keyframes gtm-blink { 50% { opacity: 0; } }
+      .gtm-in { position: absolute; left: 0; top: 0; width: 2px; height: var(--tm-ch); padding: 0; border: 0; margin: 0; opacity: 0; resize: none; overflow: hidden; color: transparent; background: transparent; caret-color: transparent; font-size: 16px; z-index: -1; }
+      .gtm-keys { flex: none; display: none; gap: 5px; padding: 6px 10px calc(6px + env(safe-area-inset-bottom)); overflow-x: auto; scrollbar-width: none; border-top: 1px solid var(--gpa-border); }
+      .gtm-keys::-webkit-scrollbar { display: none; }
+      .gtm-keys button { flex: none; min-width: 40px; height: 36px; padding: 0 10px; border-radius: 9px; border: 1px solid var(--gpa-border); background: var(--gps-soft); color: var(--gpa-text);
+        font: 600 13px/1 'Geist Mono', ui-monospace, monospace; touch-action: manipulation; cursor: pointer; }
+      .gtm-keys button[aria-pressed="true"] { background: color-mix(in srgb, var(--gpa-accent) 40%, transparent); border-color: var(--gpa-accent); }
+      @media (pointer: coarse) { .gtm-keys { display: flex; } }
+      .gsh-out .gsh-acts { display: flex; flex-wrap: wrap; gap: 8px; margin: 6px 0 2px; }
+      .gsh-out .gsh-acts button { min-height: 30px; padding: 0 12px; border-radius: 9px; border: 1px solid color-mix(in srgb, var(--gpa-accent) 40%, var(--gpa-border)); background: color-mix(in srgb, var(--gpa-accent) 12%, transparent); color: var(--gpa-text); font-size: 12.5px; cursor: pointer; touch-action: manipulation; }
+      .gsh-out .gsh-acts button:hover { background: color-mix(in srgb, var(--gpa-accent) 26%, transparent); }
+      .gsh-l.code { padding: 4px 10px; margin: 2px 0; border-radius: 8px; background: color-mix(in srgb, var(--gpa-bg) 70%, #000); user-select: all; -webkit-user-select: all; }
+      .gsh-l.good { color: var(--gpa-success, #3fcf8e); }
+      /* The downloaded file: a newer one is out. */
+      .gpa-fileupd .gpa-broadcast-text b { font-weight: 650; }
+      .gpa-fileupd-go { flex-shrink: 0; min-height: 32px; padding: 0 14px; border-radius: 10px; border: 1px solid color-mix(in srgb, var(--gpa-accent) 55%, var(--gpa-border)); background: color-mix(in srgb, var(--gpa-accent) 30%, var(--gpa-panel)); color: var(--gpa-text); font-weight: 650; font-size: 12.5px; cursor: pointer; touch-action: manipulation; white-space: nowrap; }
+      .gpa-fileupd-go:hover:not(:disabled) { background: color-mix(in srgb, var(--gpa-accent) 45%, var(--gpa-panel)); }
+      .gpa-fileupd-go:disabled { opacity: 0.7; cursor: default; }
+      .gpa-fileupd-go:focus-visible { outline: 2px solid var(--gpa-accent); outline-offset: 1px; }
+      @media (pointer: coarse) { .gpa-fileupd-go { min-height: 40px; } }
       @keyframes gsh-in { from { opacity: 0; transform: translateY(26px); } to { opacity: 1; transform: none; } }
       @keyframes gsh-busy { from { background-position: -100% 0; } to { background-position: 200% 0; } }
       @media (prefers-reduced-motion: reduce) { .gsh, .gsh[data-busy="true"]::before { animation: none; } }
@@ -6254,11 +6302,23 @@ function modelSupportsReasoning(id) { return /^(gpt-[5-9]|o\d)/i.test((id || '')
     </div>
     <section class="gsh" id="gsh" role="dialog" aria-label="Admin shell" tabindex="-1" translate="no" hidden>
       <header class="gsh-h"><b>${GPS_ICONS.shell}Shell</b><span class="gsh-who"></span>
+        <span class="gtm-acts" hidden><button type="button" class="gtm-font" data-d="-1" aria-label="Smaller text" title="Smaller text">A−</button><button type="button" class="gtm-font" data-d="1" aria-label="Bigger text" title="Bigger text">A+</button><button type="button" class="gtm-leave" aria-label="Leave the terminal (it keeps running for 15 minutes)" title="Leave (it keeps running; ssh brings it back)">${GPS_ICONS.back}</button></span>
         <button type="button" class="gsh-big" aria-label="Bigger" aria-pressed="false" title="Bigger or smaller">${GPS_ICONS.maximize}</button>
         <button type="button" class="gsh-x" aria-label="Close the shell" title="Close (Esc)">${GPS_ICONS.x}</button></header>
       <div class="gsh-out" role="log" aria-label="What the shell says" tabindex="0"></div>
       <div class="gsh-chips"></div>
       <form class="gsh-f" autocomplete="off"><span class="gsh-ps" aria-hidden="true">$</span><input class="gsh-i" type="text" name="gsh" aria-label="Command" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="go" /></form>
+      <div class="gtm" hidden>
+        <div class="gtm-view" role="application" aria-roledescription="terminal" aria-label="Terminal">
+          <div class="gtm-lines"><span class="gtm-probe" aria-hidden="true">MMMMMMMMMMMMMMMMMMMM</span><div class="gtm-cur" aria-hidden="true"></div></div>
+          <textarea class="gtm-in" aria-label="Type into the terminal" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" rows="1" enterkeyhint="send"></textarea>
+        </div>
+        <div class="gtm-keys" role="toolbar" aria-label="Keys a phone keyboard doesn’t have">
+          <button type="button" data-k="Escape">Esc</button><button type="button" data-k="Tab">Tab</button><button type="button" data-m="ctrl" aria-pressed="false">Ctrl</button><button type="button" data-m="alt" aria-pressed="false">Alt</button>
+          <button type="button" data-k="ArrowLeft" aria-label="Left">←</button><button type="button" data-k="ArrowUp" aria-label="Up">↑</button><button type="button" data-k="ArrowDown" aria-label="Down">↓</button><button type="button" data-k="ArrowRight" aria-label="Right">→</button>
+          <button type="button" data-t="~">~</button><button type="button" data-t="|">|</button><button type="button" data-t="/">/</button><button type="button" data-t="-">-</button><button type="button" data-k="c" data-ctrl="1" aria-label="Control C: stop">^C</button><button type="button" data-paste="1">Paste</button>
+        </div>
+      </div>
     </section>
   `;
 
@@ -34112,16 +34172,575 @@ let refreshReasoning = () => {};
     });
   }
 
+  // ---- vt (copy of web/vt.js; tests/vt.test.mjs keeps them the same) ----
+  // ---- Terminal (vt) ----
+  // How many cells a character takes: 2 for East Asian wide letters and emoji,
+  // 0 for marks that join the character before them (Unicode 15, as wcwidth).
+  const VT_WIDE = [0x1100, 0x115f, 0x231a, 0x231b, 0x2329, 0x232a, 0x23e9, 0x23ec, 0x23f0, 0x23f0, 0x23f3, 0x23f3, 0x25fd, 0x25fe, 0x2614, 0x2615,
+    0x2648, 0x2653, 0x267f, 0x267f, 0x2693, 0x2693, 0x26a1, 0x26a1, 0x26aa, 0x26ab, 0x26bd, 0x26be, 0x26c4, 0x26c5, 0x26ce, 0x26ce, 0x26d4, 0x26d4,
+    0x26ea, 0x26ea, 0x26f2, 0x26f3, 0x26f5, 0x26f5, 0x26fa, 0x26fa, 0x26fd, 0x26fd, 0x2705, 0x2705, 0x270a, 0x270b, 0x2728, 0x2728, 0x274c, 0x274c,
+    0x274e, 0x274e, 0x2753, 0x2755, 0x2757, 0x2757, 0x2795, 0x2797, 0x27b0, 0x27b0, 0x27bf, 0x27bf, 0x2b1b, 0x2b1c, 0x2b50, 0x2b50, 0x2b55, 0x2b55,
+    0x2e80, 0x303e, 0x3041, 0x33ff, 0x3400, 0x4dbf, 0x4e00, 0x9fff, 0xa000, 0xa4cf, 0xa960, 0xa97f, 0xac00, 0xd7a3, 0xf900, 0xfaff, 0xfe10, 0xfe19,
+    0xfe30, 0xfe6f, 0xff00, 0xff60, 0xffe0, 0xffe6, 0x16fe0, 0x16fe4, 0x17000, 0x18cd5, 0x1b000, 0x1b2fb, 0x1f004, 0x1f004, 0x1f0cf, 0x1f0cf,
+    0x1f18e, 0x1f18e, 0x1f191, 0x1f19a, 0x1f200, 0x1f202, 0x1f210, 0x1f23b, 0x1f240, 0x1f248, 0x1f250, 0x1f251, 0x1f260, 0x1f265, 0x1f300, 0x1f320,
+    0x1f32d, 0x1f335, 0x1f337, 0x1f37c, 0x1f37e, 0x1f393, 0x1f3a0, 0x1f3ca, 0x1f3cf, 0x1f3d3, 0x1f3e0, 0x1f3f0, 0x1f3f4, 0x1f3f4, 0x1f3f8, 0x1f43e,
+    0x1f440, 0x1f440, 0x1f442, 0x1f4fc, 0x1f4ff, 0x1f53d, 0x1f54b, 0x1f54e, 0x1f550, 0x1f567, 0x1f57a, 0x1f57a, 0x1f595, 0x1f596, 0x1f5a4, 0x1f5a4,
+    0x1f5fb, 0x1f64f, 0x1f680, 0x1f6c5, 0x1f6cc, 0x1f6cc, 0x1f6d0, 0x1f6d2, 0x1f6d5, 0x1f6d7, 0x1f6dc, 0x1f6df, 0x1f6eb, 0x1f6ec, 0x1f6f4, 0x1f6fc,
+    0x1f7e0, 0x1f7eb, 0x1f7f0, 0x1f7f0, 0x1f90c, 0x1f93a, 0x1f93c, 0x1f945, 0x1f947, 0x1f9ff, 0x1fa70, 0x1faff, 0x20000, 0x2fffd, 0x30000, 0x3fffd];
+  const VT_ZERO = [0x0300, 0x036f, 0x0483, 0x0489, 0x0591, 0x05bd, 0x05bf, 0x05bf, 0x05c1, 0x05c2, 0x05c4, 0x05c5, 0x05c7, 0x05c7, 0x0610, 0x061a,
+    0x064b, 0x065f, 0x0670, 0x0670, 0x06d6, 0x06dc, 0x06df, 0x06e4, 0x06e7, 0x06e8, 0x06ea, 0x06ed, 0x0711, 0x0711, 0x0730, 0x074a, 0x0900, 0x0902,
+    0x093a, 0x093a, 0x093c, 0x093c, 0x0941, 0x0948, 0x094d, 0x094d, 0x0951, 0x0957, 0x0e31, 0x0e31, 0x0e34, 0x0e3a, 0x0e47, 0x0e4e, 0x1ab0, 0x1aff,
+    0x1dc0, 0x1dff, 0x200b, 0x200f, 0x202a, 0x202e, 0x2060, 0x2064, 0x20d0, 0x20ff, 0xfe00, 0xfe0f, 0xfe20, 0xfe2f, 0xfeff, 0xfeff, 0x1f3fb, 0x1f3ff,
+    0xe0000, 0xe0fff];
+  function vtIn(cp, r) {
+    let lo = 0, hi = r.length / 2 - 1;
+    while (lo <= hi) { const m = (lo + hi) >> 1; if (cp < r[m * 2]) hi = m - 1; else if (cp > r[m * 2 + 1]) lo = m + 1; else return true; }
+    return false;
+  }
+  function vtWidth(cp) {
+    if (cp < 0x300) return cp < 32 || (cp >= 0x7f && cp < 0xa0) ? 0 : 1;
+    if (vtIn(cp, VT_ZERO)) return 0;
+    return vtIn(cp, VT_WIDE) ? 2 : 1;
+  }
+
+  // The DEC line-drawing set (ESC ( 0), which older programs draw boxes with.
+  const VT_DEC = { '`': '◆', a: '▒', b: '␉', c: '␌', d: '␍', e: '␊', f: '°', g: '±', h: '␤', i: '␋', j: '┘', k: '┐', l: '┌', m: '└', n: '┼', o: '⎺', p: '⎻',
+    q: '─', r: '⎼', s: '⎽', t: '├', u: '┤', v: '┴', w: '┬', x: '│', y: '≤', z: '≥', '{': 'π', '|': '≠', '}': '£', '~': '·' };
+
+  // A cell's look. fg/bg: null (the terminal's own), 0–255 (the palette) or
+  // '#rrggbb'. b bold, d dim, i italic, u underline (1 single, 2 double, 3 curly,
+  // 4 dotted, 5 dashed), k blink, v inverse, h hidden, s strike, o overline.
+  // Every look is made once and shared, so cells can be compared with ===.
+  const vtLooks = new Map();
+  function vtLook(o) {
+    const key = [o.fg, o.bg, o.b ? 1 : 0, o.d ? 1 : 0, o.i ? 1 : 0, o.u || 0, o.k ? 1 : 0, o.v ? 1 : 0, o.h ? 1 : 0, o.s ? 1 : 0, o.o ? 1 : 0].join();
+    let s = vtLooks.get(key);
+    if (!s) {
+      if (vtLooks.size > 4000) vtLooks.clear();   // programs that paint every cell differently
+      s = Object.freeze({ fg: o.fg == null ? null : o.fg, bg: o.bg == null ? null : o.bg, b: !!o.b, d: !!o.d, i: !!o.i, u: o.u || 0, k: !!o.k, v: !!o.v, h: !!o.h, s: !!o.s, o: !!o.o, key });
+      vtLooks.set(key, s);
+    }
+    return s;
+  }
+  const VT_PLAIN = vtLook({});
+  // The 256-color palette as hex: 16 named colors (the renderer may use its own
+  // for these), a 6×6×6 cube and 24 greys.
+  function vtPalette(n) {
+    if (n < 16) return ['#000000', '#cd3131', '#0dbc79', '#e5e510', '#2472c8', '#bc3fbc', '#11a8cd', '#e5e5e5', '#666666', '#f14c4c', '#23d18b', '#f5f543', '#3b8eea', '#d670d6', '#29b8db', '#ffffff'][n];
+    if (n < 232) { const c = n - 16, v = (x) => (x ? x * 40 + 55 : 0).toString(16).padStart(2, '0'); return '#' + v(Math.floor(c / 36)) + v(Math.floor(c / 6) % 6) + v(c % 6); }
+    const g = ((n - 232) * 10 + 8).toString(16).padStart(2, '0'); return '#' + g + g + g;
+  }
+
+  // One terminal screen. opts:
+  //   cols, rows         the size in cells
+  //   scrollback         lines kept above the screen (main screen only)
+  //   reply(text)        what the terminal answers a program (cursor position, …)
+  //   bell(), title(t), notify(text), clipboard(text)  (all optional)
+  //   colors()           { fg, bg, cursor } as '#rrggbb', for programs that ask
+  //   cell()             { w, h } of one cell in pixels, for programs that ask
+  // t.write(text) takes the program's output (already decoded from UTF-8).
+  // The screen is t.buf (an array of rows; a row is { cells, wrap, v } and a cell
+  // { c, w, a }: the text, 1 or 2 cells wide (0 = the second half of a wide one),
+  // and its look). t.sb holds the lines above it; t.sbTotal counts every line
+  // that ever went up there and t.sbEpoch changes when they are cleared.
+  function vtTerm(opts) {
+    const o = opts || {};
+    const t = {
+      cols: Math.max(2, o.cols | 0 || 80), rows: Math.max(1, o.rows | 0 || 24), sbMax: o.scrollback == null ? 2000 : Math.max(0, o.scrollback | 0),
+      sb: [], sbTotal: 0, sbEpoch: 0, tick: 0, title: '', cwd: '', cursorStyle: 0, bells: 0
+    };
+    const reply = (s) => { if (o.reply) o.reply(s); };
+    let main, alt, x = 0, y = 0, pend = false, top = 0, bot = 0, look = VT_PLAIN, tabs = [], last = ' ', hs = '';
+    let modes, g, gl, saveMain, saveAlt;
+    // Parser state
+    const GROUND = 0, ESC = 1, ESC_INT = 2, CSI = 3, CSI_IGNORE = 4, OSC = 5, DCS = 6, STR_IGNORE = 7;
+    let state = GROUND, inter = '', prefix = '', ps = [], grp = [], num = -1, str = '', strEsc = false, strKind = 0;
+
+    const blank = (a) => ({ c: ' ', w: 1, a: a || VT_PLAIN });
+    const bce = () => (look.bg == null ? VT_PLAIN : vtLook({ bg: look.bg }));
+    const newRow = (a) => { const cells = new Array(t.cols); for (let i = 0; i < t.cols; i++) cells[i] = blank(a); return { cells, wrap: false, v: ++t.tick }; };
+    const touch = (r) => { r.v = ++t.tick; };
+    const screen = () => { const s = []; for (let i = 0; i < t.rows; i++) s.push(newRow()); return s; };
+    function resetTabs() { tabs = []; for (let i = 0; i < t.cols; i++) tabs[i] = i > 0 && i % 8 === 0; }
+    function reset() {
+      main = screen(); alt = screen(); t.buf = main; t.sb = []; t.sbEpoch++;
+      x = 0; y = 0; pend = false; top = 0; bot = t.rows - 1; look = VT_PLAIN; last = ' '; hs = '';
+      modes = { appCursor: false, appKeypad: false, wrap: true, origin: false, insert: false, lnm: false, cursor: true, blink: false, alt: false, paste: false,
+        mouse: 0, mouseSgr: false, focus: false, altScroll: true, sync: false, reverse: false };
+      g = ['B', 'B', 'B', 'B']; gl = 0; saveMain = null; saveAlt = null; t.cursorStyle = 0; t.title = '';
+      resetTabs(); state = GROUND; t.modes = modes; t.tick++;
+    }
+
+    // ---- The cursor ----
+    const clampX = () => { x = Math.max(0, Math.min(t.cols - 1, x)); };
+    function moveTo(nx, ny) {
+      pend = false;
+      const lo = modes.origin ? top : 0, hi = modes.origin ? bot : t.rows - 1;
+      x = Math.max(0, Math.min(t.cols - 1, nx)); y = Math.max(lo, Math.min(hi, (modes.origin ? top : 0) + ny));
+    }
+    function moveRel(dx, dy) {
+      pend = false;
+      // Up and down stop at the scroll region's edges when they start inside it.
+      let ny = y + dy;
+      if (dy < 0) ny = Math.max(y >= top ? top : 0, ny); else if (dy > 0) ny = Math.min(y <= bot ? bot : t.rows - 1, ny);
+      x = Math.max(0, Math.min(t.cols - 1, x + dx)); y = ny;
+    }
+    function saveCursor() { const s = { x, y, pend, look, origin: modes.origin, wrap: modes.wrap, g: g.slice(), gl }; if (modes.alt) saveAlt = s; else saveMain = s; }
+    function restoreCursor() {
+      const s = modes.alt ? saveAlt : saveMain;
+      if (!s) { x = 0; y = 0; pend = false; look = VT_PLAIN; modes.origin = false; return; }
+      x = Math.min(s.x, t.cols - 1); y = Math.min(s.y, t.rows - 1); pend = s.pend && x === t.cols - 1; look = s.look; modes.origin = s.origin; modes.wrap = s.wrap; g = s.g.slice(); gl = s.gl;
+    }
+
+    // ---- Scrolling ----
+    function scrollUp(n, from) {
+      const a = from == null ? top : from;
+      n = Math.min(n, bot - a + 1);
+      for (let i = 0; i < n; i++) {
+        const gone = t.buf.splice(a, 1)[0];
+        t.buf.splice(bot, 0, newRow(bce()));
+        if (t.buf === main && a === 0 && bot === t.rows - 1 && t.sbMax) { t.sb.push(gone); t.sbTotal++; if (t.sb.length > t.sbMax) t.sb.shift(); }
+      }
+      for (let i = a; i <= bot; i++) touch(t.buf[i]);
+    }
+    function scrollDown(n, from) {
+      const a = from == null ? top : from;
+      n = Math.min(n, bot - a + 1);
+      for (let i = 0; i < n; i++) { t.buf.splice(bot, 1); t.buf.splice(a, 0, newRow(bce())); }
+      for (let i = a; i <= bot; i++) touch(t.buf[i]);
+    }
+    function index() { if (y === bot) scrollUp(1); else if (y < t.rows - 1) y++; }
+    function reverseIndex() { if (y === top) scrollDown(1); else if (y > 0) y--; }
+    function newline() { pend = false; index(); if (modes.lnm) x = 0; }
+
+    // ---- Changing cells ----
+    // Writing over half of a wide character blanks its other half.
+    function unsplit(row, i) {
+      const c = row.cells;
+      if (c[i] && c[i].w === 0 && i > 0) c[i - 1] = blank(c[i - 1].a);
+      if (c[i] && c[i].w === 2 && i + 1 < t.cols) c[i + 1] = blank(c[i].a);
+    }
+    function erase(row, from, to) {   // [from, to)
+      from = Math.max(0, from); to = Math.min(t.cols, to);
+      if (from >= to) return;
+      unsplit(row, from); if (to - 1 !== from) unsplit(row, to - 1);
+      const a = bce();
+      for (let i = from; i < to; i++) row.cells[i] = blank(a);
+      if (to === t.cols) row.wrap = false;
+      touch(row);
+    }
+    function print(cp) {
+      let ch = String.fromCodePoint(cp);
+      if (g[gl] === '0' && cp >= 0x60 && cp <= 0x7e) ch = VT_DEC[ch] || ch;
+      const w = vtWidth(cp);
+      if (w === 0) {   // a mark that goes on the character before it
+        let px = pend ? x : x - 1, row = t.buf[y];
+        if (px >= 0 && row.cells[px].w === 0 && px > 0) px--;
+        if (px >= 0) { row.cells[px] = { c: row.cells[px].c + ch, w: row.cells[px].w, a: row.cells[px].a }; touch(row); }
+        return;
+      }
+      if (pend && modes.wrap) { t.buf[y].wrap = true; touch(t.buf[y]); x = 0; index(); }
+      pend = false;
+      let row = t.buf[y];
+      if (w === 2 && x === t.cols - 1) {
+        if (!modes.wrap) return;
+        erase(row, x, x + 1); row.wrap = true; x = 0; index(); row = t.buf[y];
+      }
+      if (modes.insert) {
+        unsplit(row, x);
+        for (let i = t.cols - 1; i >= x + w; i--) row.cells[i] = row.cells[i - w];
+        if (row.cells[t.cols - 1].w === 2) row.cells[t.cols - 1] = blank(row.cells[t.cols - 1].a);
+      }
+      unsplit(row, x); if (w === 2) unsplit(row, x + 1);
+      row.cells[x] = { c: ch, w, a: look };
+      if (w === 2) row.cells[x + 1] = { c: '', w: 0, a: look };
+      touch(row); last = ch;
+      x += w;
+      if (x >= t.cols) { x = t.cols - 1; pend = modes.wrap; }
+    }
+
+    // ---- Controls ----
+    function exec(c) {
+      switch (c) {
+        case 7: t.bells++; if (o.bell) o.bell(); break;
+        case 8: pend = false; if (x > 0) x--; break;
+        case 9: { pend = false; let n = x + 1; while (n < t.cols - 1 && !tabs[n]) n++; x = Math.min(t.cols - 1, n); break; }
+        case 10: case 11: case 12: newline(); break;
+        case 13: x = 0; pend = false; break;
+        case 14: gl = 1; break;
+        case 15: gl = 0; break;
+      }
+    }
+    function escDispatch(f) {
+      const c = String.fromCharCode(f);
+      if (inter === '') {
+        switch (c) {
+          case '7': saveCursor(); break;
+          case '8': restoreCursor(); break;
+          case 'D': pend = false; index(); break;
+          case 'E': x = 0; pend = false; index(); break;
+          case 'H': tabs[x] = true; break;
+          case 'M': pend = false; reverseIndex(); break;
+          case 'c': reset(); break;
+          case '=': modes.appKeypad = true; break;
+          case '>': modes.appKeypad = false; break;
+          case 'Z': reply('\x1b[?62;22c'); break;
+        }
+      } else if ('()*+'.includes(inter)) g['()*+'.indexOf(inter)] = c;
+      else if (inter === '#' && c === '8') {
+        for (const row of t.buf) { for (let i = 0; i < t.cols; i++) row.cells[i] = { c: 'E', w: 1, a: VT_PLAIN }; touch(row); }
+        top = 0; bot = t.rows - 1; moveTo(0, 0);
+      }
+    }
+    const p = (i, def) => { const v = ps[i] ? ps[i][0] : -1; return v < 0 ? def : v; };
+    const p1 = (i) => Math.max(1, p(i, 1));
+    function setMode(on) {
+      for (const gp of ps) {
+        const m = gp[0];
+        if (prefix === '?') {
+          switch (m) {
+            case 1: modes.appCursor = on; break;
+            case 5: modes.reverse = on; t.tick++; break;
+            case 6: modes.origin = on; moveTo(0, 0); break;
+            case 7: modes.wrap = on; if (!on) pend = false; break;
+            case 12: modes.blink = on; break;
+            case 25: modes.cursor = on; t.tick++; break;
+            case 9: case 1000: case 1002: case 1003: modes.mouse = on ? m : 0; break;
+            case 1006: modes.mouseSgr = on; break;
+            case 1004: modes.focus = on; break;
+            case 1007: modes.altScroll = on; break;
+            case 2004: modes.paste = on; break;
+            case 2026: modes.sync = on; t.tick++; break;
+            case 66: modes.appKeypad = on; break;
+            case 1048: if (on) saveCursor(); else restoreCursor(); break;
+            case 47: case 1047: case 1049: {
+              if (on === modes.alt) { if (on && m === 1049) { for (const r of alt) erase(r, 0, t.cols); } break; }
+              if (on) { if (m === 1049) saveCursor(); modes.alt = true; t.buf = alt; if (m !== 47) for (const r of alt) erase(r, 0, t.cols); }
+              else { if (m === 1047) for (const r of alt) erase(r, 0, t.cols); modes.alt = false; t.buf = main; if (m === 1049) restoreCursor(); }
+              for (const r of t.buf) touch(r);
+              pend = false; t.tick++; break;
+            }
+          }
+        } else if (prefix === '') {
+          if (m === 4) modes.insert = on; else if (m === 20) modes.lnm = on;
+        }
+      }
+    }
+    function modeState(m, ansi) {
+      const v = ansi ? { 4: modes.insert, 20: modes.lnm }[m]
+        : { 1: modes.appCursor, 5: modes.reverse, 6: modes.origin, 7: modes.wrap, 12: modes.blink, 25: modes.cursor, 47: modes.alt, 1047: modes.alt, 1049: modes.alt, 66: modes.appKeypad,
+          9: modes.mouse === 9, 1000: modes.mouse === 1000, 1002: modes.mouse === 1002, 1003: modes.mouse === 1003, 1004: modes.focus, 1006: modes.mouseSgr, 1007: modes.altScroll, 2004: modes.paste, 2026: modes.sync }[m];
+      return v == null ? 0 : v ? 1 : 2;
+    }
+    function color(i, list) {   // 38/48 forms; returns [color, how many groups were used]
+      const gp = list[i];
+      if (gp.length > 1) {
+        if (gp[1] === 5) return [Math.max(0, Math.min(255, gp[2] < 0 ? 0 : gp[2])), 1];
+        if (gp[1] === 2) { const c = gp.length >= 6 ? gp.slice(3, 6) : gp.slice(2, 5); return [rgb(c), 1]; }
+        return [undefined, 1];
+      }
+      const kind = list[i + 1] ? list[i + 1][0] : -1;
+      if (kind === 5) return [Math.max(0, Math.min(255, list[i + 2] ? Math.max(0, list[i + 2][0]) : 0)), 3];
+      if (kind === 2) return [rgb([2, 3, 4].map((k) => (list[i + k] ? list[i + k][0] : 0))), 5];
+      return [undefined, 1];
+    }
+    const rgb = (c) => '#' + c.map((v) => Math.max(0, Math.min(255, v < 0 ? 0 : v | 0)).toString(16).padStart(2, '0')).join('');
+    function sgr() {
+      const a = { fg: look.fg, bg: look.bg, b: look.b, d: look.d, i: look.i, u: look.u, k: look.k, v: look.v, h: look.h, s: look.s, o: look.o };
+      for (let i = 0; i < ps.length; i++) {
+        const n = ps[i][0] < 0 ? 0 : ps[i][0];
+        if (n === 0) { for (const k of Object.keys(a)) a[k] = k === 'fg' || k === 'bg' ? null : k === 'u' ? 0 : false; }
+        else if (n === 1) a.b = true; else if (n === 2) a.d = true; else if (n === 3) a.i = true;
+        else if (n === 4) a.u = ps[i].length > 1 ? Math.max(0, Math.min(5, ps[i][1])) : 1;
+        else if (n === 5 || n === 6) a.k = true; else if (n === 7) a.v = true; else if (n === 8) a.h = true; else if (n === 9) a.s = true;
+        else if (n === 21) a.u = 2; else if (n === 22) { a.b = false; a.d = false; } else if (n === 23) a.i = false; else if (n === 24) a.u = 0;
+        else if (n === 25) a.k = false; else if (n === 27) a.v = false; else if (n === 28) a.h = false; else if (n === 29) a.s = false;
+        else if (n >= 30 && n <= 37) a.fg = n - 30; else if (n === 39) a.fg = null;
+        else if (n >= 40 && n <= 47) a.bg = n - 40; else if (n === 49) a.bg = null;
+        else if (n >= 90 && n <= 97) a.fg = n - 82; else if (n >= 100 && n <= 107) a.bg = n - 92;
+        else if (n === 53) a.o = true; else if (n === 55) a.o = false;
+        else if (n === 38 || n === 48 || n === 58) { const [c, used] = color(i, ps); if (c !== undefined && n !== 58) a[n === 38 ? 'fg' : 'bg'] = c; i += used - 1; }
+      }
+      look = vtLook(a);
+    }
+    function csiDispatch(f) {
+      const c = String.fromCharCode(f);
+      if (inter === ' ' && c === 'q') { t.cursorStyle = p(0, 0); t.tick++; return; }
+      if (inter === '!' && c === 'p') { // soft reset
+        modes.cursor = true; modes.origin = false; modes.wrap = true; modes.insert = false; modes.appCursor = false; modes.appKeypad = false;
+        top = 0; bot = t.rows - 1; look = VT_PLAIN; g = ['B', 'B', 'B', 'B']; gl = 0; saveMain = saveAlt = null; t.tick++; return;
+      }
+      if (inter === '$' && c === 'p') { const m = p(0, 0); reply('\x1b[' + (prefix === '?' ? '?' : '') + m + ';' + modeState(m, prefix !== '?') + '$y'); return; }
+      if (inter) return;
+      if (prefix === '?' || prefix === '>' || prefix === '=' || prefix === '<') {
+        if (c === 'h' && prefix === '?') setMode(true);
+        else if (c === 'l' && prefix === '?') setMode(false);
+        else if (c === 'c' && prefix === '>') reply('\x1b[>0;276;0c');
+        else if (c === 'n' && prefix === '?') {
+          const k = p(0, 0);
+          if (k === 6) reply('\x1b[?' + (y - (modes.origin ? top : 0) + 1) + ';' + (x + 1) + 'R');
+          else if (k === 996) reply('\x1b[?997;' + (vtDark(o) ? 1 : 2) + 'n');
+        } else if ((c === 'J' || c === 'K') && prefix === '?') { prefix = ''; csiDispatch(f); }
+        return;   // '?u' (keyboard protocol), '>m', '>q' …: not this terminal
+      }
+      const row = t.buf[y];
+      switch (c) {
+        case '@': { const n = Math.min(p1(0), t.cols - x); unsplit(row, x); row.cells.splice(x, 0, ...Array.from({ length: n }, () => blank(bce()))); row.cells.length = t.cols; if (row.cells[t.cols - 1].w === 2) row.cells[t.cols - 1] = blank(); touch(row); pend = false; break; }
+        case 'A': moveRel(0, -p1(0)); break;
+        case 'B': case 'e': moveRel(0, p1(0)); break;
+        case 'C': case 'a': moveRel(p1(0), 0); break;
+        case 'D': moveRel(-p1(0), 0); break;
+        case 'E': moveRel(0, p1(0)); x = 0; break;
+        case 'F': moveRel(0, -p1(0)); x = 0; break;
+        case 'G': case '`': pend = false; x = p1(0) - 1; clampX(); break;
+        case 'H': case 'f': moveTo(p1(1) - 1, p1(0) - 1); break;
+        case 'I': { pend = false; for (let n = p1(0); n > 0; n--) { let k = x + 1; while (k < t.cols - 1 && !tabs[k]) k++; x = Math.min(t.cols - 1, k); } break; }
+        case 'J': {
+          const k = p(0, 0);
+          if (k === 0) { erase(row, x, t.cols); for (let i = y + 1; i < t.rows; i++) erase(t.buf[i], 0, t.cols); }
+          else if (k === 1) { erase(row, 0, x + 1); for (let i = 0; i < y; i++) erase(t.buf[i], 0, t.cols); }
+          else if (k === 2) { for (const r of t.buf) erase(r, 0, t.cols); }
+          else if (k === 3) { t.sb = []; t.sbEpoch++; t.tick++; }
+          break;
+        }
+        case 'K': { const k = p(0, 0); if (k === 0) erase(row, x, t.cols); else if (k === 1) erase(row, 0, x + 1); else if (k === 2) erase(row, 0, t.cols); break; }
+        case 'L': if (y >= top && y <= bot) { scrollDown(p1(0), y); x = 0; pend = false; } break;
+        case 'M': if (y >= top && y <= bot) { scrollUp(p1(0), y); x = 0; pend = false; } break;
+        case 'P': { const n = Math.min(p1(0), t.cols - x); unsplit(row, x); if (x + n < t.cols) unsplit(row, x + n); row.cells.splice(x, n); while (row.cells.length < t.cols) row.cells.push(blank(bce())); row.wrap = false; touch(row); pend = false; break; }
+        case 'S': scrollUp(p1(0)); break;
+        case 'T': if (ps.length <= 1) scrollDown(p1(0)); break;
+        case 'X': erase(row, x, x + p1(0)); pend = false; break;
+        case 'Z': { pend = false; for (let n = p1(0); n > 0 && x > 0; n--) { let k = x - 1; while (k > 0 && !tabs[k]) k--; x = k; } break; }
+        case 'b': for (let n = Math.min(p1(0), 65535); n > 0; n--) print(last.codePointAt(0)); break;
+        case 'c': if (p(0, 0) === 0) reply('\x1b[?62;22c'); break;
+        case 'd': pend = false; y = Math.max(0, Math.min(t.rows - 1, (modes.origin ? top : 0) + p1(0) - 1)); break;
+        case 'g': { const k = p(0, 0); if (k === 0) tabs[x] = false; else if (k === 3) tabs = tabs.map(() => false); break; }
+        case 'h': setMode(true); break;
+        case 'l': setMode(false); break;
+        case 'm': sgr(); break;
+        case 'n': { const k = p(0, 0); if (k === 5) reply('\x1b[0n'); else if (k === 6) reply('\x1b[' + (y - (modes.origin ? top : 0) + 1) + ';' + (x + 1) + 'R'); break; }
+        case 'r': {
+          const a = p1(0) - 1, b = Math.min(t.rows, p(1, t.rows) || t.rows) - 1;
+          if (a < b) { top = a; bot = b; moveTo(0, 0); }
+          break;
+        }
+        case 's': saveCursor(); break;
+        case 'u': restoreCursor(); break;
+        case 't': {
+          const k = p(0, 0), cell = (o.cell && o.cell()) || { w: 8, h: 16 };
+          if (k === 18) reply('\x1b[8;' + t.rows + ';' + t.cols + 't');
+          else if (k === 14) reply('\x1b[4;' + Math.round(cell.h * t.rows) + ';' + Math.round(cell.w * t.cols) + 't');
+          else if (k === 16) reply('\x1b[6;' + Math.round(cell.h) + ';' + Math.round(cell.w) + 't');
+          break;
+        }
+      }
+    }
+    const hex4 = (h) => { const s = String(h || '#000000').replace('#', ''); return [0, 2, 4].map((i) => s.slice(i, i + 2).repeat(2)).join('/'); };
+    function oscDispatch(s) {
+      const i = s.indexOf(';'), code = i < 0 ? s : s.slice(0, i), rest = i < 0 ? '' : s.slice(i + 1);
+      const cs = (o.colors && o.colors()) || { fg: '#e5e5e5', bg: '#000000', cursor: '#e5e5e5' };
+      if (code === '0' || code === '2') { t.title = rest.slice(0, 300); t.tick++; if (o.title) o.title(t.title); }
+      else if (code === '7') t.cwd = rest.slice(0, 1000);
+      else if (code === '10' || code === '11' || code === '12') { if (rest === '?') reply('\x1b]' + code + ';rgb:' + hex4(code === '10' ? cs.fg : code === '11' ? cs.bg : cs.cursor || cs.fg) + '\x1b\\'); }
+      else if (code === '4') { const m = /^(\d+);\?$/.exec(rest); if (m && Number(m[1]) < 256) reply('\x1b]4;' + m[1] + ';rgb:' + hex4(vtPalette(Number(m[1]))) + '\x1b\\'); }
+      else if (code === '52') {
+        const data = rest.slice(rest.indexOf(';') + 1);
+        if (data && data !== '?' && o.clipboard) { try { const bin = atob(data); o.clipboard(new TextDecoder().decode(Uint8Array.from(bin, (ch) => ch.charCodeAt(0)))); } catch (e) { /* not base64 */ } }
+      } else if (code === '9' && o.notify && rest && !/^\d+;/.test(rest)) o.notify(rest.slice(0, 300));
+      else if (code === '777' && o.notify) { const m = /^notify;([^;]*);?([\s\S]*)$/.exec(rest); if (m) o.notify((m[1] + (m[2] ? ': ' + m[2] : '')).slice(0, 300)); }
+    }
+    function dcsDispatch(s) {
+      if (s.startsWith('$q')) {
+        const q = s.slice(2);
+        if (q === 'm') reply('\x1bP1$r0m\x1b\\');
+        else if (q === ' q') reply('\x1bP1$r' + (t.cursorStyle || 1) + ' q\x1b\\');
+        else if (q === 'r') reply('\x1bP1$r' + (top + 1) + ';' + (bot + 1) + 'r\x1b\\');
+        else reply('\x1bP0$r\x1b\\');
+      } else if (s.startsWith('+q')) reply('\x1bP0+r\x1b\\');
+    }
+
+    // ---- The parser (after the VT500 state diagram by Paul Williams) ----
+    function step(c) {
+      if (c === 0x18 || c === 0x1a) { if (state === OSC || state === DCS) { /* dropped */ } state = GROUND; return; }
+      if (state === OSC || state === DCS || state === STR_IGNORE) {
+        if (strEsc) { strEsc = false; if (c === 0x5c) { end(); state = GROUND; return; } end(); state = ESC; inter = ''; step(c); return; }
+        if (c === 0x1b) { strEsc = true; return; }
+        if (c === 7 && state !== DCS) { end(); state = GROUND; return; }
+        if (state !== STR_IGNORE && str.length < 200000) str += String.fromCodePoint(c);
+        return;
+      }
+      if (c === 0x1b) { state = ESC; inter = ''; return; }
+      if (c < 0x20) { exec(c); return; }
+      switch (state) {
+        case GROUND:
+          if (c === 0x7f || (c >= 0x80 && c < 0xa0)) return;
+          print(c); return;
+        case ESC:
+          if (c >= 0x20 && c <= 0x2f) { inter += String.fromCharCode(c); state = ESC_INT; return; }
+          if (c === 0x5b) { state = CSI; prefix = ''; inter = ''; ps = []; grp = []; num = -1; return; }
+          if (c === 0x5d) { state = OSC; str = ''; strKind = OSC; return; }
+          if (c === 0x50) { state = DCS; str = ''; strKind = DCS; return; }
+          if (c === 0x58 || c === 0x5e || c === 0x5f) { state = STR_IGNORE; strKind = STR_IGNORE; return; }
+          if (c !== 0x7f) escDispatch(c);
+          state = GROUND; return;
+        case ESC_INT:
+          if (c >= 0x20 && c <= 0x2f) { inter += String.fromCharCode(c); return; }
+          if (c !== 0x7f) escDispatch(c);
+          state = GROUND; return;
+        case CSI:
+          if (c >= 0x30 && c <= 0x39) { num = Math.min(99999, (num < 0 ? 0 : num) * 10 + (c - 0x30)); return; }
+          if (c === 0x3a) { grp.push(num); num = -1; return; }
+          if (c === 0x3b) { grp.push(num); ps.push(grp); grp = []; num = -1; return; }
+          if (c >= 0x3c && c <= 0x3f) { if (!ps.length && !grp.length && num < 0 && !prefix && !inter) prefix = String.fromCharCode(c); else state = CSI_IGNORE; return; }
+          if (c >= 0x20 && c <= 0x2f) { inter += String.fromCharCode(c); return; }
+          if (c >= 0x40 && c <= 0x7e) { grp.push(num); ps.push(grp); state = GROUND; csiDispatch(c); return; }
+          return;
+        case CSI_IGNORE:
+          if (c >= 0x40 && c <= 0x7e) state = GROUND;
+          return;
+      }
+    }
+    function end() { const s = str; str = ''; if (strKind === OSC) oscDispatch(s); else if (strKind === DCS) dcsDispatch(s); }
+
+    t.write = (s) => {
+      s = hs + String(s == null ? '' : s); hs = '';
+      for (let i = 0; i < s.length; i++) {
+        let c = s.charCodeAt(i);
+        if (c >= 0xd800 && c <= 0xdbff) {
+          if (i + 1 >= s.length) { hs = s[i]; break; }
+          const lo = s.charCodeAt(i + 1);
+          if (lo >= 0xdc00 && lo <= 0xdfff) { c = ((c - 0xd800) << 10) + (lo - 0xdc00) + 0x10000; i++; }
+        }
+        step(c);
+      }
+    };
+    t.resize = (cols, rows) => {
+      cols = Math.max(2, cols | 0); rows = Math.max(1, rows | 0);
+      if (cols === t.cols && rows === t.rows) return;
+      const fit = (row) => {
+        const c = row.cells;
+        if (c.length > cols) { c.length = cols; if (c[cols - 1].w === 2) c[cols - 1] = blank(c[cols - 1].a); }
+        while (c.length < cols) c.push(blank());
+        touch(row);
+      };
+      const oldCols = t.cols;
+      t.cols = cols;
+      for (const buf of [main, alt]) {
+        buf.forEach(fit);
+        const isMain = buf === main, cy = buf === t.buf ? y : (isMain ? (saveMain ? saveMain.y : 0) : 0);
+        let shift = 0;
+        if (rows < t.rows) {
+          let extra = t.rows - rows;
+          // Empty lines under the cursor go first, then lines off the top.
+          for (let i = buf.length - 1; i > cy && extra > 0; i--) { if (buf[i].cells.every((k) => k.c === ' ' && k.a === VT_PLAIN)) { buf.splice(i, 1); extra--; } else break; }
+          while (extra-- > 0) { const gone = buf.shift(); shift++; if (isMain && t.sbMax) { t.sb.push(gone); t.sbTotal++; if (t.sb.length > t.sbMax) t.sb.shift(); } }
+        } else if (rows > t.rows) {
+          let more = rows - t.rows;
+          while (isMain && more > 0 && t.sb.length) { const back = t.sb.pop(); fit(back); buf.unshift(back); shift--; more--; t.sbEpoch++; }
+          while (more-- > 0) { const r = { cells: [], wrap: false, v: ++t.tick }; fit(r); buf.push(r); }
+        }
+        while (buf.length > rows) buf.pop();
+        while (buf.length < rows) { const r = { cells: [], wrap: false, v: ++t.tick }; fit(r); buf.push(r); }
+        if (buf === t.buf) y -= shift;
+        const sv = isMain ? saveMain : saveAlt;
+        if (sv) { sv.y = Math.max(0, Math.min(rows - 1, sv.y - shift)); sv.x = Math.min(sv.x, cols - 1); }
+      }
+      t.rows = rows; top = 0; bot = rows - 1;
+      x = Math.min(x, cols - 1); y = Math.max(0, Math.min(rows - 1, y)); pend = false;
+      if (cols > oldCols) for (let i = oldCols; i < cols; i++) tabs[i] = i % 8 === 0; else tabs.length = cols;
+      t.tick++;
+    };
+    t.reset = reset;
+    t.cursor = () => ({ x, y, visible: modes.cursor, pending: pend });
+    t.region = () => ({ top, bot });
+    t.lineText = (row) => row.cells.map((c) => c.c).join('').replace(/\s+$/, '');
+    t.text = () => t.buf.map(t.lineText).join('\n').replace(/\n+$/, '');
+    reset();
+    return t;
+  }
+  // Whether the colors a terminal shows are dark ones (for programs that ask).
+  function vtDark(o) {
+    const bg = String(((o && o.colors && o.colors()) || {}).bg || '#000000').replace('#', '');
+    const [r, gg, b] = [0, 2, 4].map((i) => parseInt(bg.slice(i, i + 2), 16) || 0);
+    return 0.2126 * r + 0.7152 * gg + 0.0722 * b < 128;
+  }
+
+  // What a key sends. e: { key, code, ctrlKey, altKey, shiftKey, metaKey, altGraph }.
+  // modes: the terminal's modes (t.modes). null = not a special key: the
+  // character it types comes through the text input instead (so phone keyboards,
+  // accents and input methods work).
+  function vtKey(e, modes) {
+    const m = modes || {}, sh = !!e.shiftKey, al = !!e.altKey && !e.altGraph, ct = !!e.ctrlKey && !e.altGraph, me = !!e.metaKey;
+    const bits = (sh ? 1 : 0) | (al ? 2 : 0) | (ct ? 4 : 0) | (me ? 8 : 0), mod = bits ? ';' + (bits + 1) : '';
+    const k = e.key || '';
+    const arrows = { ArrowUp: 'A', ArrowDown: 'B', ArrowRight: 'C', ArrowLeft: 'D', Home: 'H', End: 'F' };
+    if (arrows[k]) return bits ? '\x1b[1' + mod + arrows[k] : (m.appCursor ? '\x1bO' : '\x1b[') + arrows[k];
+    const tilde = { Insert: 2, Delete: 3, PageUp: 5, PageDown: 6, F5: 15, F6: 17, F7: 18, F8: 19, F9: 20, F10: 21, F11: 23, F12: 24 };
+    if (tilde[k]) return '\x1b[' + tilde[k] + mod + '~';
+    const fn = { F1: 'P', F2: 'Q', F3: 'R', F4: 'S' };
+    if (fn[k]) return bits ? '\x1b[1' + mod + fn[k] : '\x1bO' + fn[k];
+    if (me) return null;   // Cmd+C, Cmd+V … belong to the browser
+    if (k === 'Enter') return al || sh ? '\x1b\r' : '\r';
+    if (k === 'Backspace') return (al ? '\x1b' : '') + (ct ? '\x08' : '\x7f');
+    if (k === 'Tab') return ct ? null : sh ? '\x1b[Z' : (al ? '\x1b\t' : '\t');
+    if (k === 'Escape') return '\x1b';
+    if ([...k].length !== 1) return null;
+    if (ct) {
+      const l = k.toLowerCase();
+      let c = null;
+      if (l >= 'a' && l <= 'z') c = String.fromCharCode(l.charCodeAt(0) - 96);
+      else if (l === ' ' || l === '@' || l === '2') c = '\x00';
+      else if (l === '[' || l === '3') c = '\x1b';
+      else if (l === '\\' || l === '4') c = '\x1c';
+      else if (l === ']' || l === '5') c = '\x1d';
+      else if (l === '^' || l === '6') c = '\x1e';
+      else if (l === '_' || l === '-' || l === '/' || l === '7') c = '\x1f';
+      else if (l === '?' || l === '8') c = '\x7f';
+      return c == null ? null : (al ? '\x1b' : '') + c;
+    }
+    if (al) {
+      // Alt (Option on a Mac) as Meta: the key's own letter, not the accent it types.
+      const base = /^Key([A-Z])$/.exec(e.code || '') ? e.code.slice(3) : /^Digit(\d)$/.exec(e.code || '') ? e.code.slice(5) : k;
+      return '\x1b' + (/^[A-Z]$/.test(base) && !sh ? base.toLowerCase() : base);
+    }
+    return null;
+  }
+  // Pasted text, as the program expects it: lines end in CR, and inside
+  // bracketed paste nothing can end the paste early.
+  function vtPaste(text, modes) {
+    const s = String(text || '').replace(/\r\n?|\n/g, '\r');
+    return modes && modes.paste ? '\x1b[200~' + s.replace(/\x1b\[20[01]~/g, '') + '\x1b[201~' : s;
+  }
+  // A mouse report, when the program asked for them. kind: 'down' | 'up' |
+  // 'move' | 'wheel'; button 0 left, 1 middle, 2 right (wheel: 0 up, 1 down);
+  // col/row from 0. '' = the program doesn't want this one.
+  function vtMouse(kind, button, col, row, mods, modes) {
+    const m = modes || {};
+    if (!m.mouse) return '';
+    if (kind === 'move' && m.mouse !== 1003 && !(m.mouse === 1002 && button != null && button >= 0)) return '';
+    if (m.mouse === 9 && kind !== 'down') return '';
+    let b = kind === 'wheel' ? 64 + (button ? 1 : 0) : kind === 'move' ? 32 + (button == null || button < 0 ? 3 : button) : button;
+    if (mods) b += (mods.shiftKey ? 4 : 0) + (mods.altKey ? 8 : 0) + (mods.ctrlKey ? 16 : 0);
+    if (m.mouseSgr) return '\x1b[<' + b + ';' + (col + 1) + ';' + (row + 1) + (kind === 'up' ? 'm' : 'M');
+    if (kind === 'up') b = 3 + (b & ~3);
+    if (col > 222 || row > 222) return '';
+    return '\x1b[M' + String.fromCharCode(32 + b, 33 + col, 33 + row);
+  }
+  // ---- end vt ----
+
   // ---- The admin shell --------------------------------------------------------
   // A command line over the bottom of the console, for the owner and admins, in
   // the web app and the downloaded file (the >_ in the header, or Ctrl+`).
   // It has no powers of its own: music goes through the same functions as Ask
   // AI's music tools, the console's own things through their buttons, and the
   // site's through the Worker's /admin/* routes, which check who is asking and
-  // write it in the Audit log. It never runs code, and deleting things, roles,
-  // PINs and keys stay in Admin, where each has its own confirmation.
+  // write it in the Audit log. It never runs code here, and deleting things,
+  // roles, PINs and keys stay in Admin, where each has its own confirmation.
+  // ssh is the one door out: a terminal on a computer you paired yourself
+  // (agent/saints-agent.py runs there, web/term.js in the Worker relays).
   // Nothing typed here is kept: signing out or reloading clears it.
   let gshSync = () => {};
+  let fileUpdate = null;   // (the downloaded file's update check, below)
   (function adminShell() {
     const box = panel.querySelector('#gsh'), openBtn = panel.querySelector('#gpa-shell');
     if (!SHELL_MODE || !box || !openBtn) return;
@@ -34141,13 +34760,15 @@ let refreshReasoning = () => {};
       rows.forEach((r) => { if (typeof r === 'string') { t.appendChild(spEl('span', 'head', r)); return; } for (let i = 0; i < n; i++) { const c = [].concat(r[i] == null ? '' : r[i]); t.appendChild(spEl('span', c[1] || (i ? '' : 'k'), String(c[0]))); } });
       return put(t);
     };
+    // Buttons in the output: [[label, what it does], …]
+    const acts = (list) => { const row = spEl('div', 'gsh-acts'); list.forEach(([label, fn]) => { const b = spEl('button', '', label); b.type = 'button'; b.addEventListener('click', fn); row.appendChild(b); }); return put(row); };
     const ago = (t) => { const s = Math.max(0, Math.round((Date.now() - (t || 0)) / 1000)); return !t ? 'never' : s < 60 ? 'just now' : s < 3600 ? Math.round(s / 60) + ' min ago' : s < 86400 ? Math.round(s / 3600) + ' h ago' : Math.round(s / 86400) + ' d ago'; };
     const many = (n, one, more) => Number(n || 0).toLocaleString('en-US') + ' ' + (n === 1 ? one : more || one + 's');
     const no = (text) => { throw new Error(text); };
 
     // ---- The Worker ----
-    async function api(path, body) {
-      const stop = new AbortController(), t = setTimeout(() => stop.abort(), 20000);
+    async function api(path, body, ms) {
+      const stop = new AbortController(), t = setTimeout(() => stop.abort(), ms || 20000);
       let r, d;
       try {
         r = await fetch(telemetryEndpoint() + path, { method: body ? 'POST' : 'GET', cache: 'no-store', signal: stop.signal, headers: { 'X-GPA-Session': sessionToken() || '', ...(body ? { 'Content-Type': 'application/json' } : {}) }, body: body ? JSON.stringify(body) : undefined });
@@ -34168,11 +34789,11 @@ let refreshReasoning = () => {};
         if (st.user !== user) return;
         if (!ROLES.includes(d.role)) throw Object.assign(new Error('role'), { status: 403 });
         st.who = { role: d.role, perms: d.perms || [], version: d.version };
-        whoEl.textContent = currentUser + ' · ' + d.role; suggest();
+        if (tm.on) tmHead(); else whoEl.textContent = currentUser + ' · ' + d.role; suggest();
       }).catch((e) => {
         if (st.user !== user) return;
         if (e.status === 401 || e.status === 403) { st.no = user; show(false); wipe(); gshSync(); showToast('The shell is for the owner and admins. If that’s you, sign out and in again.', { type: 'danger' }); return; }
-        st.who = null; whoEl.textContent = currentUser + ' · offline'; if (!quiet) line(e.message, 'dim');
+        st.who = null; if (!tm.on) whoEl.textContent = currentUser + ' · offline'; if (!quiet) line(e.message, 'dim');
       }).finally(() => { if (st.user === user) st.check = null; }));
     }
     async function people(fresh) {
@@ -34355,10 +34976,497 @@ let refreshReasoning = () => {};
       io.table((d.checks || []).filter((c) => CHECKS[c.id]).map((c) => [CHECKS[c.id], c.ok ? 'fine' : c.skipped ? ['not set up', 'dim'] : ['problem', 'bad'], [(c.ms != null ? c.ms + ' ms ' : '') + (c.ok ? '' : c.note || (c.status ? 'answered ' + c.status : '')), 'dim']]));
     }
 
+    // ---- Computers: a real terminal on your own computer ----
+    // A browser can't open an ssh connection, and the Worker can't reach a home
+    // network. So a small program on the computer (agent/saints-agent.py,
+    // Python 3 with nothing to install) connects out to the Worker and waits;
+    // ssh here asks the Worker for a one-time ticket (60 seconds, one use, for
+    // this account and that computer) and the Worker passes the bytes between
+    // this page and the computer's shell. Only the owner and admins, and each
+    // one sees only the computers they paired themselves.
+    // The screen is drawn from web/vt.js (the vt copy above): what claude, vim,
+    // htop or nano print is understood as the terminals built into computers
+    // understand it. Esc goes to the program; Leave (or closing the console)
+    // keeps it running for 15 minutes, and ssh brings it back.
+    const tm = {
+      el: $('.gtm'), view: $('.gtm-view'), lines: $('.gtm-lines'), cur: $('.gtm-cur'), ta: $('.gtm-in'), probe: $('.gtm-probe'), acts: $('.gtm-acts'), keys: $('.gtm-keys'),
+      on: false, term: null, ws: null, sid: '', agent: null, run: '', opened: false, replaying: false, recv: 0, acked: 0, tries: 0, gen: 0,
+      rowsEl: [], rowsSeen: [], sbSeen: 0, sbEpoch: -1, raf: 0, syncAt: 0, pinned: true, cw: 8, ch: 17, fs: 13, mods: {}, last: null, title: '', state: '',
+      css: new Map(), theme: null, ping: 0, fitT: 0, devices: null, pairWait: null
+    };
+    const sbBox = spEl('div', 'gtm-sbk'), scrBox = spEl('div', 'gtm-scr');
+    tm.lines.append(sbBox, scrBox); scrBox.appendChild(tm.cur);
+    try { tm.fs = Math.max(9, Math.min(24, Number(localStorage.getItem('gpa_term_font')) || (matchMedia('(pointer: coarse)').matches ? 12 : 13))); } catch (e) { /* storage off */ }
+    const TM_DARK = ['#1e1e1e', '#f14c4c', '#23d18b', '#e5e510', '#3b8eea', '#d670d6', '#29b8db', '#cccccc', '#808080', '#ff6b6b', '#5af78e', '#f4f99d', '#6cb6ff', '#ff92df', '#9aedfe', '#ffffff'];
+    const TM_LIGHT = ['#000000', '#c91b00', '#00852b', '#8f7600', '#0451a5', '#b000b0', '#0b7f9e', '#5e5e5e', '#666666', '#d93025', '#14a83a', '#a08b00', '#1a73e8', '#c93ccc', '#0598bc', '#3a3a3a'];
+    const hex = (c) => { const m = /rgba?\(\s*(\d+)[,\s]+(\d+)[,\s]+(\d+)/.exec(c || ''); return m ? '#' + [m[1], m[2], m[3]].map((v) => Number(v).toString(16).padStart(2, '0')).join('') : null; };
+    // The theme's colours, as programs ask for them (OSC 10/11) and as the 16 named colours are chosen.
+    function tmTheme() {
+      const cs = getComputedStyle(tm.view), bg = hex(cs.backgroundColor) || '#101114', fg = hex(cs.color) || '#e6e6e6';
+      const [r, g, b] = [1, 3, 5].map((i) => parseInt(bg.slice(i, i + 2), 16)), dark = 0.2126 * r + 0.7152 * g + 0.0722 * b < 140;
+      const cur = hex(getComputedStyle(tm.cur).backgroundColor) || fg;
+      const was = tm.theme;
+      tm.theme = { bg, fg, cursor: cur, pal: dark ? TM_DARK : TM_LIGHT, dark };
+      if (!was || was.bg !== bg || was.fg !== fg) { tm.css.clear(); tm.rowsSeen = []; tm.sbEpoch = -1; }
+      tm.view.style.setProperty('--tm-fg', fg); tm.view.style.setProperty('--tm-bg', bg);
+    }
+    const tmCol = (c) => (c == null ? null : typeof c === 'number' ? (c < 16 ? tm.theme.pal[c] : vtPalette(c)) : c);
+    // A look as CSS, made once for each look.
+    function tmCss(a, rev) {
+      const k = a.key + (rev ? 'r' : ''); let s = tm.css.get(k);
+      if (s != null) return s;
+      let fg = tmCol(a.fg), bg = tmCol(a.bg);
+      if (a.v !== rev) { const f = fg || 'var(--tm-fg)', b = bg || 'var(--tm-bg)'; fg = b; bg = f; }
+      s = '';
+      if (a.d) s += 'color:color-mix(in srgb,' + (fg || 'var(--tm-fg)') + ' 58%,' + (bg || 'var(--tm-bg)') + ');'; else if (fg) s += 'color:' + fg + ';';
+      if (bg) s += 'background:' + bg + ';';
+      if (a.b) s += 'font-weight:700;';
+      if (a.i) s += 'font-style:italic;';
+      const deco = [a.u ? 'underline' : '', a.s ? 'line-through' : '', a.o ? 'overline' : ''].filter(Boolean).join(' ');
+      if (deco) s += 'text-decoration:' + deco + ' ' + (['solid', 'solid', 'double', 'wavy', 'dotted', 'dashed'][a.u] || 'solid') + ';';
+      if (a.h) s += 'color:transparent;';
+      if (a.k) s += 'animation:gtm-blink 1.2s steps(1) infinite;';
+      tm.css.set(k, s); return s;
+    }
+    // Plain letters go in runs; anything the font may draw wider or narrower
+    // (box drawing, emoji, CJK) gets a box of exactly its cells, so columns stay straight.
+    // Block and line characters are drawn rather than typed, as real terminals
+    // do: a font's own leave gaps between rows (claude's logo, boxes, tables).
+    const TM_Q = { ul: '0 0/50% 50%', ur: '100% 0/50% 50%', ll: '0 100%/50% 50%', lr: '100% 100%/50% 50%' };
+    const TM_BLOCK = { '█': ['0 0/100% 100%'], '▀': ['0 0/100% 50%'], '▔': ['0 0/100% 12.5%'], '▐': ['100% 0/50% 100%'], '▕': ['100% 0/12.5% 100%'],
+      '▖': ['ll'], '▗': ['lr'], '▘': ['ul'], '▝': ['ur'], '▙': ['ul', 'll', 'lr'], '▚': ['ul', 'lr'], '▛': ['ul', 'ur', 'll'], '▜': ['ul', 'ur', 'lr'], '▞': ['ur', 'll'], '▟': ['ur', 'll', 'lr'] };
+    for (let i = 1; i <= 7; i++) { TM_BLOCK[String.fromCharCode(0x2580 + i)] = ['0 100%/100% ' + i * 12.5 + '%']; TM_BLOCK[String.fromCharCode(0x2590 - i)] = ['0 0/' + i * 12.5 + '% 100%']; }
+    const TM_LINE = { '─': 'LR', '│': 'UD', '┌': 'RD', '┐': 'LD', '└': 'RU', '┘': 'LU', '├': 'UDR', '┤': 'UDL', '┬': 'LRD', '┴': 'LRU', '┼': 'LRUD', '╭': 'RD', '╮': 'LD', '╰': 'RU', '╯': 'LU', '╴': 'L', '╵': 'U', '╶': 'R', '╷': 'D' };
+    const TM_HEAVY = { '━': 'LR', '┃': 'UD', '┏': 'RD', '┓': 'LD', '┗': 'RU', '┛': 'LU', '┣': 'UDR', '┫': 'UDL', '┳': 'LRD', '┻': 'LRU', '╋': 'LRUD' };
+    const tmGlyphs = new Map();
+    function tmGlyph(c) {
+      let s = tmGlyphs.get(c);
+      if (s != null) return s;
+      const g = 'linear-gradient(currentColor,currentColor)';
+      let parts = null;
+      if (TM_BLOCK[c]) parts = TM_BLOCK[c].map((x) => [g, TM_Q[x] || x]);
+      else if (c === '░' || c === '▒' || c === '▓') { const m = 'color-mix(in srgb,currentColor ' + { '░': 25, '▒': 50, '▓': 75 }[c] + '%,transparent)'; parts = [['linear-gradient(' + m + ',' + m + ')', '0 0/100% 100%']]; }
+      else if (TM_LINE[c] || TM_HEAVY[c]) {
+        const w = TM_HEAVY[c] ? 2 : 1, h = 'calc(50% + ' + w / 2 + 'px)';
+        parts = [...(TM_LINE[c] || TM_HEAVY[c])].map((x) => [g, { L: '0 50%/' + h + ' ' + w + 'px', R: '100% 50%/' + h + ' ' + w + 'px', U: '50% 0/' + w + 'px ' + h, D: '50% 100%/' + w + 'px ' + h }[x]]);
+      }
+      s = !parts ? '' : 'background-image:' + parts.map((x) => x[0]).join(',') + ';background-position:' + parts.map((x) => x[1].split('/')[0]).join(',')
+        + ';background-size:' + parts.map((x) => x[1].split('/')[1]).join(',') + ';background-repeat:no-repeat;-webkit-text-fill-color:transparent;';
+      tmGlyphs.set(c, s); return s;
+    }
+    const tmPlain = (c) => { if (c.length !== 1) return false; const n = c.charCodeAt(0); return (n >= 0x20 && n < 0x7f) || (n >= 0xa0 && n < 0x250); };
+    function tmRow(el, row, rev) {
+      const cells = row.cells, frag = document.createDocumentFragment();
+      let end = cells.length;
+      if (!rev) while (end > 0 && cells[end - 1].c === ' ' && cells[end - 1].a === VT_PLAIN) end--;
+      for (let i = 0; i < end;) {
+        const k = cells[i], a = k.a;
+        if (k.w === 0) { i++; continue; }
+        if (k.w === 1 && tmPlain(k.c)) {
+          let s = '';
+          while (i < end && cells[i].a === a && cells[i].w === 1 && tmPlain(cells[i].c)) s += cells[i++].c;
+          const css = tmCss(a, rev);
+          if (!css) frag.appendChild(document.createTextNode(s)); else { const sp = document.createElement('span'); sp.style.cssText = css; sp.textContent = s; frag.appendChild(sp); }
+        } else {
+          const sp = document.createElement('span'); sp.className = k.w === 2 ? 'f f2' : 'f'; sp.style.cssText = tmCss(a, rev) + (k.w === 1 ? tmGlyph(k.c) : ''); sp.textContent = k.c; frag.appendChild(sp);
+          i += k.w === 2 ? 2 : 1;
+        }
+      }
+      el.replaceChildren(frag);
+    }
+    function tmDraw() {
+      tm.raf = 0;
+      const t = tm.term;
+      if (!t || box.hidden) return;
+      // A program that draws in one go (synchronized output) is shown when it's done, or after 0.2 s.
+      if (t.modes.sync) { if (!tm.syncAt) tm.syncAt = Date.now(); if (Date.now() - tm.syncAt < 200) { tm.raf = requestAnimationFrame(tmDraw); return; } } else tm.syncAt = 0;
+      const rev = !!t.modes.reverse, alt = !!t.modes.alt;
+      if (tm.rev !== rev) { tm.rev = rev; tm.rowsSeen = []; tm.sbEpoch = -1; }
+      tm.el.classList.toggle('alt', alt);
+      // The lines above the screen
+      if (tm.sbEpoch !== t.sbEpoch) { sbBox.textContent = ''; tm.sbEpoch = t.sbEpoch; tm.sbSeen = t.sbTotal - t.sb.length; }
+      const fresh = Math.min(t.sb.length, t.sbTotal - tm.sbSeen);
+      if (fresh > 0) {
+        const frag = document.createDocumentFragment();
+        for (let i = t.sb.length - fresh; i < t.sb.length; i++) { const d = spEl('div', 'gtm-r'); tmRow(d, t.sb[i], rev); frag.appendChild(d); }
+        sbBox.appendChild(frag);
+      }
+      tm.sbSeen = t.sbTotal;
+      while (sbBox.childElementCount > t.sb.length) sbBox.firstElementChild.remove();
+      // The screen: only the rows that changed
+      while (tm.rowsEl.length < t.rows) { const d = spEl('div', 'gtm-r'); scrBox.insertBefore(d, tm.cur); tm.rowsEl.push(d); }
+      while (tm.rowsEl.length > t.rows) tm.rowsEl.pop().remove();
+      for (let i = 0; i < t.rows; i++) {
+        const row = t.buf[i], seen = tm.rowsSeen[i];
+        if (!seen || seen.row !== row || seen.v !== row.v) { tmRow(tm.rowsEl[i], row, rev); tm.rowsSeen[i] = { row, v: row.v }; }
+      }
+      // The cursor
+      const c = t.cursor(), under = t.buf[c.y] && t.buf[c.y].cells[c.x], cs = t.cursorStyle;
+      tm.cur.hidden = !c.visible;
+      tm.cur.className = 'gtm-cur' + (cs === 3 || cs === 4 ? ' s-under' : cs === 5 || cs === 6 ? ' s-bar' : '');
+      tm.el.classList.toggle('blink', cs === 1 || cs === 3 || cs === 5);
+      tm.cur.style.transform = 'translate(' + c.x * tm.cw + 'px,' + c.y * tm.ch + 'px)';
+      tm.cur.style.width = cs >= 5 ? '' : (under && under.w === 2 ? 2 * tm.cw : tm.cw) + 'px';
+      tm.ta.style.transform = 'translate(' + (c.x * tm.cw + 10) + 'px,' + (sbBox.offsetHeight * (alt ? 0 : 1) + c.y * tm.ch + 4) + 'px)';
+      if (tm.pinned) tm.view.scrollTop = tm.view.scrollHeight;
+    }
+    const tmPaint = () => { if (!tm.raf) tm.raf = requestAnimationFrame(tmDraw); };
+
+    // ---- Its size ----
+    function tmMeasure() {
+      const ch = Math.round(tm.fs * 1.32);
+      tm.el.style.setProperty('--tm-fs', tm.fs + 'px'); tm.el.style.setProperty('--tm-ch', ch + 'px');
+      const w = tm.probe.getBoundingClientRect().width / 20;
+      tm.cw = w > 2 ? w : tm.fs * 0.6; tm.ch = ch;
+      tm.el.style.setProperty('--tm-cw', tm.cw + 'px');
+    }
+    function tmFit(now) {
+      clearTimeout(tm.fitT);
+      if (!now) { tm.fitT = setTimeout(() => tmFit(true), 80); return; }
+      const t = tm.term; if (!t || box.hidden || tm.el.hidden) return;
+      const w = tm.lines.clientWidth, h = tm.view.clientHeight - 10;
+      if (w < 40 || h < 20) return;
+      const cols = Math.max(20, Math.min(400, Math.floor(w / tm.cw))), rows = Math.max(4, Math.min(200, Math.floor(h / tm.ch)));
+      if (cols === t.cols && rows === t.rows) { tmPaint(); return; }
+      t.resize(cols, rows); tm.rowsSeen = []; tmPaint();
+      if (tm.opened) tmSend({ t: 'size', sid: tm.sid, cols, rows });
+    }
+    if (window.ResizeObserver) { const ro = new ResizeObserver(() => { if (tm.on) tmFit(); }); ro.observe(tm.view); gpaCleanups.push(() => ro.disconnect()); }
+    function tmFont(d) {
+      tm.fs = Math.max(9, Math.min(24, tm.fs + d));
+      try { localStorage.setItem('gpa_term_font', String(tm.fs)); } catch (e) { /* storage off */ }
+      tmMeasure(); tmFit(true);
+    }
+
+    // ---- The connection ----
+    const tmSend = (m) => { const ws = tm.ws; if (ws && ws.readyState === 1) { ws.send(JSON.stringify(m)); return true; } return false; };
+    // What you type while it reconnects waits (up to 16 KB) and goes when it's back.
+    const tmIn = (d) => {
+      if (!d || !tm.on) return;
+      if (!tm.opened || !tmSend({ t: 'in', sid: tm.sid, d })) { tm.queue = ((tm.queue || '') + d).slice(-16384); return; }
+      if (!tm.pinned) { tm.pinned = true; tmPaint(); }
+    };
+    const tmName = () => (tm.agent ? (tm.agent.info && tm.agent.info.user ? tm.agent.info.user + '@' : '') + (tm.agent.host || tm.agent.name) : 'computer');
+    function tmHead(state) {
+      if (state != null) tm.state = state;
+      whoEl.textContent = tmName() + (tm.title ? ' — ' + tm.title : '') + (tm.state ? ' · ' + tm.state : '');
+    }
+    const sid = () => { const a = new Uint8Array(12); crypto.getRandomValues(a); return [...a].map((b) => b.toString(16).padStart(2, '0')).join(''); };
+    function tmMake() {
+      tmTheme(); tmMeasure();
+      return vtTerm({
+        cols: 80, rows: 24, scrollback: 3000,
+        reply: (s) => { if (!tm.replaying) tmIn(s); },
+        bell: () => { if (!matchMedia('(prefers-reduced-motion: reduce)').matches) { tm.view.animate([{ filter: 'brightness(1.6)' }, { filter: 'none' }], { duration: 160 }); } },
+        title: (s) => { tm.title = String(s || '').slice(0, 80); tmHead(); },
+        notify: (s) => { if (!tm.replaying) showToast(tmName() + ': ' + String(s).slice(0, 200)); },
+        clipboard: (s) => { if (!tm.replaying && navigator.clipboard) navigator.clipboard.writeText(String(s)).then(() => showToast('Copied from ' + tmName() + '.'), () => {}); },
+        colors: () => ({ fg: tm.theme.fg, bg: tm.theme.bg, cursor: tm.theme.cursor }),
+        cell: () => ({ w: Math.round(tm.cw), h: tm.ch })
+      });
+    }
+    // ssh: a terminal on one of your computers. want: its name ('' = the only one); run: a command to type in first.
+    async function tmOpen(want, run, io) {
+      if (tm.on) { tmShow(true); return; }
+      const d = await api('/term/ticket', { agent: want || '', run: run || '' });
+      const a = d.agent, back = !run && tm.last && tm.last.agent === a.id && Date.now() - tm.last.at < 14 * 60000 ? tm.last.sid : '';
+      Object.assign(tm, { on: true, agent: a, run: run || '', sid: back || sid(), resume: !!back, opened: false, recv: 0, acked: 0, tries: 0, title: '', gen: tm.gen + 1, pinned: true, queue: '' });
+      tm.term = tmMake(); tm.rowsSeen = []; tm.sbEpoch = -1;
+      io.line((back ? 'Back to the terminal on ' : 'Connecting to ') + a.name + (a.host && a.host !== a.name ? ' (' + a.host + ')' : '') + '…', 'dim');
+      tmShow(true);
+      tmSocket(d.ws);
+    }
+    function tmSocket(url) {
+      const gen = tm.gen;
+      let ws;
+      try { ws = new WebSocket(url); } catch (e) { tmEnd('The terminal couldn’t connect: ' + e.message, 'bad'); return; }
+      tm.ws = ws; tmHead(tm.opened ? 'reconnecting…' : 'connecting…');
+      ws.onmessage = (ev) => { if (tm.gen === gen && tm.ws === ws) tmMsg(ev.data); };
+      ws.onclose = (ev) => { if (tm.gen !== gen || tm.ws !== ws) return; tm.ws = null; clearInterval(tm.ping); tmLost(ev.code); };
+      clearInterval(tm.ping);
+      tm.ping = setInterval(() => tmSend({ t: 'ping' }), 25000);
+    }
+    function tmMsg(raw) {
+      let m; try { m = JSON.parse(raw); } catch (e) { return; }
+      const t = tm.term;
+      if (!t) return;
+      if (m.t === 'hello' || m.t === 'agent') {
+        if (m.info) tm.agent = { ...tm.agent, info: m.info };
+        if (!m.online) { tmHead('offline — waiting for it'); return; }
+        tm.tries = 0;
+        const size = { cols: t.cols, rows: t.rows };
+        if (tm.opened || tm.resume) tmSend({ t: 'attach', sid: tm.sid, ...size });
+        else tmSend({ t: 'open', sid: tm.sid, cmd: tm.run, ...size });
+        tmHead('connecting…');
+      } else if (m.sid && m.sid !== tm.sid) {
+        return;
+      } else if (m.t === 'opened') {
+        if (m.replay) { t.reset(); tm.rowsSeen = []; tm.recv = tm.acked = 0; }
+        tm.opened = true; tm.resume = false; tmHead(m.mode === 'pipes' ? 'no pty: some programs won’t work' : ''); tmFit(true);
+        if (tm.queue) { const q = tm.queue; tm.queue = ''; tmSend({ t: 'in', sid: tm.sid, d: q }); }
+      } else if (m.t === 'out') {
+        tm.replaying = !!m.replay; t.write(m.d || ''); tm.replaying = false;
+        tm.recv += (m.d || '').length;
+        if (tm.recv - tm.acked >= 65536) { tmSend({ t: 'ack', sid: tm.sid, n: tm.recv - tm.acked }); tm.acked = tm.recv; }
+        tmPaint();
+      } else if (m.t === 'exit') {
+        tmEnd('Connection to ' + tmName() + ' closed.' + (m.code ? ' (exit code ' + m.code + ')' : ''), 'dim', true);
+      } else if (m.t === 'gone') {
+        // What you left ended in the meantime: a new one.
+        tm.resume = false; tm.opened = false; tm.sid = sid(); t.reset(); tm.rowsSeen = [];
+        tmSend({ t: 'open', sid: tm.sid, cmd: tm.run, cols: t.cols, rows: t.rows });
+      } else if (m.t === 'err') {
+        if (m.offline) { tmHead('offline — waiting for it'); return; }
+        if (!tm.opened) tmEnd(m.error || 'The computer said no.', 'bad', true); else showToast(String(m.error || ''), { type: 'danger' });
+      }
+    }
+    // The connection dropped (Wi-Fi, a phone going to sleep, a deploy): a new ticket, then the same terminal.
+    function tmLost(code) {
+      if (!tm.on) return;
+      if (code === 4001) { tmEnd('That computer was removed.', 'bad', true); return; }
+      if (tm.tries >= 6) { tmEnd('Lost the connection to ' + tmName() + '. It keeps running there for 15 minutes: ssh ' + (tm.agent ? tm.agent.name : '') + ' brings it back.', 'bad'); return; }
+      const gen = tm.gen, wait = [800, 2000, 4000, 8000, 15000, 30000][tm.tries++];
+      tmHead('reconnecting…');
+      setTimeout(() => {
+        if (tm.gen !== gen || !tm.on) return;
+        tm.resume = true;
+        api('/term/ticket', { agent: tm.agent.id }).then((d) => { if (tm.gen === gen && tm.on) tmSocket(d.ws); }, (e) => { if (tm.gen !== gen) return; if (e.status === 401 || e.status === 403 || e.status === 404) tmEnd(e.message, 'bad'); else tmLost(); });
+      }, wait);
+    }
+    // Leaving: the program keeps running on the computer (15 minutes), unless it ended.
+    function tmEnd(text, cls, ended) {
+      if (!tm.on) return;
+      const a = tm.agent;
+      tm.last = ended || !a ? null : { agent: a.id, sid: tm.sid, at: Date.now() };
+      tm.gen++; tm.on = false; tm.opened = false; clearInterval(tm.ping); clearTimeout(tm.fitT);
+      const ws = tm.ws; tm.ws = null; if (ws) try { ws.close(1000, 'leave'); } catch (e) { /* closed */ }
+      tm.term = null; tm.title = ''; tm.state = '';
+      sbBox.textContent = ''; tm.rowsEl.forEach((r) => r.remove()); tm.rowsEl = []; tm.rowsSeen = [];
+      tmShow(false);
+      if (text) line(text, cls);
+      if (st.who) whoEl.textContent = currentUser + ' · ' + st.who.role;
+    }
+    const tmLeave = () => tmEnd('Left the terminal on ' + tmName() + '. It keeps running there for 15 minutes: ssh' + (tm.agent ? ' ' + tm.agent.name : '') + ' brings it back.', 'dim');
+    function tmShow(on) {
+      tm.el.hidden = !on; tm.acts.hidden = !on; box.classList.toggle('term', on);
+      if (!on) { if (!box.hidden) inp.focus({ preventScroll: true }); return; }
+      if (box.hidden) show(true);
+      tmTheme(); tmMeasure(); tmFit(true); tmHead(); tmPaint();
+      if (!matchMedia('(pointer: coarse)').matches) tm.ta.focus({ preventScroll: true });
+    }
+
+    // ---- Typing ----
+    const tmSel = () => { try { const s = root.getSelection ? root.getSelection() : window.getSelection(); return s && !s.isCollapsed && tm.lines.contains(s.anchorNode) ? String(s).replace(/\u00a0/g, ' ') : ''; } catch (e) { return ''; } };
+    const tmCopy = (text) => { if (navigator.clipboard) navigator.clipboard.writeText(text).catch(() => {}); };
+    function tmSticky(clear) { tm.keys.querySelectorAll('[data-m]').forEach((b) => { if (clear) tm.mods[b.dataset.m] = false; b.setAttribute('aria-pressed', String(!!tm.mods[b.dataset.m])); }); }
+    function tmTyped(text) {
+      if (!text || !tm.term) return;
+      let s = text.replace(/\r?\n/g, '\r');
+      if ((tm.mods.ctrl || tm.mods.alt) && [...s].length === 1) s = vtKey({ key: s, code: '', ctrlKey: !!tm.mods.ctrl, altKey: !!tm.mods.alt }, tm.term.modes) || s;
+      if (tm.mods.ctrl || tm.mods.alt) tmSticky(true);
+      tmIn(s);
+    }
+    tm.ta.addEventListener('keydown', (e) => {
+      const t = tm.term;
+      if (!t || e.isComposing || e.keyCode === 229 || isToggle(e)) return;
+      const k = e.key.toLowerCase(), sel = tmSel();
+      if ((e.ctrlKey && e.shiftKey && e.code === 'KeyC') || (sel && (e.ctrlKey || e.metaKey) && !e.altKey && k === 'c')) { e.preventDefault(); if (sel) tmCopy(sel); return; }
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && (k === 'v' || e.code === 'KeyV')) return;   // the paste event brings the text
+      if (e.ctrlKey && e.shiftKey && (k === '=' || k === '+' || k === '-' || k === '_')) { e.preventDefault(); tmFont(k === '-' || k === '_' ? -1 : 1); return; }
+      const ev = tm.mods.ctrl || tm.mods.alt ? { key: e.key, code: e.code, shiftKey: e.shiftKey, metaKey: e.metaKey, ctrlKey: e.ctrlKey || !!tm.mods.ctrl, altKey: e.altKey || !!tm.mods.alt } : e;
+      const s = vtKey(ev, t.modes);
+      if (s == null) return;
+      e.preventDefault();
+      if (ev !== e) tmSticky(true);
+      tmIn(s);
+    });
+    tm.ta.addEventListener('beforeinput', (e) => {
+      if (!tm.term || e.isComposing) return;
+      if (e.inputType === 'deleteContentBackward') { e.preventDefault(); tmIn('\x7f'); }
+      else if (e.inputType === 'insertLineBreak' || e.inputType === 'insertParagraph') { e.preventDefault(); tmIn('\r'); }
+    });
+    tm.ta.addEventListener('input', (e) => { if (e.isComposing || tm.composing) return; const v = tm.ta.value; tm.ta.value = ''; tmTyped(v); });
+    tm.ta.addEventListener('compositionstart', () => { tm.composing = true; });
+    tm.ta.addEventListener('compositionend', () => { tm.composing = false; const v = tm.ta.value; tm.ta.value = ''; tmTyped(v); });
+    tm.ta.addEventListener('paste', (e) => { e.preventDefault(); const text = (e.clipboardData && e.clipboardData.getData('text/plain')) || ''; if (text && tm.term) tmIn(vtPaste(text, tm.term.modes)); });
+    tm.ta.addEventListener('focus', () => { tm.el.classList.add('focus'); if (tm.term && tm.term.modes.focus) tmIn('\x1b[I'); });
+    tm.ta.addEventListener('blur', () => { tm.el.classList.remove('focus'); if (tm.term && tm.term.modes.focus) tmIn('\x1b[O'); });
+    tm.view.addEventListener('scroll', () => { const v = tm.view; tm.pinned = v.scrollTop + v.clientHeight >= v.scrollHeight - 4; }, { passive: true });
+    // The mouse, for programs that ask for it (Shift+drag still selects text).
+    const tmCell = (e) => { const r = scrBox.getBoundingClientRect(); return [Math.max(0, Math.min(tm.term.cols - 1, Math.floor((e.clientX - r.left) / tm.cw))), Math.max(0, Math.min(tm.term.rows - 1, Math.floor((e.clientY - r.top) / tm.ch)))]; };
+    let tmDown = -1, tmTouch = null;
+    tm.view.addEventListener('pointerdown', (e) => {
+      const t = tm.term; if (!t) return;
+      if (e.pointerType === 'touch') { tmTouch = { y: e.clientY, n: 0 }; return; }
+      if (t.modes.mouse && !e.shiftKey) { e.preventDefault(); tmDown = e.button; const [x, y] = tmCell(e); tmIn(vtMouse('down', e.button, x, y, e, t.modes)); tm.ta.focus({ preventScroll: true }); }
+    });
+    tm.view.addEventListener('pointermove', (e) => {
+      const t = tm.term; if (!t) return;
+      if (tmTouch && e.pointerType === 'touch' && (t.modes.alt || t.modes.mouse)) {
+        const steps = Math.trunc((e.clientY - tmTouch.y) / tm.ch);
+        if (steps) { tmTouch.y += steps * tm.ch; for (let i = 0; i < Math.min(8, Math.abs(steps)); i++) tmWheel(steps > 0 ? -1 : 1, e); }
+        return;
+      }
+      if (t.modes.mouse && !e.shiftKey && e.pointerType !== 'touch') { const [x, y] = tmCell(e); if (tmDown >= 0 || t.modes.mouse === 1003) { if (x !== tm.mx || y !== tm.my) { tm.mx = x; tm.my = y; tmIn(vtMouse('move', tmDown, x, y, e, t.modes)); } } }
+    });
+    onWin('pointerup', (e) => { tmTouch = null; const t = tm.term; if (!t || tmDown < 0) return; const [x, y] = tmCell(e); tmIn(vtMouse('up', tmDown, x, y, e, t.modes)); tmDown = -1; });
+    function tmWheel(dir, e) {
+      const t = tm.term;
+      if (t.modes.mouse) { const [x, y] = tmCell(e); tmIn(vtMouse('wheel', dir < 0 ? 0 : 1, x, y, e, t.modes)); return true; }
+      if (t.modes.alt && t.modes.altScroll) { tmIn((t.modes.appCursor ? '\x1bO' : '\x1b[') + (dir < 0 ? 'A' : 'B')); return true; }
+      return false;
+    }
+    tm.view.addEventListener('wheel', (e) => {
+      const t = tm.term; if (!t || e.shiftKey) return;
+      if (!t.modes.mouse && !t.modes.alt) return;   // the main screen scrolls its own lines
+      e.preventDefault();
+      tm.wheel = (tm.wheel || 0) + (e.deltaMode === 1 ? e.deltaY * tm.ch : e.deltaY);
+      while (Math.abs(tm.wheel) >= tm.ch * 1.2) { const d = Math.sign(tm.wheel); tm.wheel -= d * tm.ch * 1.2; tmWheel(d, e); }
+    }, { passive: false });
+    tm.view.addEventListener('click', () => { if (!tmSel()) tm.ta.focus({ preventScroll: true }); });
+    tm.view.addEventListener('contextmenu', (e) => { if (tm.term && tm.term.modes.mouse && !e.shiftKey) e.preventDefault(); });
+    // The keys a phone keyboard doesn't have
+    tm.keys.addEventListener('pointerdown', (e) => { if (e.target.closest('button')) e.preventDefault(); });
+    tm.keys.addEventListener('click', (e) => {
+      const b = e.target.closest('button'); if (!b || !tm.term) return;
+      if (b.dataset.m) { tm.mods[b.dataset.m] = !tm.mods[b.dataset.m]; tmSticky(); }
+      else if (b.dataset.paste) { if (navigator.clipboard && navigator.clipboard.readText) navigator.clipboard.readText().then((x) => { if (x) tmIn(vtPaste(x, tm.term.modes)); }, () => showToast('The browser didn’t give the clipboard. Long-press in the terminal and paste.')); }
+      else if (b.dataset.t) tmTyped(b.dataset.t);
+      else if (b.dataset.k) { const s = vtKey({ key: b.dataset.k, code: '', ctrlKey: !!b.dataset.ctrl || !!tm.mods.ctrl, altKey: !!tm.mods.alt }, tm.term.modes); if (s) tmIn(s); if (!b.dataset.ctrl) tmSticky(true); }
+      tm.ta.focus({ preventScroll: true });
+    });
+    tm.acts.addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; if (b.classList.contains('gtm-leave')) tmLeave(); else if (b.dataset.d) tmFont(Number(b.dataset.d)); });
+
+    // ---- The commands for your computers ----
+    const plural = (n, one, more) => n + ' ' + (n === 1 ? one : more || one + 's');
+    async function computers(io, quiet) {
+      const d = await api('/term/agents'), list = d.agents || [];
+      st.computers = list;
+      if (quiet) return list;
+      if (!list.length) { io.line('No computer is paired yet. pair adds one: a laptop or desktop at home, a Raspberry Pi, a server.', 'dim'); return list; }
+      io.table(list.map((a) => [a.name, a.online ? ['online', 'good'] : ['offline', 'dim'], [(a.info && a.info.user ? a.info.user + '@' : '') + (a.host || '?') + (a.os ? ' · ' + a.os : '') + (a.online ? (a.info && a.info.ips && a.info.ips.length ? ' · ' + a.info.ips.join(', ') : '') : ' · seen ' + ago(a.seen)), 'dim']]));
+      io.line('ssh ' + list[0].name + ' opens a terminal there. scan looks around its home network.', 'dim');
+      return list;
+    }
+    // Saving a file from a request (no page opens): the File System Access API, else a download.
+    function saveBlob(blob, name) {
+      const u = URL.createObjectURL(blob), a = document.createElement('a');
+      a.href = u; a.download = name; a.rel = 'noopener'; a.style.display = 'none';
+      (document.body || document.documentElement).appendChild(a);
+      a.click(); setTimeout(() => { URL.revokeObjectURL(u); a.remove(); }, 4000);
+    }
+    async function pair(args, io) {
+      const name = bare(args).replace(/^add\s+/i, '').slice(0, 40), d = await api('/term/pair-code', { name });
+      const unix = 'curl -fsSLo saints-agent.py ' + d.script + ' && python3 saints-agent.py --pair ' + d.code;
+      const win = 'irm ' + d.script + ' -OutFile saints-agent.py; py saints-agent.py --pair ' + d.code;
+      io.line('Pair a computer with the code ' + d.code + ' (it works once, for 10 minutes).', 'hi');
+      io.line('On a Mac, Linux or a Raspberry Pi, in its Terminal:', 'dim'); io.line(unix, 'code');
+      io.line('On Windows, in PowerShell (Python 3 from python.org):', 'dim'); io.line(win, 'code');
+      io.acts([['Copy the Mac/Linux command', () => { tmCopy(unix); showToast('Copied.'); }], ['Copy the Windows command', () => { tmCopy(win); showToast('Copied.'); }],
+        ['Download the agent', async () => { try { const r = await fetch(d.script, { cache: 'no-store' }); if (!r.ok) throw new Error('HTTP ' + r.status); saveBlob(await r.blob(), 'saints-agent.py'); showToast('Saved saints-agent.py. Run it with: python3 saints-agent.py --pair ' + d.code); } catch (e) { showToast('The download didn’t work: ' + e.message, { type: 'danger' }); } }]]);
+      io.line('It only connects out to this server, like a browser; nothing on the router is opened. --install starts it with the computer; --no-shell or --no-lan turn parts off.', 'dim');
+      io.line('Waiting for it to connect…', 'dim');
+      // Shown here when it connects (the shell stays free meanwhile).
+      const user = st.user, had = new Set((st.computers || []).map((a) => a.id)), until = Date.now() + 10 * 60000;
+      clearInterval(st.pairWait);
+      if (!st.computers) await computers(io, true).catch(() => {});
+      (st.computers || []).forEach((a) => had.add(a.id));
+      st.pairWait = setInterval(async () => {
+        if (st.user !== user || Date.now() > until) { clearInterval(st.pairWait); return; }
+        const list = await computers(io, true).catch(() => null), hit = list && list.find((a) => !had.has(a.id) && a.online);
+        if (hit) { clearInterval(st.pairWait); line(hit.name + ' (' + (hit.host || '?') + ') is paired and connected. Type: ssh ' + hit.name, 'good'); }
+      }, 3000);
+    }
+    async function unpair(args, io) {
+      const want = bare(args); if (!want) no('Which one? Like: unpair laptop. computers lists them.');
+      const list = await computers(io, true), w = want.toLowerCase(), a = list.find((x) => x.name.toLowerCase() === w || (x.host || '').toLowerCase() === w || x.id === w);
+      if (!a) no('There’s no computer called “' + want + '”. computers lists them.');
+      if (!(await io.ask('Remove ' + a.name + '? Its key stops working at once; to use it again, pair it again.'))) { io.line('Nothing was changed.', 'dim'); return; }
+      await api('/term/forget', { id: a.id }); if (tm.last && tm.last.agent === a.id) tm.last = null;
+      io.line(a.name + ' is removed. On it, python3 saints-agent.py --uninstall stops the agent for good.');
+    }
+    // "ssh", "ssh laptop", "ssh laptop htop", "ssh htop" (with one computer), "ssh ivan@laptop"
+    async function ssh(args, io, run) {
+      const words = bare(args).split(/\s+/).filter(Boolean), list = st.computers || (await computers(io, true));
+      let want = '', cmd = run || '';
+      if (words.length) {
+        const w = words[0].replace(/^[^@\s]+@/, '').toLowerCase(), hit = list.find((a) => a.name.toLowerCase() === w || (a.host || '').toLowerCase() === w || a.id === w || a.name.toLowerCase().startsWith(w));
+        if (hit) { want = hit.id; words.shift(); }
+        else if (list.length > 1) no('There’s no computer called “' + words[0] + '”. computers lists them.');
+        cmd = [cmd, words.join(' ')].filter(Boolean).join(' ');
+      }
+      if (!list.length) no('No computer is paired yet. Type pair to add one.');
+      await tmOpen(want, cmd, io);
+    }
+    const kindOf = (d) => d.kind || (d.gateway ? 'Router' : '');
+    async function scanLan(args, io) {
+      const list = st.computers || (await computers(io, true)), w = bare(args).toLowerCase(), a = w ? list.find((x) => x.name.toLowerCase() === w || (x.host || '').toLowerCase() === w) : null;
+      if (w && !a) no('There’s no computer called “' + bare(args) + '”.');
+      io.line('Looking around the home network of ' + (a ? a.name : list.length === 1 ? list[0].name : 'your computer') + '… (about 10 seconds)', 'dim');
+      const d = await api('/term/ask', { agent: a ? a.id : '', op: 'scan', args: {} }, 50000), r = d.result || {};
+      st.devices = { at: Date.now(), from: d.agent ? d.agent.name : '', r };
+      showDevices(io);
+    }
+    function showDevices(io) {
+      if (!st.devices) no('No scan yet. Type scan.');
+      const { r, from, at } = st.devices, list = r.devices || [];
+      io.line(plural(list.length, 'device') + ' on ' + ((r.networks || []).map((n) => n.net).join(', ') || 'no network') + ', seen from ' + from + ' (' + (r.me && r.me.ips ? r.me.ips.join(', ') : '') + ') ' + ago(at) + '.', 'dim');
+      if (list.length) io.table(list.map((x) => [x.ip, [kindOf(x) || '?', kindOf(x) ? 'hi' : 'dim'], [[...(x.names || []).slice(0, 2), x.http && x.http.title ? '“' + x.http.title + '”' : '', (x.ports || []).map((p) => p.port + (p.name ? ' ' + p.name : '')).join(', '), x.vendor && !/private address/.test(x.vendor) ? x.vendor : ''].filter(Boolean).join(' · '), 'dim']]));
+      (r.serial || []).forEach((s) => io.line('Plugged in by USB: ' + s.port + ' — ' + s.what, 'hi'));
+      if (list.length) io.line('Talk to one: lan get http://' + (list.find((x) => (x.open || []).includes(80)) || list[0]).ip + '/ · Build an interface for one: ssh, then claude (it can run python3 saints-agent.py --scan --json there).', 'dim');
+    }
+    const LAN_METHODS = ['get', 'post', 'put', 'patch', 'delete', 'head', 'options'];
+    async function lan(args, io) {
+      const m = /^(\S+)\s+(\S+)\s*([\s\S]*)$/.exec(bare(args)) || /^(\S+)$/.exec(bare(args));
+      if (!m) no('Like: lan get http://192.168.1.50/ or lan post http://esp32.local/led {"on":true}');
+      let method = 'get', url = m[1], body = m[3];
+      if (LAN_METHODS.includes(m[1].toLowerCase()) && m[2]) { method = m[1].toLowerCase(); url = m[2]; } else { url = m[1]; body = [m[2], m[3]].filter(Boolean).join(' '); }
+      if (!/^https?:\/\//i.test(url)) url = 'http://' + url;
+      const d = await api('/term/ask', { op: 'http', args: { method: method.toUpperCase(), url, body: body ? body : undefined } }, 30000), r = d.result || {};
+      io.line(r.status + ' ' + (r.reason || '') + ' · ' + r.url + (r.ms != null ? ' · ' + r.ms + ' ms' : ''), r.status >= 400 ? 'bad' : 'hi');
+      const hs = (r.headers || []).filter(([k]) => /^(content-type|server|location|content-length)$/i.test(k));
+      if (hs.length) io.table(hs.map(([k, v]) => [k, [v, 'dim']]));
+      if (r.body64) { io.line('(' + Math.round(r.body64.length * 0.75) + ' bytes that aren’t text)', 'dim'); return; }
+      let text = String(r.body || '');
+      try { const j = JSON.parse(text); text = JSON.stringify(j, null, 2); } catch (e) { /* not JSON */ }
+      const rows = text.split('\n'); rows.slice(0, 200).forEach((x) => io.line(x, 'code'));
+      if (rows.length > 200) io.line('… ' + (rows.length - 200) + ' more lines', 'dim');
+    }
+    // ---- What the Worker itself can do ----
+    async function where(io) {
+      const w = (await api('/term/net', { op: 'where' })).where;
+      io.table([['Data center', w.colo + (w.city ? ' (' + w.city + (w.country ? ', ' + w.country : '') + ')' : '')], ['You', w.you + (w.org ? ' · ' + w.org : '') + (w.asn ? ' AS' + w.asn : '')], ['Connection', [w.http, w.tls].filter(Boolean).join(' · ')], ['Time there', w.time]]);
+      io.line('The Worker isn’t a computer with a shell: it runs this site’s code in the data center nearest you. It can look things up on the internet (curl, dig, tcping); for a shell, pair a computer.', 'dim');
+    }
+    async function dig(args, io) {
+      const [name, type] = bare(args).split(/\s+/); if (!name) no('Like: dig example.com or dig example.com MX');
+      const d = (await api('/term/net', { op: 'dig', name, type: type || 'A' })).dns;
+      if (!d.answers.length) { io.line('No ' + d.type + ' records for ' + d.name + (d.status === 3 ? ' (no such name)' : '') + '.', 'dim'); return; }
+      const T = { 1: 'A', 2: 'NS', 5: 'CNAME', 6: 'SOA', 12: 'PTR', 15: 'MX', 16: 'TXT', 28: 'AAAA', 33: 'SRV', 65: 'HTTPS', 257: 'CAA' };
+      io.table(d.answers.map((a) => [a.name, [T[a.type] || a.type, 'dim'], a.data, [a.ttl + ' s', 'dim']]));
+      io.line(d.ms + ' ms, asked from the Worker.', 'dim');
+    }
+    async function curl(args, io) {
+      let a = bare(args), head = false;
+      if (/^-I\s+/.test(a)) { head = true; a = a.replace(/^-I\s+/, ''); }
+      if (!a) no('Like: curl https://example.com or curl -I https://example.com');
+      if (!/^https?:\/\//i.test(a)) a = 'https://' + a;
+      const r = (await api('/term/net', { op: 'curl', url: a, method: head ? 'HEAD' : 'GET' }, 25000)).http;
+      io.line(r.status + ' ' + (r.statusText || '') + ' · ' + r.url + ' · ' + r.ms + ' ms', r.status >= 400 ? 'bad' : 'hi');
+      io.table(r.headers.slice(0, head ? 40 : 8).map(([k, v]) => [k, [v, 'dim']]));
+      if (!head && r.body) { const rows = r.body.split('\n'); rows.slice(0, 80).forEach((x) => io.line(x, 'code')); if (rows.length > 80 || r.cut) io.line('… (the start of it; the Worker reads up to 64 KB)', 'dim'); }
+    }
+    async function tcping(args, io) {
+      const [host, port] = bare(args).split(/\s+/); if (!host) no('Like: tcping example.com 443');
+      const r = (await api('/term/net', { op: 'tcp', host, port: Number(port || 443) }, 25000)).tcp;
+      r.times.forEach((ms, i) => io.line((i + 1) + ': ' + (ms == null ? 'no answer' : 'connected in ' + ms + ' ms'), ms == null ? 'bad' : ''));
+    }
+
     // ---- Every command ----
     // perm: who may (the Worker's names; it checks them again). more(): what can
     // follow, for the suggestions. names: an account's name follows.
-    const GROUPS = ['Music', 'Console', 'Site', 'Shell'];
+    const GROUPS = ['Music', 'Console', 'Computers', 'Server', 'Site', 'Shell'];
+    const pcNames = () => (st.computers || []).map((a) => a.name);
     const C = [
       ['Music', 'play', '[song, or album/playlist/artist …]', 'Play something, or go on after a pause', (a, io) => (bare(a) ? playMusic(wish(a)).then((r) => told(r, io)) : control(io, 'resume')), { also: ['resume'], more: () => ['album ', 'playlist ', 'artist '] }],
       ['Music', 'pause', '', 'Pause the music', (a, io) => control(io, 'pause'), { also: ['stop'] }],
@@ -34378,7 +35486,26 @@ let refreshReasoning = () => {};
       ['Console', 'theme', '[name]', 'Change the look', theme, { more: () => Object.keys(THEMES).filter((k) => THEME_META[k]).map((k) => THEME_META[k].name) }],
       ['Console', 'ask', '<question>', 'Send a question to Ask AI', (a, io) => { const q = bare(a); if (!q) no('What’s the question?'); termOpenPane('ask'); askInput.value = q; growAsk(); show(false); sendChat(); }],
       ['Console', 'fullscreen', '', 'Full screen, or back', (a, io) => { consoleFsBtn.click(); }],
+      ...(FILE_MODE ? [['Console', 'update', '', 'Is a newer version of this file out? Get it (saved over this one, or downloaded)', async (a, io) => {
+        if (!fileUpdate) no('This file doesn’t know its version (it’s older). Download it again from the server once.');
+        const d = await fileUpdate.check(true, true);
+        if (!d) no('The server can’t be reached right now.');
+        if (!d.outdated) { io.line('This file is the newest one (' + fileUpdate.have() + ').'); return; }
+        io.line('A newer one is out (' + d.version + '; this is ' + fileUpdate.have() + '). Getting it…', 'dim'); await fileUpdate.update();
+      }]] : []),
       ['Console', 'reload', '', 'Load the newest console and start again', (a, io) => { io.line('Reloading…', 'dim'); setTimeout(() => panel.querySelector('#gpa-reload').click(), 150); }],
+      ['Computers', 'ssh', '[computer] [command]', 'A terminal on one of your computers (claude, vim, htop … work there)', (a, io) => ssh(a, io), { also: ['connect', 'terminal', 'term'], more: pcNames }],
+      ['Computers', 'claude', '[what to ask]', 'Claude Code on your computer, in a terminal', (a, io) => ssh('', io, 'claude' + (bare(a) ? " '" + bare(a).replace(/'/g, "'\\''") + "'" : '')), { also: ['-claude'] }],
+      ['Computers', 'computers', '', 'Your paired computers, and which are online', (a, io) => computers(io), { also: ['agents', 'hosts'] }],
+      ['Computers', 'pair', '[name]', 'Add a computer (it gets a code and a command to run)', pair, { also: ['add'] }],
+      ['Computers', 'unpair', '<computer>', 'Remove a computer', unpair, { more: pcNames }],
+      ['Computers', 'scan', '[computer]', 'Find the devices on its home network (ESP32s, Pis, printers …)', scanLan, { also: ['lanscan', 'nmap'], more: pcNames }],
+      ['Computers', 'devices', '', 'What the last scan found', (a, io) => showDevices(io)],
+      ['Computers', 'lan', '<get|post|put|delete> <url> [body]', 'A request to a device at home, through your computer', lan, { also: ['http'], more: () => LAN_METHODS.map((m) => m + ' http://') }],
+      ['Server', 'where', '', 'Where the Worker runs, and how you reach it', (a, io) => where(io), { also: ['worker'] }],
+      ['Server', 'curl', '[-I] <url>', 'Fetch a public address from the Worker', curl, { also: ['fetch', 'wget'] }],
+      ['Server', 'dig', '<name> [type]', 'Look up DNS records', dig, { also: ['nslookup', 'host'] }],
+      ['Server', 'tcping', '<host> [port]', 'Can the Worker connect to it, and how fast', tcping, { also: ['ping'] }],
       ['Site', 'status', '', 'How the site is doing', (a, io) => status(io), { perm: 'system.view' }],
       ['Site', 'online', '', 'Who is online now', (a, io) => online(io), { perm: 'users.view', also: ['who'] }],
       ['Site', 'users', '[part of a name]', 'Accounts, the last seen first', users, { perm: 'users.view' }],
@@ -34421,7 +35548,7 @@ let refreshReasoning = () => {};
     async function run(text) {
       const job = { off: false }, mine = () => st.job === job && !job.off;
       // (What a stopped command still finds out isn't shown any more.)
-      const io = { line: (...a) => (mine() ? line(...a) : null), table: (r) => (mine() ? table(r) : null), ask: (q) => (mine() ? question(q) : Promise.resolve(false)) };
+      const io = { line: (...a) => (mine() ? line(...a) : null), table: (r) => (mine() ? table(r) : null), ask: (q) => (mine() ? question(q) : Promise.resolve(false)), acts: (b) => (mine() ? acts(b) : null) };
       st.job = job; sync();
       try {
         for (const s of steps(text)) {
@@ -34463,7 +35590,7 @@ let refreshReasoning = () => {};
     function suggest() {
       const text = inp.value, last = text.split('&&').pop().replace(/^\s+/, ''), head = text.slice(0, text.length - last.length), m = /^(\S+)\s+([\s\S]*)$/.exec(last);
       if (st.ask) tips = [['Yes', 'yes', 1], ['No', 'no', 1]];
-      else if (!text.trim()) tips = ['now', 'pause', 'skip', 'open ', 'theme ', 'status', 'online', 'help'].filter((t) => can(find(t.trim()).perm)).map((t) => [t.trim(), t, !/ $/.test(t)]);
+      else if (!text.trim()) tips = ['now', 'pause', 'skip', 'open ', 'ssh', 'scan', 'status', 'online', 'help'].filter((t) => can(find(t.trim()).perm)).map((t) => [t.trim(), t, !/ $/.test(t)]);
       else if (!m) tips = allowed().filter((c) => c.name.startsWith(last.toLowerCase())).map((c) => [c.name, head + c.name + (c.args ? ' ' : '')]);
       else {
         const c = find(m[1]), typed = m[2].toLowerCase(); let list = [];
@@ -34478,13 +35605,14 @@ let refreshReasoning = () => {};
     }
 
     // ---- Opening and closing ----
-    function wipe() { if (st.ask) { const f = st.ask; st.ask = null; f(false); } if (st.job) st.job.off = true; Object.assign(st, { user: null, who: null, check: null, job: null, ask: null, hist: [], at: -1, names: null }); out.textContent = ''; inp.value = ''; }
+    function wipe() { if (tm.on) tmEnd(''); tm.last = null; st.devices = null; st.computers = null; clearInterval(st.pairWait); if (st.ask) { const f = st.ask; st.ask = null; f(false); } if (st.job) st.job.off = true; Object.assign(st, { user: null, who: null, check: null, job: null, ask: null, hist: [], at: -1, names: null }); out.textContent = ''; inp.value = ''; }
     function show(on) {
       if (on && (!mayUse() || st.no === currentUser)) return;
       const was = !box.hidden;
       box.hidden = !on; openBtn.setAttribute('aria-expanded', String(on));
       if (!on) { if (was && box.contains(root.activeElement)) openBtn.focus(); return; }
-      const focus = () => (matchMedia('(pointer: coarse)').matches ? box : inp).focus();   // (a phone's keyboard would cover half of it)
+      const focus = () => (matchMedia('(pointer: coarse)').matches ? box : tm.on ? tm.ta : inp).focus();   // (a phone's keyboard would cover half of it)
+      if (tm.on) { if (!was) { tmShow(true); verify(true); } else focus(); return; }
       if (was) { focus(); return; }
       if (st.user !== currentUser) { wipe(); st.user = currentUser; line('Type a command, or help to see them all.', 'dim'); }
       whoEl.textContent = currentUser + ' · checking…';
@@ -34505,6 +35633,7 @@ let refreshReasoning = () => {};
     box.addEventListener('keydown', (e) => {
       e.stopPropagation();   // the console's own keys aren't for here
       if (isToggle(e)) { e.preventDefault(); show(false); return; }
+      if (tm.on && tm.el.contains(e.target)) return;   // a terminal's keys are the program's (Esc, Ctrl+L, Ctrl+C …)
       if (e.key === 'Escape') { e.preventDefault(); if (st.ask) st.ask(false); else if (inp.value) { inp.value = ''; suggest(); } else show(false); return; }
       if (e.target === inp && e.ctrlKey && !e.altKey && !e.metaKey && e.key.toLowerCase() === 'c' && inp.selectionStart === inp.selectionEnd) { e.preventDefault(); halt(); return; }
       if (e.ctrlKey && !e.altKey && !e.metaKey && e.key.toLowerCase() === 'l') { e.preventDefault(); out.textContent = ''; return; }
@@ -34521,6 +35650,108 @@ let refreshReasoning = () => {};
     onWin('keydown', (e) => { if (isToggle(e) && !e.repeat && !e.defaultPrevented && box.hidden && mayUse()) { e.preventDefault(); show(true); } });
     TERM_COMMANDS.push({ name: 'shell', group: 'System', desc: 'Open the admin shell', avail: () => mayUse() && st.no !== currentUser, run: () => { show(true); } });
     gshSync();
+  })();
+
+  // ---- The downloaded file: is there a newer one? ----------------------------
+  // The file knows its version (web/offline.js puts it in), and the Worker's
+  // /download/version says which version a file downloaded now would be. When
+  // they differ, a line under the header offers the new one. Its button
+  // fetches the file from the Worker (a request, with CORS) and saves it: over
+  // this file where the browser lets you choose the place (Chrome and Edge ask
+  // where once), else as a download. No page opens and no link is followed.
+  // Asked 5 seconds after opening, every 15 minutes, and when you come back to it.
+  (function fileUpdates() {
+    const have = FILE_MODE ? String(window.__saintsFileVersion || '') : '';
+    if (!have) return;
+    const SNOOZE = 'saints_file_update_snooze', DAY = 86400000;   // (not gpa_: those are swapped with the signed-in profile)
+    const u = { latest: null, el: null, text: null, btn: null, busy: false, at: 0, saved: false };
+    const base = () => telemetryEndpoint();
+    const snoozed = (v) => { try { const s = JSON.parse(localStorage.getItem(SNOOZE) || 'null'); return !!s && s.v === v && s.until > Date.now(); } catch (e) { return false; } };
+    // force: ask even if it was asked a minute ago; asked: the person asked (shown even if put off till tomorrow).
+    async function check(force, asked) {
+      if (!base() || u.busy || (!force && Date.now() - u.at < 60000)) return u.latest;
+      u.at = Date.now();
+      try {
+        const r = await fetch(base() + '/download/version?have=' + encodeURIComponent(have), { cache: 'no-store', credentials: 'omit' });
+        const d = await r.json();
+        if (r.ok && d && d.ok) { u.latest = d; if (d.outdated && !u.saved) offer(asked); else if (!d.outdated) hide(); }
+      } catch (e) { /* offline: the file works without the server */ }
+      return u.latest;
+    }
+    function hide() { if (u.el) { u.el.remove(); u.el = null; } }
+    function offer(asked) {
+      if (!asked && snoozed(u.latest.version)) return;
+      if (!u.el) {
+        const el = u.el = document.createElement('div');
+        el.className = 'gpa-broadcast gpa-fileupd'; el.setAttribute('role', 'status');
+        const ic = spEl('span', 'gpa-broadcast-ic'); ic.innerHTML = GPS_ICONS.download;
+        u.text = spEl('span', 'gpa-broadcast-text');
+        u.btn = spEl('button', 'gpa-fileupd-go', 'Update now'); u.btn.type = 'button';
+        u.btn.addEventListener('click', () => (u.reload ? location.reload() : update()));
+        const x = spEl('button', 'gpa-broadcast-x'); x.type = 'button'; x.title = 'Later'; x.setAttribute('aria-label', 'Remind me tomorrow'); x.innerHTML = GPS_ICONS.x;
+        x.addEventListener('click', () => { try { localStorage.setItem(SNOOZE, JSON.stringify({ v: u.latest.version, until: Date.now() + DAY })); } catch (e) { /* storage off */ } hide(); });
+        el.append(ic, u.text, u.btn, x);
+        const header = panel.querySelector('.gpa-header');
+        panel.insertBefore(el, header ? header.nextSibling : panel.firstChild);
+      }
+      say('A newer version of this file is out.', 'Update now');
+    }
+    function say(text, button, bold) {
+      if (!u.el) return;
+      u.text.textContent = '';
+      if (bold) u.text.appendChild(spEl('b', '', bold + ' '));
+      u.text.appendChild(document.createTextNode(text));
+      u.btn.hidden = !button; if (button) u.btn.textContent = button;
+    }
+    function download(blob, name) {
+      const url = URL.createObjectURL(blob), a = document.createElement('a');
+      a.href = url; a.download = name; a.style.display = 'none';
+      (document.body || document.documentElement).appendChild(a); a.click();
+      setTimeout(() => { URL.revokeObjectURL(url); a.remove(); }, 10000);
+    }
+    async function update() {
+      if (u.busy) return;
+      const d = u.latest || (await check(true, true));
+      if (!d || !d.file) { showToast('The server can’t be reached right now.', { type: 'danger' }); return; }
+      const name = d.filename || 'saints-service.html';
+      // Where to save it is asked first, while the click still counts as one.
+      let handle = null;
+      if (typeof window.showSaveFilePicker === 'function') {
+        try { handle = await window.showSaveFilePicker({ suggestedName: name, id: 'saints-service', startIn: 'downloads', types: [{ description: 'Saints Service file', accept: { 'text/html': ['.html', '.htm'] } }] }); }
+        catch (e) { if (e && e.name === 'AbortError') return; handle = null; }
+      }
+      u.busy = true; u.btn.disabled = true; say('Getting the new file…', '');
+      try {
+        const r = await fetch(base() + d.file, { cache: 'no-store', credentials: 'omit' });
+        if (!r.ok) throw new Error('HTTP ' + r.status);
+        const total = Number(r.headers.get('Content-Length')) || 0, parts = [];
+        let got = 0;
+        if (r.body && r.body.getReader) {
+          const reader = r.body.getReader();
+          for (;;) { const { value, done } = await reader.read(); if (done) break; parts.push(value); got += value.length; if (total) say('Getting the new file… ' + Math.min(99, Math.round((got / total) * 100)) + '%', ''); }
+        } else parts.push(new Uint8Array(await r.arrayBuffer()));
+        const blob = new Blob(parts, { type: 'text/html' }), head = await blob.slice(0, 4096).text();
+        if (!/<!doctype html/i.test(head) || !/saints-file-version/.test(head)) throw new Error('that wasn’t the file');
+        const v = r.headers.get('X-Saints-File-Version') || d.version;
+        if (handle) {
+          const w = await handle.createWritable(); await w.write(blob); await w.close();
+          u.saved = true; u.reload = true;
+          say('If you saved it over this file, reload to use it; otherwise open ' + handle.name + '.', 'Reload', 'Saved.');
+        } else {
+          download(blob, name);
+          u.saved = true;
+          say('Open ' + name + ' from your downloads; this one can go in the bin.', '', 'Downloaded.');
+        }
+        try { localStorage.setItem(SNOOZE, JSON.stringify({ v, until: Date.now() + DAY })); } catch (e) { /* storage off */ }
+      } catch (e) {
+        say('The new file didn’t come through (' + ((e && e.message) || e) + '). Try again in a moment.', 'Try again');
+      } finally { u.busy = false; if (u.btn) u.btn.disabled = false; }
+    }
+    fileUpdate = { check, update, have: () => have, latest: () => u.latest };
+    const first = setTimeout(() => check(true), 5000), every = setInterval(() => check(false), 15 * 60000);
+    const back = () => { if (document.visibilityState === 'visible') check(false); };
+    document.addEventListener('visibilitychange', back);
+    gpaCleanups.push(() => { clearTimeout(first); clearInterval(every); document.removeEventListener('visibilitychange', back); hide(); });
   })();
 
   async function reloadInterface(btn) {
