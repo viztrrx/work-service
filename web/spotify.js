@@ -16,6 +16,7 @@
 //                        carried by this Worker (web/spotify-relay.js)
 //   /spotify/player      the player for the web app: Spotify's Web Playback SDK
 //   /spotify/img         cover art (Spotify's image hosts only)
+//   /spotify/lyrics      the words of a song, with their times (web/lyrics.js)
 //   /spotify/disconnect  (POST) forget the sign-in
 //
 // The refresh token never leaves the Worker (kept encrypted in KV). The
@@ -26,9 +27,11 @@
 // <this Worker>/spotify/callback as a redirect URI.
 //
 // Base URLs can be pointed elsewhere for tests: SPOTIFY_API, SPOTIFY_ACCOUNTS,
-// SPOTIFY_SDK, SPOTIFY_IMG_TEST (one extra image host), SPOTIFY_RELAY_TEST.
+// SPOTIFY_SDK, SPOTIFY_IMG_TEST (one extra image host), SPOTIFY_RELAY_TEST,
+// LYRICS_API.
 
 import { RELAY, RELAY_CSP, relay, relayShim } from './spotify-relay.js';
+import { findLyrics } from './lyrics.js';
 import { connectPage, coverArt, esc, randomId, readCookie, ticketChecker, vault } from './vault.js';
 
 export const SCOPES = [
@@ -47,6 +50,7 @@ const accountsBase = (env) => (env && env.SPOTIFY_ACCOUNTS) || 'https://accounts
 const apiBase = (env) => (env && env.SPOTIFY_API) || 'https://api.spotify.com/v1';
 const nap = (ms) => new Promise((res) => setTimeout(res, ms));
 const NAPS = [250, 900];             // between tries when Spotify can't be reached or is having a bad moment
+const ASK_MS = 7.5e3;                // how long Spotify may take to answer (three tries fit in the 25 s the page waits)
 const clean = (v, n) => String(v == null ? '' : v).replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, n);
 const err = (message, status, extra) => Object.assign(new Error(message), { status, extra: extra || {} });
 export const spotifyReady = (env) => !!(env && env.SPOTIFY_CLIENT_ID && env.SPOTIFY_CLIENT_SECRET);
@@ -64,7 +68,7 @@ async function tokenCall(env, form) {
       r = await fetch(accountsBase(env) + '/api/token', {
         method: 'POST',
         headers: { Authorization: 'Basic ' + btoa(env.SPOTIFY_CLIENT_ID + ':' + env.SPOTIFY_CLIENT_SECRET), 'Content-Type': 'application/x-www-form-urlencoded' },
-        body: new URLSearchParams(form).toString()
+        body: new URLSearchParams(form).toString(), signal: AbortSignal.timeout(ASK_MS)
       });
     } catch (e) { if (last) throw err('Couldn’t reach Spotify. Try again in a minute.', 502); await nap(NAPS[i]); continue; }
     if (r.status < 500 || last) break;
@@ -156,7 +160,7 @@ async function callApi(env, kv, who, { method, path, query, body }) {
     const last = method === 'POST' || fails >= NAPS.length;
     let r;
     try {
-      r = await fetch(url.href, { method, headers: { Authorization: 'Bearer ' + a.access, ...(body ? { 'Content-Type': 'application/json' } : {}) }, body: body ? JSON.stringify(body) : undefined });
+      r = await fetch(url.href, { method, headers: { Authorization: 'Bearer ' + a.access, ...(body ? { 'Content-Type': 'application/json' } : {}) }, body: body ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout(ASK_MS) });
     } catch (e) { if (last) throw err('Couldn’t reach Spotify. Try again in a minute.', 502); await nap(NAPS[fails++]); continue; }
     if (r.status === 401 && !force) { force = true; continue; }
     if (r.status >= 500 && !last) { await nap(NAPS[fails++]); continue; }
@@ -203,6 +207,10 @@ export async function spotifyApi(req, env, url, { who, inApp, json }) {
       const until = Date.now() + TICKET_MS;
       const t = await signLink(env, { u: who, n: randomId(12), x: until, k: 'player', at: a.at || 1 });
       return json({ ok: true, url: url.origin + RELAY + t + '/player', until });
+    }
+    if (path === '/spotify/lyrics' && req.method === 'GET') {
+      const q = (k) => url.searchParams.get(k) || '';
+      return json({ ok: true, ...(await findLyrics(env, { title: q('title'), artist: q('artist'), album: q('album'), ms: q('ms') })) });
     }
     if (path === '/spotify/api' && req.method === 'POST') {
       const b = await req.json().catch(() => null);
@@ -284,8 +292,9 @@ export async function spotifyPages(req, env, url, { mayUse }) {
 // and nothing else: no session, no token of its own. It asks the page that
 // framed it for a token, and reports the device and what's playing. Messages
 // back go to '*' because the downloaded file's origin is "null"; they carry
-// only what is playing. `via` (the file's player) sends everything through the
-// Worker; the web app's loads the SDK the usual way.
+// only what is playing. `via` (the file's player, and the web app's while the
+// equalizer is on) sends everything through the Worker, and has the equalizer
+// (web/spotify-sound.js); otherwise the web app's loads the SDK the usual way.
 function playerPage(env, via) {
   const sdk = (!via && env.SPOTIFY_SDK) || 'https://sdk.scdn.co/spotify-player.js';
   const sdkOrigin = new URL(sdk).origin;
@@ -295,12 +304,12 @@ function playerPage(env, via) {
 <script>
 (function () {
   'use strict';
-  var player = null, waiting = [], volume = 0.6;
+  var player = null, waiting = [], volume = 0.6, hub = window.saintsHub || null;
   function tell(type, data) { parent.postMessage({ saintsSpotify: 1, type: type, data: data === undefined ? null : data }, '*'); }
   function slim(s) {
     if (!s) return null;
     var t = s.track_window && s.track_window.current_track;
-    return { paused: s.paused, position: s.position, duration: s.duration, shuffle: s.shuffle, repeat: s.repeat_mode, context: s.context && s.context.uri || '',
+    return { paused: s.paused, position: s.position, duration: s.duration, shuffle: s.shuffle, repeat: s.repeat_mode, context: s.context && s.context.uri || '', quality: s.playback_quality || '',
       track: t ? { id: t.id, uri: t.uri, linked: t.linked_from && t.linked_from.id || '', name: t.name, duration_ms: s.duration, artists: t.artists, album: t.album } : null };
   }
   addEventListener('message', function (e) {
@@ -308,6 +317,7 @@ function playerPage(env, via) {
     var d = e.data, a = d.saintsSpotifyDo;
     if (a === 'token') { var w = waiting; waiting = []; w.forEach(function (cb) { cb(d.token || ''); }); return; }
     if (a === 'volume') { volume = d.value; if (player) player.setVolume(d.value); return; }
+    if (a === 'eq') { if (hub) hub.set(d.value || null); return; }
     if (!player) return;
     if (a === 'connect') player.connect();
     else if (a === 'toggle') player.togglePlay();
@@ -316,24 +326,48 @@ function playerPage(env, via) {
     else if (a === 'next') player.nextTrack();
     else if (a === 'previous') player.previousTrack();
     else if (a === 'seek') player.seek(d.value);
-    else if (a === 'state') player.getCurrentState().then(function (s) { tell('state', slim(s)); });
+    else if (a === 'state') player.getCurrentState().then(function (s) { tell('state', slim(s)); }, function () {});
   });
+  // Spotify's player counts the time by the clock, so while the sound waits for
+  // the network it still says the song goes on. Here the audio itself can be
+  // looked at: 'beat' says whether it moves, how many ms it went on since the
+  // last one (ran), and how far it has fallen behind.
+  var song = null, seen = null, behind = 0;
+  if (hub) {
+    hub.say = function (what) { tell('eq', what); };
+    setInterval(function () {
+      var at = hub.clock(), now = Date.now();
+      if (at === null || !song || song.paused) { seen = null; return; }
+      if (seen) {
+        var miss = (now - seen.now) - (at - seen.at);
+        if (at >= seen.at && miss > 250) behind += Math.min(miss, now - seen.now);
+        tell('beat', { uri: song.uri, moving: at !== seen.at, ran: at >= 0 && seen.at >= 0 ? at - seen.at : 0, behind: behind });
+      }
+      seen = { at: at, now: now };
+    }, 2000);
+  }
+  function state(s) {
+    var t = slim(s);
+    song = t && t.track ? { uri: t.track.uri, paused: t.paused } : null; behind = 0; seen = song && !song.paused && hub && hub.clock() >= 0 ? { at: hub.clock(), now: Date.now() } : null;
+    tell('state', t);
+  }
   // On an iPhone: a music player's sound, so the silent switch and a locked
   // screen don't stop it.
   try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch (e) {}
   // The web app calls these from a tap of its own (same address).
-  window.saintsWake = function () { if (player) player.activateElement(); };
+  window.saintsWake = function () { if (hub) hub.poke(); if (player) player.activateElement(); };
   window.saintsStart = function () {
+    if (hub) hub.poke();
     if (!player) return;
     player.activateElement();
-    player.resume().then(function () { tell('unblocked'); });
+    player.resume().then(function () { tell('unblocked'); }, function () {});
   };
   document.getElementById('go').addEventListener('click', window.saintsStart);
   window.onSpotifyWebPlaybackSDKReady = function () {
     player = new Spotify.Player({ name: 'Saints Service', volume: volume, enableMediaSession: true, getOAuthToken: function (cb) { waiting.push(cb); tell('token'); } });
     player.addListener('ready', function (d) { tell('ready', d.device_id); });
     player.addListener('not_ready', function (d) { tell('not_ready', d.device_id); });
-    player.addListener('player_state_changed', function (s) { tell('state', slim(s)); });
+    player.addListener('player_state_changed', state);
     player.addListener('autoplay_failed', function () { tell('blocked'); });
     ['initialization_error', 'authentication_error', 'account_error', 'playback_error'].forEach(function (n) { player.addListener(n, function (e) { tell('error', { kind: n, message: e && e.message || '' }); }); });
     player.connect();

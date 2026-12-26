@@ -145,6 +145,35 @@ list (rounds 1–3) was finished and pushed.
   Spotify pads its answer to 20 by looping (`spTrimQueue`). Relay:
   `persist` (ask again) and `steady` (resume broken songs) in web/relay.js,
   used by Apple Music too. Test: `tests/browser/spotify-queue.mjs`.
+  **Lyrics, equalizer, harder relay (2026-12-26)**: README → Spotify has what
+  it does. For whoever works on it next:
+  - All waits are in `WAIT` (web/relay.js; tests shrink it). The shim's XHR
+    layer re-sends only what is safe twice (GET/HEAD, licences). Anything in
+    web/relay.js is Apple Music's too: run both suites.
+  - Read in the REAL SDK: about 12 s of buffer; quality = the best file under
+    the estimated bandwidth, which starts at `navigator.connection.downlink`
+    (hence `RATE` in spotify-relay.js); it does NOT ask again when a request
+    dies while "online"; its position is only the clock, so a stall can't be
+    seen there. Hence `beat` from the player page (it looks at the audio
+    element) → `lag`/`held` in `pos()`, `spUnstick`. Beats are only believed
+    once the sound was seen running (`sp.ran`), and must not touch `sp.heardAt`.
+  - `web/spotify-sound.js` hooks `HTMLMediaElement.prototype.play` in the
+    relayed frames; that needs them on the Worker's own address, so the web app
+    uses `/spotify/player-link` too while the equalizer is on (`carried`).
+    An element joined to Web Audio can't be taken out again: with no sound
+    ('silent') only a new player helps. Off by default, not on iOS.
+  - Lyrics: LRCLIB, no key. `LYRICS_API` points it elsewhere (tests).
+  - **Not checked for real:** Widevine sound through the equalizer (checked
+    with ClearKey-encrypted sound in Chromium), LRCLIB's live answers.
+  - Tests: `tests/lyrics.test.mjs`, `tests/browser/spotify-relay.mjs`,
+    `tests/browser/spotify-sound.mjs [outDir] [part]` (without a part it runs
+    all six side by side). Under load Chromium can lose localStorage written
+    just before a reload of a file:// page; that is not the console.
+  - Failing before this work and still: `npm test` 175 (YouTube public hosts,
+    proxy-worker.test.mjs), and the browser suites music, my-music, console-app
+    and style-snapshot, whose sign-up never reaches the test Worker. Serving
+    script.js through `pointAtWorker` fixes my-music (15/15; playlists.mjs got
+    the same fix); console-app still stops at its disabled sign-up button.
 - **Nothing is half-done.** All work from this session is on `main` and
   deployed (pushing to `main` deploys; see below). The last commit:
   **Owner renamed to `ivan`** (owner: "locked out my owner acc… make it so
@@ -630,7 +659,7 @@ KV `push:vapid`), `CONSOLE_SCRIPT_URL`, `AUDIUS_API`,
 `APNS_RELAY_URL`/`APNS_RELAY_SECRET`, optional `YOUTUBE_API_KEY`,
 `SPOTIFY_CLIENT_ID`/`SPOTIFY_CLIENT_SECRET` (Spotify, Playlists),
 `APPLE_MUSIC_TEAM_ID`/`APPLE_MUSIC_KEY_ID`/`APPLE_MUSIC_PRIVATE_KEY` (Apple
-Music), `STRIPE_SECRET_KEY`,
+Music), optional `LYRICS_API` (Spotify's lyrics; default lrclib.net), `STRIPE_SECRET_KEY`,
 `STRIPE_WEBHOOK_SECRET`, optional `STRIPE_PRICE_ID`, `STRIPE_PORTAL_URL`,
 `SUB_PRICE_CENTS`, `SUPPORT_EMAIL` (default `viztrrx@gmail.com`) (Subscribe page),
 `TELNYX_API_KEY`, `TELNYX_PUBLIC_KEY`, `TELNYX_FROM`, optional

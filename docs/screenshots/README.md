@@ -533,3 +533,21 @@ the picture, and sources.
 <img src="17-ai-agent-files-math/04-agent-working.png" width="720" alt="Searched the web, creating an image">
 <img src="17-ai-agent-files-math/05-answer-math-files-picture.png" width="720" alt="Answer with math, file cards, a picture">
 
+---
+
+## 18. Spotify: lyrics and the equalizer
+
+Taken Dec 25, 2026 by `tests/browser/spotify-sound.mjs` (local test server and
+a stand-in for Spotify; the songs and their words are made up).
+
+**Lyrics that follow the song**, in the downloaded file and on an iPhone. Press
+a line to go there.
+
+<img src="18-spotify-lyrics-equalizer/01-lyrics.png" width="720" alt="Lyrics in place of the page, the sung line lit, the queue beside them">
+<img src="18-spotify-lyrics-equalizer/03-lyrics-iphone.png" width="300" alt="The same on an iPhone">
+
+**The Sound panel:** equalizer, presets, mono, the sleep timer and the quality
+Spotify really plays in.
+
+<img src="18-spotify-lyrics-equalizer/02-equalizer.png" width="720" alt="The Sound panel on a computer">
+<img src="18-spotify-lyrics-equalizer/04-equalizer-phone.png" width="300" alt="The Sound panel on an Android phone">

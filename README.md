@@ -1066,8 +1066,21 @@ A **Spotify** tab for **the owner and admins**, in two places: the web app (`/co
 **How it works:** the file asks the Worker for everything (`/spotify/*`). The Worker keeps your Spotify sign-in (encrypted, never sent to the browser), makes the Spotify Web API calls from a fixed list, and passes the cover art through (`web/spotify.js`). Sound comes from Spotify's official **Web Playback SDK** in a small frame the Worker serves, which shows up in Spotify as a device named "Saints Service".
 
 - **In the file**, the SDK itself and everything it asks Spotify for (its live connection, licences, the songs) is carried by the Worker too (`web/spotify-relay.js`, `/spotify/r/<ticket>/…`). The frame's security policy allows the Worker and nothing else, so the computer never contacts Spotify. The songs pass through still protected; only the browser's own protected player opens them. The relay reaches Spotify's hosts only (not its websites or sign-in), and only with a ticket made for a signed-in owner or admin; it lasts a day and stops when they disconnect or lose the role.
-- **In the web app**, the SDK runs the usual way, straight from Spotify.
+- **In the web app**, the SDK runs the usual way, straight from Spotify. While the equalizer or mono is on, it uses the file's kind of player instead, because Spotify's own frame can't be reached from outside.
 - If the sound won't start on a computer, pick your phone in **Devices**: the file then controls Spotify there.
+
+**Lyrics that follow the song:** the lyrics button in the bar. The line that's sung is lit and kept in view; press a line to go there in the song; scroll and it leaves you alone for a few seconds. They come from [LRCLIB](https://lrclib.net), a free library kept up by its users (Spotify doesn't give its lyrics to other apps), through the Worker (`web/lyrics.js`, `GET /spotify/lyrics`), which sends it the song's name, artist, album and length and nothing about you. Times are only used when the length matches yours within 3 seconds; without them the words show as plain text. Not every song is there.
+
+**Sound** (the sliders button in the bar):
+
+- **Equalizer:** Spotify's six bands (60 Hz to 15 kHz, ±12 dB) and its preset names; the values behind the names are ours. Double-click a slider for 0. Raising a band lowers everything else a little instead of making loud songs crackle. It's off until you turn it on, and then nothing touches the sound (`web/spotify-sound.js`).
+- **Mono sound**, for one earbud.
+- **Sleep timer:** 5 minutes to an hour, or the end of this song. The last seconds fade out.
+- **The quality** Spotify is really playing in. Very high (256 kbps) is the most its web player gives; lossless is only in Spotify's own apps.
+- On an iPhone or iPad there's no equalizer: Apple gives a web app nothing of a protected song's sound. Spotify's own app has one (Settings → Playback), which also counts for music you start here that plays in the app.
+- The song stays protected all the way; only what would come out of the speakers goes through the filters, and nothing is kept. If a browser gives out no sound that way, the tab notices within about 8 seconds, goes back to the normal player and says so.
+
+**Better sound on a bad connection:** Spotify's player holds only about 12 seconds of music and picks the quality from how fast the last pieces came in. So the relay waits seconds, not half a minute, for a piece of a song before asking again, and the player no longer starts in low quality because the browser guessed a slow connection (Data Saver is respected).
 
 **The live queue:** the button next to Devices shows what plays now and what comes next, and follows the music by itself (on a wide window it's open from the start). Add songs with the **+** on any song, or with the search box in the queue; if nothing is playing, the song just starts. Press a song in the queue to skip to it. Spotify gives apps the next 20 songs at most, and doesn't let them remove or reorder songs.
 
@@ -1075,7 +1088,11 @@ A **Spotify** tab for **the owner and admins**, in two places: the web app (`/co
 
 - Spotify's player tries three times to get a lost connection back, then stops without telling anyone: the song goes on, but the next one you press is refused with "no device". The tab now checks that Spotify still knows its player, and puts in a new one when it doesn't, with your music where it was.
 - Pressing a song keeps trying for two minutes (dropped connection, Spotify in trouble, "slow down"), until it plays or you press something else. If a picked device is gone, it plays here.
-- The relay asks again when Spotify can't be reached, and picks up a song that breaks off halfway from where it stopped. Skips and queue additions are never sent twice blindly.
+- The relay asks again when Spotify can't be reached, and picks up a song that breaks off **or stops coming in** (4 seconds) from where it stopped, up to 12 times a piece. It never joins pieces of two different files. In the player's own page, a request for sound that gets lost on the way to the Worker is sent again before Spotify's player hears of it (it would give the song up).
+- A song that still goes quiet is noticed: the clock waits along with the sound, and after 20 seconds the song is started again from the same place, in a new player if needed, with the rest of your list. Only then does it go on to the next song. (The web app's own player can't look at its sound; there it happens when Spotify reports the song failed.)
+- The player's address lasts a day. A new one is put in before it ends, while nothing plays or as a song starts.
+- This tab's volume is its own: controlling a phone doesn't change how loud the music is when it comes back here.
+- Skips and queue additions are never sent twice blindly.
 - It stops only for what can't get better by itself: no Premium, a browser without protected audio, or a Spotify sign-in that has ended.
 
 **Set it up once (owner):**
@@ -1089,7 +1106,7 @@ A **Spotify** tab for **the owner and admins**, in two places: the web app (`/co
 
 The same two keys are also used by Music → Playlists, which falls back to Spotify's public page when the API says no.
 
-**Tests:** `tests/spotify.test.mjs`, and `node tests/browser/spotify.mjs` (connecting on an emulated iPhone, then the file opened from disk, against a stand-in Spotify; it checks that the file never contacts Spotify itself), and `node tests/browser/spotify-queue.mjs` (the live queue, and Spotify forgetting the player, refusing or being out of reach, in the web app and the file).
+**Tests:** `tests/spotify.test.mjs`, and `node tests/browser/spotify.mjs` (connecting on an emulated iPhone, then the file opened from disk, against a stand-in Spotify; it checks that the file never contacts Spotify itself), and `node tests/browser/spotify-queue.mjs` (the live queue, and Spotify forgetting the player, refusing or being out of reach, in the web app and the file). `tests/lyrics.test.mjs`; `node tests/browser/spotify-relay.mjs` (a real browser with connections that drop, stall and break off; every equalizer band measured; a really encrypted song through the equalizer) and `node tests/browser/spotify-sound.mjs` (lyrics, equalizer, sleep timer, songs that get stuck; in the file, the web app and on an emulated iPhone).
 
 ### Apple Music {#apple-music}
 
@@ -1342,6 +1359,7 @@ acp.js             Proxy build of the console
 web/               Worker modules: offline.js (the offline file, also served at /),
                    proxy/ (the Scramjet proxy at /px, copied from viztrrx/frontend),
                    music.js (My music, shared library), playlists.js, spotify.js,
+                   lyrics.js, spotify-sound.js (the equalizer),
                    apple.js (vault.js and relay.js are what those two share),
                    mcp.js and mcp-client.js (Ask AI's connections),
                    mp3.js (YouTube to MP3 link checks), subscribe.js, policies.js,

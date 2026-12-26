@@ -6,6 +6,7 @@ import { signedIn } from './signed-in.mjs';
 import { callAllowed } from '../web/spotify.js';
 import { relayHost } from '../web/spotify-relay.js';
 import { readPlaylist } from '../web/playlists.js';
+import { WAIT, retryAfter } from '../web/relay.js';
 
 const worker = signedIn(rawWorker);
 const ctx = { waitUntil() {} };
@@ -21,7 +22,7 @@ const J = (o, status = 200, headers = {}) => new Response(JSON.stringify(o), { s
 async function withSpotify(handler, run) {
   const real = globalThis.fetch, seen = [];
   globalThis.fetch = async (input, init = {}) => {
-    const u = new URL(String((input && input.url) || input)), rq = { url: u, method: init.method || 'GET', headers: new Headers(init.headers), body: init.body ? String(init.body) : '' };
+    const u = new URL(String((input && input.url) || input)), rq = { url: u, method: init.method || 'GET', headers: new Headers(init.headers), body: init.body ? String(init.body) : '', signal: init.signal };
     seen.push(rq);
     const own = handler && await handler(rq);
     if (own) return own;
@@ -395,5 +396,98 @@ test('spotify relay: asks again, and picks up a song that breaks off halfway', a
     assert.equal(await r.text(), 'key'); assert.equal(licences, 3);
     assert.equal((await ask('gew4-spclient.spotify.com/track-playback/v1/devices', { method: 'POST', body: 'x' })).status, 503);
     assert.equal(posts, 1, 'another POST that was answered isn’t sent twice');
+  });
+});
+
+// ---- Sound that must not stop ----
+// A CDN that plays tricks: `act(n, from, to)` says what the n-th request gets.
+const SONG = Uint8Array.from({ length: 6000 }, (_, i) => (i * 7) % 251);
+async function sound(act, run) {
+  const env = makeEnv(), asked = [];
+  await withSpotify((rq) => {
+    if (!/audio-ak/.test(rq.url.host)) return null;
+    const [, a, b] = /bytes=(\d+)-(\d+)/.exec(rq.headers.get('Range')).map(Number);
+    asked.push(a + '-' + b);
+    return act(asked.length, a, b);
+  }, async () => {
+    await connect(env);
+    const link = (await (await call(env, '/spotify/player-link')).json()).url.replace(/player$/, '');
+    await run((range, init) => rawWorker.fetch(new Request(link + 'audio-ak.spotifycdn.com/audio/x', { headers: { Range: 'bytes=' + range }, ...init }), env, ctx), asked);
+  });
+}
+// The bytes from a to b, of which only `send` arrive; then it ends as `how` says.
+const piece = (a, b, { send = b - a + 1, how = 'close', headers = {}, total = 6000, gone } = {}) => new Response(new ReadableStream({
+  start(c) { c.enqueue(SONG.slice(a, a + send)); if (how === 'close') c.close(); else if (how === 'break') setTimeout(() => c.error(new Error('gone')), 2); /* 'hang': nothing more, ever */ },
+  cancel() { if (gone) gone(); }
+}), { status: 206, headers: { 'Content-Type': 'audio/mp4', 'Content-Length': String(b - a + 1), 'Content-Range': `bytes ${a}-${b}/${total}`, ...headers } });
+const quick = async (run) => {
+  const was = { ...WAIT };
+  Object.assign(WAIT, { naps: [5, 5, 5], head: 400, soundNaps: [2, 4, 6], soundHead: [60, 60, 60, 60], stall: 60 });
+  try { await run(); } finally { Object.assign(WAIT, was); }
+};
+const same = async (r, a, b) => assert.deepEqual(new Uint8Array(await r.arrayBuffer()), SONG.slice(a, b + 1), 'every byte once, in order');
+
+test('spotify relay: a song that stalls without ending is picked up where it stopped', () => quick(() => sound(
+  (n, a, b) => (n === 1 ? piece(a, b, { send: 900, how: 'hang' }) : piece(a, b)),
+  async (ask, asked) => { await same(await ask('1000-4999'), 1000, 4999); assert.deepEqual(asked, ['1000-4999', '1900-4999']); })));
+
+test('spotify relay: many breaks in one song are all mended, but not without end', () => quick(async () => {
+  await sound((n, a, b) => (n <= 9 ? piece(a, b, { send: 500, how: 'break' }) : piece(a, b)), async (ask, asked) => { await same(await ask('0-5999'), 0, 5999); assert.equal(asked.length, 10); });
+  await sound((n, a, b) => piece(a, b, { send: 1, how: 'break' }), async (ask, asked) => {
+    await assert.rejects(ask('0-5999').then((r) => r.arrayBuffer()));
+    assert.ok(asked.length > 4 && asked.length <= 13, asked.length + ' requests');
+  });
+}));
+
+test('spotify relay: never glues two different songs together, and stops when the address has ended', () => quick(async () => {
+  await sound((n, a, b) => (n === 1 ? piece(a, b, { send: 900, how: 'break' }) : piece(a, b, { total: 7000 })), async (ask) => { await assert.rejects(ask('0-5999').then((r) => r.arrayBuffer())); });
+  await sound((n, a, b) => (n === 1 ? piece(a, b, { send: 900, how: 'break' }) : new Response('ended', { status: 403 })), async (ask, asked) => { await assert.rejects(ask('0-5999').then((r) => r.arrayBuffer())); assert.equal(asked.length, 2, 'asked once more, not four times'); });
+}));
+
+test('spotify relay: a server that doesn’t answer is left for another try, much sooner for sound', () => quick(async () => {
+  const silent = (rq) => new Promise((_, no) => rq.signal.addEventListener('abort', () => no(new Error('aborted'))));
+  const env = makeEnv(); let songs = 0, others = 0;
+  await withSpotify((rq) => {
+    if (/audio-ak/.test(rq.url.host)) return ++songs < 3 ? silent(rq) : piece(0, 99);
+    if (/seektables/.test(rq.url.host)) return ++others < 2 ? silent(rq) : new Response('ok');
+  }, async () => {
+    await connect(env);
+    const link = (await (await call(env, '/spotify/player-link')).json()).url.replace(/player$/, ''), ask = (rest, init) => rawWorker.fetch(new Request(link + rest, init), env, ctx);
+    let t = Date.now();
+    await same(await ask('audio-ak.spotifycdn.com/audio/x', { headers: { Range: 'bytes=0-99' } }), 0, 99);
+    assert.ok(Date.now() - t < 350, 'sound waited ' + (Date.now() - t));
+    t = Date.now();
+    assert.equal(await (await ask('seektables.scdn.co/x')).text(), 'ok');
+    assert.ok(Date.now() - t >= 390, 'the rest gets its time: ' + (Date.now() - t));
+  });
+}));
+
+test('spotify relay: when the player stops listening, the song isn’t fetched any further', () => quick(async () => {
+  let left = 0;
+  await sound((n, a, b) => piece(a, b, { send: 900, how: 'hang', gone: () => { left++; } }), async (ask, asked) => {
+    const r = await ask('0-5999'), reader = r.body.getReader();
+    await reader.read(); await reader.cancel();
+    await new Promise((res) => setTimeout(res, 150));
+    assert.equal(left, 1); assert.equal(asked.length, 1, 'nobody asks for the rest');
+  });
+}));
+
+test('spotify relay: “wait” as a number of seconds or as a date', async () => {
+  const at = (v) => retryAfter(new Headers(v === null ? {} : { 'Retry-After': v }));
+  assert.equal(at('2'), 2000); assert.equal(at('0'), 0); assert.equal(at(null), 1000); assert.equal(at('soon'), 1000);
+  const ms = at(new Date(Date.now() + 5000).toUTCString()); assert.ok(ms > 3000 && ms <= 5000, String(ms));
+  assert.equal(at(new Date(Date.now() - 5000).toUTCString()), 0);
+});
+
+test('spotify: lyrics are for the same people as the rest of the tab', async () => {
+  const env = makeEnv(), path = '/spotify/lyrics?title=Paper%20Boats&artist=The%20Lanterns&ms=200000';
+  await withSpotify((rq) => (rq.url.host === 'lrclib.net' ? J({ trackName: 'Paper Boats', artistName: 'The Lanterns', duration: 200, syncedLyrics: '[00:01.00]a\n[00:02.00]b' }) : null), async (seen) => {
+    plain.add('lena');
+    assert.equal((await call(env, path, { user: 'lena' })).status, 403);
+    assert.equal(seen.filter((x) => x.url.host === 'lrclib.net').length, 0);
+    const d = await (await call(env, path)).json();
+    assert.deepEqual([d.ok, d.found, d.lines], [true, true, [[1000, 'a'], [2000, 'b']]]);
+    const sent = seen.find((x) => x.url.host === 'lrclib.net');
+    assert.ok(!/ana|session|bearer/i.test(sent.url.href.replace('The%20Lanterns', '').replace('The+Lanterns', '') + JSON.stringify([...sent.headers])), 'nothing about the person goes along');
   });
 });

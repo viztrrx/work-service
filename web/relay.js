@@ -26,15 +26,30 @@
 // itself (sameSite below), and it reaches the service's own hosts only.
 //
 // When something fails on the way, it is tried again: by the shim when the
-// Worker can't be reached, by the Worker when the service can't (persist), and
-// a song that breaks off halfway is picked up where it stopped (steady).
+// Worker can't be reached or goes quiet, by the Worker when the service can't
+// (persist), and a song that breaks off or stalls halfway is picked up where it
+// stopped (steady). The player only has about 12 seconds of sound in hand, and
+// it picks the quality from how fast the last pieces came in, so waiting too
+// long is as bad as failing: for sound every wait here is short.
 
 const MAX_UP = 4 * 1024 * 1024;   // the player sends small things: licences, clicks
 
+// Every wait, in ms. In one object so the tests can run a faster clock.
+export const WAIT = {
+  naps: [250, 800, 2000],            // between tries
+  head: 15e3,                        // for the service to start answering
+  soundNaps: [80, 400, 1200],        // the same two for sound
+  soundHead: [4e3, 5e3, 8e3, 10e3],
+  stall: 4e3,                        // a song that stopped coming in is asked for again
+  shimNaps: [300, 1000, 3000],       // the shim's, when the Worker can't be reached
+  shimStall: 11e3                    // …or has sent nothing at all of a piece of sound
+};
+const MAX_PICKUPS = 12;   // of one piece of sound; a Worker may only make so many requests
+
 // Runs before the player's own code, in its pages and its workers. Plain old
 // JavaScript in a string: a bundler must not touch it.
-const shimCode = (origin, base, sdkHost, hosts) => `(function(){'use strict';
-var O=${JSON.stringify(origin)},B=${JSON.stringify(base)},SDK=${JSON.stringify(sdkHost)},H=new RegExp(${JSON.stringify(hosts)}),W=O.replace(/^http/,'ws'),G=self;
+const shimCode = (origin, base, sdkHost, hosts, more) => `(function(){'use strict';
+var O=${JSON.stringify(origin)},B=${JSON.stringify(base)},SDK=${JSON.stringify(sdkHost)},H=new RegExp(${JSON.stringify(hosts)}),W=O.replace(/^http/,'ws'),G=self,NAP=${JSON.stringify(WAIT.shimNaps)},STALL=${WAIT.shimStall};
 function map(u){
   var s=String(u),x;
   if(/^(?:blob|data|about|javascript):/i.test(s))return u;
@@ -53,7 +68,7 @@ function F(g,i,o){
   function go(n){
     return F0.call(G,R&&n<3?i.clone():i,o).catch(function(e){
       if(n>=3||off(sig)||(e&&e.name==='AbortError'))throw e;
-      return new Promise(function(r){setTimeout(r,[400,1200,3000][n]);}).then(function(){if(off(sig))throw e;return go(n+1);});
+      return new Promise(function(r){setTimeout(r,NAP[n]);}).then(function(){if(off(sig))throw e;return go(n+1);});
     });
   }
   return go(0);
@@ -67,7 +82,77 @@ G.fetch=function(i,o){
   }
   return F(G,map(i),o);
 };
-if(G.XMLHttpRequest){var open=XMLHttpRequest.prototype.open;XMLHttpRequest.prototype.open=function(){var a=[].slice.call(arguments);a[1]=map(a[1]);return open.apply(this,a);};}
+// The player asks for sound with XMLHttpRequest, and gives a song up when one
+// of those can't get through. So a failed one is sent again here, and the page
+// only hears of it when it keeps failing. Only what is safe to ask twice.
+if(G.XMLHttpRequest&&G.WeakMap&&G.Proxy){(function(){
+  var X=G.XMLHttpRequest,P=X.prototype,open=P.open,send=P.send,setH=P.setRequestHeader,abort=P.abort,M=new WeakMap();
+  function more(s){return s.safe&&!s.gone&&s.n<NAP.length;}
+  function hear(e){
+    var x=this,s=M.get(x),t=e.type;
+    if(!s||s.own)return;
+    if(s.mute){e.stopImmediatePropagation();return;}
+    if(t==='progress'||(t==='readystatechange'&&x.readyState<4)){s.at=Date.now();return;}
+    if(t==='readystatechange'){if(x.status===0&&more(s)){s.held=true;e.stopImmediatePropagation();}return;}
+    if(s.held){
+      s.held=false;
+      if(t==='error'||(t==='abort'&&s.quiet)){
+        e.stopImmediatePropagation();s.skip=true;clearTimeout(s.dog);
+        s.wait=setTimeout(function(){again(x,s);},NAP[s.n]);
+        return;
+      }
+      tell(x,s,['readystatechange']);   // it ended some other way: what was held back comes first
+    }
+    if(t==='loadend'){clearTimeout(s.dog);if(s.skip){s.skip=false;e.stopImmediatePropagation();}}
+  }
+  function tell(x,s,types){s.own=true;try{types.forEach(function(t){x.dispatchEvent(t==='readystatechange'?new Event(t):new ProgressEvent(t));});}finally{s.own=false;}}
+  function again(x,s){
+    s.wait=0;s.n++;s.mute=true;   // the page was already told that it's opened and started
+    try{open.apply(x,s.a);s.h.forEach(function(h){setH.call(x,h[0],h[1]);});send.call(x,s.b);watch(x,s);}
+    catch(e){s.mute=false;tell(x,s,['readystatechange','error','loadend']);}
+    s.mute=false;
+  }
+  // Sound of which nothing comes in any more: the connection is dead.
+  function watch(x,s){
+    s.at=Date.now();
+    if(!s.sound)return;
+    clearTimeout(s.dog);
+    (function look(){
+      s.dog=setTimeout(function(){
+        if(M.get(x)!==s||s.wait||x.readyState>3)return;
+        if(Date.now()-s.at<STALL||!more(s)){look();return;}
+        s.quiet=true;try{abort.call(x);}finally{s.quiet=false;}
+      },Math.max(50,STALL-(Date.now()-s.at)));
+    })();
+  }
+  P.open=function(m){
+    var x=this,a=[].slice.call(arguments),old=M.get(x);
+    a[1]=map(a[1]);
+    if(old){clearTimeout(old.wait);clearTimeout(old.dog);M.delete(x);}
+    var r=open.apply(x,a);
+    M.set(x,{a:a,h:[],b:null,n:0,at:0,safe:a[2]!==false&&(/^(?:GET|HEAD)$/i.test(m)||(/^POST$/i.test(m)&&/licen[sc]e/i.test(a[1])))});
+    return r;
+  };
+  P.setRequestHeader=function(k,v){var r=setH.apply(this,arguments),s=M.get(this);if(s){s.h.push([k,v]);if(/^range$/i.test(k))s.sound=true;}return r;};
+  P.send=function(b){var s=M.get(this),r=send.apply(this,arguments);if(s){s.b=b;watch(this,s);}return r;};
+  P.abort=function(){
+    var s=M.get(this);
+    if(s){
+      s.gone=true;clearTimeout(s.dog);
+      // Between two tries the browser has nothing to stop, but the page still
+      // waits for an answer: it hears the same as when it stops a running one.
+      if(s.wait){clearTimeout(s.wait);s.wait=0;tell(this,s,['readystatechange','abort','loadend']);}
+    }
+    return abort.apply(this,arguments);
+  };
+  G.XMLHttpRequest=new Proxy(X,{construct:function(T,a,N){
+    var x=Reflect.construct(T,a,N);
+    ['readystatechange','progress','loadstart','load','error','abort','timeout','loadend'].forEach(function(t){x.addEventListener(t,hear);});   // first in line
+    return x;
+  }});
+  P.constructor=G.XMLHttpRequest;
+})();}
+else if(G.XMLHttpRequest){var open=XMLHttpRequest.prototype.open;XMLHttpRequest.prototype.open=function(){var a=[].slice.call(arguments);a[1]=map(a[1]);return open.apply(this,a);};}
 ['WebSocket','EventSource','Worker','SharedWorker'].forEach(function(n){if(G[n])G[n]=new Proxy(G[n],{construct:function(T,a){a=[].slice.call(a);a[0]=map(a[0]);return Reflect.construct(T,a);}});});
 if(G.importScripts){var imp=G.importScripts;G.importScripts=function(){return imp.apply(G,[].map.call(arguments,map));};}
 if(G.navigator&&navigator.sendBeacon){var sb=navigator.sendBeacon;navigator.sendBeacon=function(u,d){return sb.call(navigator,map(u),d);};}
@@ -79,7 +164,7 @@ if(G.document){
   var sa=Element.prototype.setAttribute;
   Element.prototype.setAttribute=function(n,v){return sa.call(this,n,/^(?:src|href)$/i.test(n)&&/^(?:SCRIPT|IFRAME|IMG|AUDIO|VIDEO|SOURCE|LINK)$/i.test(this.tagName)?map(v):v);};
 }
-})();`;
+})();${more || ''}`;
 
 // 'self' is this Worker, WebSockets included. Nothing else is reachable.
 export const RELAY_CSP = "default-src 'none'; script-src 'self' 'unsafe-inline' 'unsafe-eval' blob:; worker-src 'self' blob:; connect-src 'self' blob: data:; frame-src 'self'; media-src 'self' blob: data:; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; base-uri 'none'; form-action 'none'";
@@ -92,60 +177,88 @@ const DROP_DOWN = /^(?:set-cookie|content-encoding|content-length|transfer-encod
 
 // ---- Trying again ----
 const nap = (ms) => new Promise((res) => setTimeout(res, ms));
-const NAPS = [250, 800, 2000];
-const HEAD_MS = 20e3;   // how long the service may take to start answering
+// How long a "too many requests" asks us to wait: seconds, or a date.
+export function retryAfter(headers) {
+  const v = headers.get('Retry-After'), n = v === null ? 1000 : /^\s*\d/.test(v) && !Number.isNaN(Number(v)) ? Number(v) * 1000 : Date.parse(v) - Date.now();
+  return Number.isNaN(n) ? 1000 : Math.max(0, n);
+}
+// One request that has to start answering in time. (What it sends after that
+// may take as long as it likes.)
+async function timed(target, init, ms) {
+  const stop = new AbortController(), t = setTimeout(() => stop.abort(), ms);
+  try { return await fetch(target, { ...init, signal: stop.signal }); } finally { clearTimeout(t); }
+}
 // One request, sent again when the service can't be reached or is having a bad
 // moment. What the player sends is safe to send twice, but a POST it did get
-// (it answered, with an error) only for licences.
-export async function persist(target, init) {
-  const twice = init.method !== 'POST' || /licen[sc]e/i.test(target);
+// (it answered, with an error) only for licences. sound: a piece of a song.
+export async function persist(target, init, sound) {
+  const twice = init.method !== 'POST' || /licen[sc]e/i.test(target), naps = sound ? WAIT.soundNaps : WAIT.naps;
   for (let i = 0; ; i++) {
-    const stop = new AbortController(), t = setTimeout(() => stop.abort(), HEAD_MS);
     let r = null, bad = null;
-    try { r = await fetch(target, { ...init, signal: stop.signal }); } catch (e) { bad = e; }
-    clearTimeout(t);
-    const wait = r && r.status === 429 ? Number(r.headers.get('Retry-After') || 1) * 1000 : NAPS[i];
+    try { r = await timed(target, init, sound ? WAIT.soundHead[i] : WAIT.head); } catch (e) { bad = e; }
+    const last = i >= naps.length, wait = r && r.status === 429 ? retryAfter(r.headers) : 0;
     const again = bad || (twice && /^(?:429|500|502|503|504|52\d)$/.test(r.status) && wait <= 3000);
-    if (!again || i >= NAPS.length) { if (bad) throw bad; return r; }
+    if (!again || last) { if (bad) throw bad; return r; }
     if (r && r.body) r.body.cancel().catch(() => {});
-    await nap(Math.max(wait, NAPS[i]));
+    await nap(Math.max(wait, naps[i]));
   }
 }
-// A song's bytes. If the connection to the service breaks halfway, the rest is
-// asked for from where it stopped, so the player never notices.
+// A song's bytes. If the connection to the service breaks halfway, or nothing
+// comes in any more, the rest is asked for from where it stopped, so the player
+// never notices.
 function steady(up, target, headers) {
-  const size = Number(up.headers.get('Content-Length')), range = /^bytes (\d+)-(\d+)\//.exec(up.headers.get('Content-Range') || '');
+  const range = /^bytes (\d+)-(\d+)\/(\d+|\*)/.exec(up.headers.get('Content-Range') || '');
+  const size = Number(up.headers.get('Content-Length')) || (up.status === 206 && range ? Number(range[2]) - Number(range[1]) + 1 : 0);
   const whole = up.status === 200 && /bytes/i.test(up.headers.get('Accept-Ranges') || '');
   if (!up.body || !size || up.headers.get('Content-Encoding') || !(whole || (up.status === 206 && range))) return up.body;
-  const first = range ? Number(range[1]) : 0, last = first + size - 1, tag = up.headers.get('ETag');
+  const first = range ? Number(range[1]) : 0, last = first + size - 1, tag = up.headers.get('ETag'), total = whole ? String(size) : range[3];
   const { readable, writable } = typeof FixedLengthStream === 'function' ? new FixedLengthStream(size) : new TransformStream();
   (async () => {
     const out = writable.getWriter();
-    let reader = up.body.getReader(), got = 0, left = 4;
-    for (;;) {
+    let reader = up.body.getReader(), got = 0, gone = false;
+    // The player doesn't want it any more: neither do we.
+    out.closed.catch(() => { gone = true; reader.cancel().catch(() => {}); });
+    // The clock only runs while we wait for the service, not while the player
+    // takes its time (it reads ahead a little and then stops).
+    const read = () => new Promise((res, rej) => {
+      const t = setTimeout(() => rej(new Error('stalled')), WAIT.stall);
+      reader.read().then((v) => { clearTimeout(t); res(v); }, (e) => { clearTimeout(t); rej(e); });
+    });
+    // The rest of it. null: it can't be had.
+    let fails = 0, asked = 0;
+    const pickUp = async () => {
+      while (!gone && fails < 4 && asked < MAX_PICKUPS) {
+        if (fails) await nap(WAIT.soundNaps[Math.min(fails, WAIT.soundNaps.length) - 1]);
+        const h = new Headers(headers);
+        h.set('Range', 'bytes=' + (first + got) + '-' + last);
+        if (tag && !/^W\//.test(tag)) h.set('If-Range', tag);
+        let next;
+        asked++; fails++;
+        try { next = await timed(target, { headers: h, redirect: 'manual' }, WAIT.soundHead[fails - 1]); } catch (e) { continue; }
+        const from = /^bytes (\d+)-\d+\/(\d+|\*)/.exec(next.headers.get('Content-Range') || '');
+        if (next.status === 206 && next.body && from && Number(from[1]) === first + got && (from[2] === '*' || total === '*' || from[2] === total)) return next.body.getReader();
+        if (next.body) next.body.cancel().catch(() => {});
+        if (next.status < 500 && next.status !== 429 && next.status !== 408) return null;   // the address ended, or it's another song now
+      }
+      return null;
+    };
+    while (!gone) {
       let part;
       try {
-        part = await reader.read();
+        part = await read();
         if (part.done && got < size) throw new Error('cut off');
       } catch (e) {
-        let next = null;
-        while (!next && left-- > 0) {
-          await nap(NAPS[3 - left] || 250);
-          const h = new Headers(headers);
-          h.set('Range', 'bytes=' + (first + got) + '-' + last);
-          if (tag && !/^W\//.test(tag)) h.set('If-Range', tag);
-          try { next = await fetch(target, { headers: h, redirect: 'manual' }); } catch (e2) { continue; }
-          const from = /^bytes (\d+)-/.exec(next.headers.get('Content-Range') || '');
-          if (next.status !== 206 || !from || Number(from[1]) !== first + got || !next.body) { if (next.body) next.body.cancel().catch(() => {}); next = null; }
-        }
-        if (!next) { out.abort(e).catch(() => {}); return; }
-        reader = next.body.getReader();
+        reader.cancel().catch(() => {});
+        const next = await pickUp();
+        if (!next) { if (!gone) out.abort(e).catch(() => {}); return; }
+        reader = next;
+        if (gone) reader.cancel().catch(() => {});
         continue;
       }
-      if (part.done) { out.close().catch(() => {}); return; }
       const bytes = part.value.subarray(0, size - got);
-      try { await out.write(bytes); } catch (e) { reader.cancel().catch(() => {}); return; }   // the player doesn't want it any more
+      try { await out.write(bytes); } catch (e) { reader.cancel().catch(() => {}); return; }
       got += bytes.byteLength;
+      if (bytes.byteLength) fails = 0;   // it's moving again
       if (got >= size) { reader.cancel().catch(() => {}); out.close().catch(() => {}); return; }
     }
   })();
@@ -164,11 +277,12 @@ const sameSite = (req) => { const s = req.headers.get('Sec-Fetch-Site'); return 
 //    passed on), origin(selfOrigin) (what the player's requests
 //    say they come from), testVar (the env var that points hosts at stand-ins:
 //    "host=http://127.0.0.1:1234, …"), headers(headers, host, extra) (last
-//    changes to what is sent), lists (rewrite addresses inside HLS playlists).
+//    changes to what is sent), lists (rewrite addresses inside HLS playlists),
+//    pageCode (more JavaScript for the player's own pages, after the shim).
 export function makeRelay(o) {
   const hostRe = new RegExp(o.hosts);
   const relayHost = (host) => hostRe.test(host) && !o.never.test(host);
-  const relayShim = (origin, ticket) => shimCode(origin, o.base + ticket + '/', o.sdkHost, o.hosts);
+  const relayShim = (origin, ticket, inWorker) => shimCode(origin, o.base + ticket + '/', o.sdkHost, o.hosts, inWorker ? '' : o.pageCode);
   const upstreamBase = (env, host) => {
     for (const pair of String((env && env[o.testVar]) || '').split(',')) {
       const [h, to] = pair.trim().split('=');
@@ -206,9 +320,10 @@ export function makeRelay(o) {
       if (proto) headers.set('Sec-WebSocket-Protocol', proto);
       let up = null;
       for (let i = 0; ; i++) {
-        try { up = await fetch(target, { headers }); } catch (e) { up = null; }
-        if ((up && (up.webSocket || up.status < 500)) || i >= NAPS.length) break;
-        await nap(NAPS[i]);
+        try { up = await timed(target, { headers }, WAIT.head); } catch (e) { up = null; }
+        if ((up && (up.webSocket || up.status < 500)) || i >= WAIT.naps.length) break;
+        if (up && up.body) up.body.cancel().catch(() => {});
+        await nap(WAIT.naps[i]);
       }
       if (!up) return refuse(502, 'Couldn’t reach ' + o.name + '.');
       if (!up.webSocket) return refuse(502, o.name + ' didn’t open the connection (' + up.status + ').');
@@ -219,7 +334,7 @@ export function makeRelay(o) {
     const body = req.method === 'GET' || req.method === 'HEAD' ? undefined : await req.arrayBuffer();
     if (body && body.byteLength > MAX_UP) return refuse(413, 'Too big.');
     let up;
-    try { up = await persist(target, { method: req.method, headers, body, redirect: 'manual' }); } catch (e) { return refuse(502, 'Couldn’t reach ' + o.name + '.'); }
+    try { up = await persist(target, { method: req.method, headers, body, redirect: 'manual' }, req.method === 'GET' && (headers.has('Range') || /^(?:audio|video)$/.test(req.headers.get('Sec-Fetch-Dest') || ''))); } catch (e) { return refuse(502, 'Couldn’t reach ' + o.name + '.'); }
     const out = new Headers();
     for (const [k, v] of up.headers) if (!DROP_DOWN.test(k)) out.append(k, v);
     if (!up.headers.get('Content-Encoding') && up.headers.get('Content-Length')) out.set('Content-Length', up.headers.get('Content-Length'));
@@ -247,7 +362,7 @@ export function makeRelay(o) {
         out.set('Content-Security-Policy', RELAY_CSP);
         out.set('Cache-Control', 'no-store');   // it carries this ticket
       } else if (/worker/.test(req.headers.get('Sec-Fetch-Dest') || '')) {
-        text = relayShim(url.origin, ticket) + '\n' + text;
+        text = relayShim(url.origin, ticket, true) + '\n' + text;
       }
       return new Response(text, { status: up.status, headers: out });
     }
