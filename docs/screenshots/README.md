@@ -551,3 +551,18 @@ Spotify really plays in.
 
 <img src="18-spotify-lyrics-equalizer/02-equalizer.png" width="720" alt="The Sound panel on a computer">
 <img src="18-spotify-lyrics-equalizer/04-equalizer-phone.png" width="300" alt="The Sound panel on an Android phone">
+
+## 19. Player buttons, and a shell for admins
+
+**The buttons take the theme's colors.** The ring around the play button fills
+as the song plays.
+
+<img src="19-player-buttons-shell/01-buttons-in-six-themes.png" width="720" alt="The player buttons in six themes">
+<img src="19-player-buttons-shell/02-buttons-iphone.png" width="300" alt="The same in Apple Music on an iPhone">
+
+**The shell**, for the owner and admins, in the web app and the downloaded file.
+It asks before anything that affects other people.
+
+<img src="19-player-buttons-shell/03-shell-music.png" width="720" alt="The shell under the lyrics of a playing song">
+<img src="19-player-buttons-shell/04-shell-asks-first.png" width="720" alt="The shell asks before it mutes someone">
+<img src="19-player-buttons-shell/05-shell-iphone.png" width="300" alt="The shell on an iPhone">

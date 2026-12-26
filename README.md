@@ -790,6 +790,28 @@ Commands follow the owner's feature switches (with `quiz` off, `/solve` isn't of
 
 **Terminal layout.** Settings → Panel → **Layout → Terminal** (or `/terminal on`) swaps the sidebar for one prompt: a monospace transcript, a `>` prompt and a status line with your name, model and effort. A command that opens another section shows **← Back to terminal** at the top. In the terminal, an unknown `/word` says so; in the classic panel it's sent to the AI as a normal message. The layout is saved per account.
 
+### Admin shell {#admin-shell}
+
+![The shell under a playing song](docs/screenshots/19-player-buttons-shell/03-shell-music.png)
+
+A command line for **the owner and admins**, in the web app and the downloaded file. Open it with **>_** at the top, **Ctrl+\`** on a keyboard, or `/shell` in Ask AI. Nobody else gets the button, and the server checks every command that touches the site again.
+
+| About | Commands |
+| --- | --- |
+| **Music** | `play [song]` (also `play album …`, `play playlist …`, `… on apple`), `pause`, `resume`, `skip`, `back`, `queue <song>`, `now`, `vol 40`, `seek 1:30`, `seek +15`, `shuffle`, `repeat`, and for Spotify `lyrics`, `eq [preset]`, `mono`, `sleep 30` |
+| **Console** | `open <section>`, `theme <name>`, `ask <question>`, `fullscreen`, `reload` |
+| **Site** | `status`, `online`, `users [part of a name]`, `user <name>`, `mute <name> 30m`, `unmute`, `warn`, `kick`, `block`, `unblock`, `check`, `audit 20` |
+| **Site, owner only** | `banner <text>`, `announce <text>`, `feature <name> off` |
+| **Shell** | `help [command]`, `whoami`, `history`, `clear`, `exit` |
+
+- What affects other people asks first; Enter alone means no. Names must be exact; a near one is only suggested.
+- Tab finishes a word, or tap a suggestion. ↑ brings back earlier commands, Ctrl+L empties the screen, Ctrl+C stops waiting, Esc closes it. `theme aurora && play paper boats` does two in a row; the second only if the first worked.
+- Everything done to the site is in Admin → Audit, like the same thing done by button.
+- It only knows these commands: it never runs code, so nobody can talk you into pasting something harmful. Deleting accounts, roles, PINs and keys stay in Admin.
+- What you typed is kept nowhere. Signing out, or reloading, clears it.
+
+**Tests:** `node tests/browser/admin-shell.mjs` (file, web app and phone); its music commands: `node tests/browser/spotify-sound.mjs out file-3`.
+
 ### Selection assistant {#selection-assistant}
 
 ![The selection toolbar above highlighted text](docs/screenshots/selection-bubble.png)
@@ -1056,6 +1078,10 @@ Playback keeps running while you switch sections — the player stays in the DOM
 
 
 **Rename your songs.** In Music → My music, ✎ on a song changes its **name**, **artist** and **file name**; ⬇ downloads it under that file name (the extension always matches the audio). After you upload a single song, its rename form opens filled in from the file name ("Artist - Title.mp3"). Everyone signed in can do this with their own songs; the owner and admins can also rename songs in the Shared library (logged in Audit).
+
+**The player buttons** (here, in Spotify and in Apple Music) take their colors from the theme. The play button is a small planet; the ring around it fills as the song plays.
+
+![The buttons in six themes](docs/screenshots/19-player-buttons-shell/01-buttons-in-six-themes.png)
 
 ### Spotify {#spotify}
 

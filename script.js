@@ -983,6 +983,9 @@ function modelSupportsReasoning(id) { return /^(gpt-[5-9]|o\d)/i.test((id || '')
       ask: ['feature', 'The AI has more hands: it changes several files with one patch, tries out the web pages it makes (clicks, types, reads the errors), looks at pictures itself, sends out helpers that work at the same time, and saves notes for you. It fetches tools when it needs them and knows all it has. Owner and admins: Tools, under the +, connects other services over MCP, such as GitHub, Notion or Linear. The AI asks before it changes anything there. /mcp opens it'] } },
     { at: '2026-12-25T19:30:00-05:00', commit: '', title: 'Spotify: lyrics, equalizer, and a steadier player', parts: {
       music: ['feature', 'Owner and admins: Spotify shows lyrics that follow the song (press a line to go there). The new Sound panel has an equalizer with presets, mono, a sleep timer and the quality Spotify really plays in. Songs start in better quality, and a bad connection is mended on the way: a song that stops coming goes on from the same place instead of going quiet. Your volume here no longer changes when you control your phone'] } },
+    { at: '2026-12-25T20:15:00-05:00', commit: '', title: 'New player buttons, and a shell for admins', parts: {
+      music: ['feature', 'Play, pause, skip and back look new in Music, Spotify and Apple Music: the play button is a small planet with a ring that fills as the song plays, in the colors of your theme'],
+      admin: ['feature', 'Owner and admins: a shell, in the web app and the downloaded file. Press >_ at the top, or Ctrl+` on a keyboard, and type what you want: play a song, change the theme, see who is online, mute someone. Type help to see everything. It asks before anything that affects other people'] } },
   ];
   const PART_NAMES = {
     console: 'Console shell', selection: 'Selection assistant', welcome: 'Welcome', scan: 'Page Insights', ask: 'Ask AI', chat: 'Chat',
@@ -1121,6 +1124,11 @@ function modelSupportsReasoning(id) { return /^(gpt-[5-9]|o\d)/i.test((id || '')
     music: gpsSvg('<path d="M9 17.5V5.5l10.5-2v12"/><circle cx="6.5" cy="17.5" r="2.5"/><circle cx="17" cy="15.5" r="2.5"/>'),
     pause: gpsSvg('<path d="M8 5.5v13M16 5.5v13"/>'),
     prev: gpsSvg('<path d="M6 5.5v13M18.5 5.5L9 12l9.5 6.5z"/>'),
+    shell: gpsSvg('<path d="M5 7l5 5-5 5M12.5 17.5H19"/>'),
+    solidPlay: gpsSvg('<path d="M8.9 6.3v11.4L18.2 12z"/>', ' class="solid"'),
+    solidPause: gpsSvg('<rect x="7.2" y="6" width="2.9" height="12" rx="0.8"/><rect x="13.9" y="6" width="2.9" height="12" rx="0.8"/>', ' class="solid"'),
+    solidPrev: gpsSvg('<path d="M17.8 7v10L10 12z"/><path d="M6.6 6.6v10.8"/>', ' class="solid"'),
+    solidNext: gpsSvg('<path d="M6.2 7v10l7.8-5z"/><path d="M17.4 6.6v10.8"/>', ' class="solid"'),
     back: gpsSvg('<path d="M15 5.5L8.5 12l6.5 6.5"/>'),
     forward: gpsSvg('<path d="M9 5.5l6.5 6.5L9 18.5"/>'),
     next: gpsSvg('<path d="M18 5.5v13M5.5 5.5L15 12l-9.5 6.5z"/>'),
@@ -1165,6 +1173,16 @@ function modelSupportsReasoning(id) { return /^(gpt-[5-9]|o\d)/i.test((id || '')
     lyrics: gpsSvg('<path d="M4 5.5h11M4 10h7M4 14.5h5"/><path d="M17.5 17.5V7.5l3 1.8"/><circle cx="15.2" cy="17.5" r="2.3"/>'),
     sliders: gpsSvg('<path d="M6 4v6.2M6 14.8V20M12 4v2.2M12 10.8V20M18 4v8.2M18 16.8V20"/><circle cx="6" cy="12.5" r="2.3"/><circle cx="12" cy="8.5" r="2.3"/><circle cx="18" cy="14.5" r="2.3"/>')
   });
+  // The player's play button (see .gpb-pp): what's inside it, whether it plays,
+  // how far the song is, and the little push the arrows give when pressed.
+  const GPB_PLAY = '<i class="gpb-air"></i><i class="gpb-ring"></i><i class="gpb-moon"></i>' + GPS_ICONS.solidPlay + GPS_ICONS.solidPause;
+  const gpbPlays = (b, on) => { b.dataset.on = String(on); b.setAttribute('aria-label', on ? 'Pause' : 'Play'); b.title = on ? 'Pause' : 'Play'; };
+  const gpbTurn = (b, part) => b.style.setProperty('--p', (Math.max(0, Math.min(1, part || 0))).toFixed(4));
+  function gpbPush(b, way) {
+    const svg = b.querySelector('svg');
+    if (!svg || !svg.animate || (window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches)) return;
+    svg.animate([{ transform: 'none', opacity: 1 }, { transform: `translateX(${way * 9}px)`, opacity: 0, offset: 0.4 }, { transform: `translateX(${way * -9}px)`, opacity: 0, offset: 0.41 }, { transform: 'none', opacity: 1 }], { duration: 320, easing: 'cubic-bezier(0.16, 1, 0.3, 1)' });
+  }
 
   // Per-room scene markup. Each is a distinct metaphor; the rooms module only
   // writes data-* attributes and a couple of CSS variables into the hero.
@@ -1590,8 +1608,7 @@ function modelSupportsReasoning(id) { return /^(gpt-[5-9]|o\d)/i.test((id || '')
       .gpx-player { display: flex; flex-direction: column; gap: 8px; padding: 14px; border-radius: var(--gps-r3); background: linear-gradient(135deg, color-mix(in srgb, var(--gpa-accent) 12%, var(--gpa-field)), var(--gpa-field)); border: 1px solid color-mix(in srgb, var(--gpa-accent) 30%, var(--gpa-border)); }
       .gpx-player-title { font-size: 14px; font-weight: 600; }
       .gpx-player-row { justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; }
-      .gpx-player-ctrls { display: flex; gap: 8px; }
-      .gpx-play { min-width: 44px; min-height: 44px; border-radius: 50%; }
+      .gpx-player-ctrls { display: flex; align-items: center; gap: 8px; }
       .gpx-volume { display: flex; align-items: center; gap: 8px; min-width: 140px; color: var(--gpa-sub); }
       .gpx-volume svg { width: 16px; height: 16px; }
       .gpx-empty-library { padding: 20px 8px; }
@@ -2628,8 +2645,8 @@ function modelSupportsReasoning(id) { return /^(gpt-[5-9]|o\d)/i.test((id || '')
         gap: 6px; padding: 9px 12px;
         background: linear-gradient(180deg, color-mix(in srgb, var(--gpa-text) 3%, var(--gpa-panel-t)), var(--gpa-panel-t));
       }
-      #gpa-sidebar-toggle, #gpa-min, #gpa-reload, #gpa-console-fullscreen, #gpa-devtools, #gpa-close { width: 32px; height: 32px; }
-      #gpa-sidebar-toggle svg, #gpa-min svg, #gpa-reload svg, #gpa-console-fullscreen svg, #gpa-devtools svg, #gpa-close svg { width: 17px; height: 17px; }
+      #gpa-sidebar-toggle, #gpa-min, #gpa-shell, #gpa-reload, #gpa-console-fullscreen, #gpa-devtools, #gpa-close { width: 32px; height: 32px; }
+      #gpa-sidebar-toggle svg, #gpa-min svg, #gpa-shell svg, #gpa-reload svg, #gpa-console-fullscreen svg, #gpa-devtools svg, #gpa-close svg { width: 17px; height: 17px; }
       #gpa-sidebar-toggle.active { background: color-mix(in srgb, var(--gpa-accent) 16%, transparent); color: var(--gpa-text); }
       /* One line always: on a narrow panel (Compact) the name ends in "…"
          instead of wrapping onto a second line. Block, not flex, because an
@@ -2639,7 +2656,7 @@ function modelSupportsReasoning(id) { return /^(gpt-[5-9]|o\d)/i.test((id || '')
         white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
       }
       .gpa-panel.gpa-tiny .gpa-header { gap: 2px; padding-left: 8px; padding-right: 8px; }
-      .gpa-panel.gpa-tiny #gpa-sidebar-toggle, .gpa-panel.gpa-tiny #gpa-min, .gpa-panel.gpa-tiny #gpa-reload,
+      .gpa-panel.gpa-tiny #gpa-sidebar-toggle, .gpa-panel.gpa-tiny #gpa-min, .gpa-panel.gpa-tiny #gpa-shell, .gpa-panel.gpa-tiny #gpa-reload,
       .gpa-panel.gpa-tiny #gpa-console-fullscreen, .gpa-panel.gpa-tiny #gpa-devtools, .gpa-panel.gpa-tiny #gpa-close { width: 28px; height: 28px; }
       /* The planet (3D, see "The planet"): a still picture until it runs. */
       .gpa-planet { position: relative; display: block; flex: none; aspect-ratio: 368 / 206; pointer-events: none; }
@@ -2905,13 +2922,10 @@ function modelSupportsReasoning(id) { return /^(gpt-[5-9]|o\d)/i.test((id || '')
       .gsp-search .gpa-input { width: 100%; min-height: 42px; border-radius: 999px; padding: 0 18px; }
       .gsp-note { margin: 0; padding: 18px 0; color: var(--gpa-sub); font-size: 13.5px; line-height: 1.55; }
       .gsp-more { margin-top: 10px; }
-      .gsp-bar { flex: none; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr) minmax(0, 1fr); align-items: center; gap: 16px; padding-top: 12px; border-top: 1px solid var(--gpa-border); }
+      .gsp-bar { flex: none; display: grid; grid-template-columns: minmax(0, 1fr) minmax(332px, 1.4fr) minmax(0, 1fr); align-items: center; gap: 16px; padding-top: 12px; border-top: 1px solid var(--gpa-border); }
       .gsp-now { display: flex; align-items: center; gap: 12px; min-width: 0; }
       .gsp-now .gsp-art { width: 52px; }
-      .gsp-ctl { display: flex; flex-direction: column; align-items: center; gap: 4px; min-width: 0; }
-      .gsp-btns { display: flex; align-items: center; gap: 6px; }
-      .gsp-pp { width: 42px; height: 42px; background: var(--gpa-accent) !important; color: var(--gpa-accent-fg) !important; }
-      .gsp-pp:hover { filter: brightness(1.08); }
+      .gsp-ctl { display: flex; flex-direction: column; align-items: center; gap: 8px; min-width: 0; }
       .gsp-seek { width: 100%; display: flex; align-items: center; gap: 8px; font-size: 11px; color: var(--gpa-sub); font-variant-numeric: tabular-nums; }
       .gsp-seek input { flex: 1; min-width: 0; }
       .gsp-seek span { min-width: 34px; }
@@ -2921,13 +2935,13 @@ function modelSupportsReasoning(id) { return /^(gpt-[5-9]|o\d)/i.test((id || '')
       .gsp-where { flex-basis: 100%; }
       .gsp-acts a { text-decoration: none; }
       /* Short notices sit above the player's buttons, not on them. */
-      .gpa-panel:has(.gpa-pane.active .gsp) .gpa-toast-wrap { bottom: 124px; }
-      .gpa-panel.gpa-narrow:has(.gpa-pane.active .gsp) .gpa-toast-wrap { bottom: 172px; }
-      .gpa-panel.gpa-narrow:has(.gpa-pane.active #gsp) .gpa-toast-wrap { bottom: 218px; }
+      .gpa-panel:has(.gpa-pane.active .gsp) .gpa-toast-wrap { bottom: 140px; }
+      .gpa-panel.gpa-narrow:has(.gpa-pane.active .gsp) .gpa-toast-wrap { bottom: 206px; }
+      .gpa-panel.gpa-narrow:has(.gpa-pane.active #gsp) .gpa-toast-wrap { bottom: 252px; }
       .gsp-status { flex: none; margin: 0; font-size: 12px; color: var(--gpa-sub); text-align: center; }
       .gsp-status:empty { display: none; }
       .gsp-frame { position: absolute; width: 1px; height: 1px; border: 0; opacity: 0; pointer-events: none; bottom: 0; right: 0; }
-      .gsp-frame.ask { width: 220px; height: 44px; opacity: 1; pointer-events: auto; right: 50%; transform: translateX(50%); bottom: 96px; z-index: 5; border-radius: 10px; color-scheme: dark; }
+      .gsp-frame.ask { width: 220px; height: 44px; opacity: 1; pointer-events: auto; right: 50%; transform: translateX(50%); bottom: 122px; z-index: 5; border-radius: 10px; color-scheme: dark; }
       /* Spotify's live queue: beside the page, or over it when there's no room. */
       .gsp-app:has(> .gsp-q:not([hidden])) { grid-template-columns: 210px minmax(0, 1fr) minmax(250px, 310px); }
       .gsp-q { min-width: 0; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 0 4px 12px 16px; border-left: 1px solid var(--gpa-border); }
@@ -2962,7 +2976,7 @@ function modelSupportsReasoning(id) { return /^(gpt-[5-9]|o\d)/i.test((id || '')
       .gsp-lyh small { font-size: 12px; color: var(--gpa-sub); }
       .gsp-lyc { margin: 0; font-size: 11.5px; color: var(--gpa-sub); }
       /* Equalizer, mono, sleep timer. */
-      .gsp-snd { position: absolute; z-index: 6; right: 0; bottom: 84px; width: min(348px, 100%); max-height: min(560px, calc(100% - 92px)); box-sizing: border-box; overflow-y: auto; overscroll-behavior: contain; padding: 14px 16px 16px; display: flex; flex-direction: column; gap: 14px;
+      .gsp-snd { position: absolute; z-index: 6; right: 0; bottom: 121px; width: min(348px, 100%); max-height: min(560px, calc(100% - 129px)); box-sizing: border-box; overflow-y: auto; overscroll-behavior: contain; padding: 14px 16px 16px; display: flex; flex-direction: column; gap: 14px;
         border-radius: var(--gps-r2); border: 1px solid var(--gpa-border); background: var(--gpa-panel); box-shadow: 0 18px 44px -14px rgba(0,0,0,0.6); }
       .gsp-snd header { display: flex; align-items: center; gap: 8px; margin: -4px -8px -6px 0; }
       .gsp-snd h2 { flex: 1; margin: 0; font-size: 16px; font-weight: 650; letter-spacing: -0.01em; }
@@ -3006,6 +3020,110 @@ function modelSupportsReasoning(id) { return /^(gpt-[5-9]|o\d)/i.test((id || '')
       }
       @media (pointer: coarse) { .gsp-ib { width: 44px; height: 44px; } .gsp-nav { min-height: 44px; } }
 
+      /* ---- The player buttons (Spotify, Apple Music, Music, Library) ----
+         Play is a small planet with its edge lit from above, like the one on
+         Welcome; the ring around it is the song, with a moon where it is now
+         (--p, 0 to 1, see gpbTurn). All of it is mixed from the theme. */
+      .gpb-dock { position: relative; display: flex; align-items: center; gap: 8px; padding: 7px 12px; border-radius: 999px; border: 1px solid color-mix(in srgb, var(--gpa-accent) 22%, var(--gpa-border));
+        background: linear-gradient(180deg, color-mix(in srgb, var(--gpa-accent) 13%, transparent), color-mix(in srgb, var(--gpa-accent2) 5%, transparent) 70%), color-mix(in srgb, var(--gpa-panel) 62%, transparent);
+        box-shadow: inset 0 1px 0 color-mix(in srgb, var(--gpa-text) 12%, transparent), 0 10px 26px -16px var(--gpa-shade, #000); }
+      .gpb { position: relative; flex: none; width: 40px; height: 40px; display: grid; place-items: center; padding: 0; border: 1px solid transparent; border-radius: 50%; background: none; color: var(--gpa-sub) !important; cursor: pointer; touch-action: manipulation; -webkit-tap-highlight-color: transparent;
+        transition: transform var(--gps-t2) var(--gps-spring), background var(--gps-t1) ease, border-color var(--gps-t1) ease, color var(--gps-t1) ease, box-shadow var(--gps-t2) ease; }
+      .gpb svg { width: 18px; height: 18px; }
+      .gpb svg.solid { width: 21px; height: 21px; }
+      .gpb svg.solid :is(path, rect) { fill: currentColor; stroke-width: 2.2; }
+      .gpb svg.solid path:nth-child(2) { fill: none; stroke-width: 2.4; }
+      .gpb:hover { color: var(--gpa-text) !important; background: color-mix(in srgb, var(--gpa-accent) 16%, transparent); }
+      .gpb:active { transform: scale(0.9); }
+      .gpb:focus-visible { outline: 2px solid var(--gpa-accent); outline-offset: 2px; }
+      .gpb:disabled { opacity: 0.4; cursor: default; transform: none; }
+      /* Back and skip: glass, with a lit rim. */
+      .gpb-skip { color: var(--gpa-text) !important; border-color: color-mix(in srgb, var(--gpa-text) 13%, transparent); background: linear-gradient(180deg, color-mix(in srgb, var(--gpa-text) 13%, transparent), color-mix(in srgb, var(--gpa-text) 3%, transparent));
+        box-shadow: inset 0 1px 0 color-mix(in srgb, var(--gpa-text) 18%, transparent); }
+      .gpb-skip:hover:not(:disabled) { border-color: color-mix(in srgb, var(--gpa-accent) 60%, transparent); background: linear-gradient(180deg, color-mix(in srgb, var(--gpa-accent) 34%, transparent), color-mix(in srgb, var(--gpa-accent) 10%, transparent));
+        box-shadow: inset 0 1px 0 color-mix(in srgb, var(--gpa-text) 24%, transparent), 0 4px 16px -4px color-mix(in srgb, var(--gpa-accent) 60%, transparent); }
+      /* Shuffle and repeat: lit, with a small light under them, while they're on. */
+      .gpb-mode::after { content: ''; position: absolute; left: 50%; bottom: 4px; width: 4px; height: 4px; margin-left: -2px; border-radius: 50%; background: var(--gpa-accent); box-shadow: 0 0 8px 1px var(--gpa-accent); opacity: 0; transform: scale(0); transition: opacity var(--gps-t1) ease, transform var(--gps-t2) var(--gps-spring); }
+      .gpb-mode.on { color: var(--gpa-accent) !important; }
+      .gpb-mode.on::after { opacity: 1; transform: none; }
+      .gpb-mode[data-one="true"]::before { content: '1'; position: absolute; top: 5px; right: 4px; min-width: 13px; height: 13px; border-radius: 7px; background: var(--gpa-accent); color: var(--gpa-accent-fg); font-size: 9px; font-weight: 700; line-height: 13px; text-align: center; }
+      /* Play and pause. */
+      .gpb-pp { --p: 0; width: 50px; height: 50px; margin: 6px 8px; border: 0; color: var(--gpa-accent-fg) !important;
+        background: radial-gradient(120% 90% at 50% 4%, color-mix(in srgb, var(--gpa-accent) 72%, #fff) 0, var(--gpa-accent) 46%, color-mix(in srgb, var(--gpa-accent) 80%, var(--gpa-accent2)) 100%);
+        box-shadow: inset 0 1.5px 1px color-mix(in srgb, #fff 72%, var(--gpa-accent)), inset 0 -9px 14px -8px color-mix(in srgb, #000 46%, var(--gpa-accent)), 0 6px 20px -6px color-mix(in srgb, var(--gpa-accent) 75%, transparent); }
+      .gpb-pp:hover:not(:disabled) { transform: scale(1.05); background: radial-gradient(120% 90% at 50% 4%, color-mix(in srgb, var(--gpa-accent) 62%, #fff) 0, var(--gpa-accent) 52%, color-mix(in srgb, var(--gpa-accent) 80%, var(--gpa-accent2)) 100%); }
+      .gpb-pp:active:not(:disabled) { transform: scale(0.93); }
+      .gpb-pp:focus-visible { outline-offset: 8px; }
+      .gpb-pp svg { grid-area: 1 / 1; width: 25px !important; height: 25px !important; transition: transform var(--gps-t2) var(--gps-spring), opacity var(--gps-t1) ease; }
+      .gpb-pp svg:nth-of-type(2), .gpb-pp[data-on="true"] svg:nth-of-type(1) { opacity: 0; transform: scale(0.4) rotate(-40deg); }
+      .gpb-pp[data-on="true"] svg:nth-of-type(2) { opacity: 1; transform: none; }
+      .gpb-pp > i { position: absolute; border-radius: 50%; pointer-events: none; }
+      .gpb-air { inset: -13px; background: radial-gradient(closest-side, transparent 58%, color-mix(in srgb, var(--gpa-accent) 62%, transparent) 70%, transparent); opacity: 0; transition: opacity var(--gps-t3) ease; }
+      .gpb-pp[data-on="true"] .gpb-air { opacity: 0.5; animation: gpb-air 3.6s ease-in-out infinite; }
+      .gpb-ring { inset: -6px; background: conic-gradient(var(--gpa-accent2), var(--gpa-accent) calc(var(--p) * 1turn), color-mix(in srgb, var(--gpa-text) 17%, transparent) 0);
+        -webkit-mask: radial-gradient(closest-side, transparent calc(100% - 2.6px), #000 calc(100% - 2px)); mask: radial-gradient(closest-side, transparent calc(100% - 2.6px), #000 calc(100% - 2px)); }
+      .gpb-moon { inset: -6px; transform: rotate(calc(var(--p) * 1turn)); }
+      .gpb-moon::before { content: ''; position: absolute; left: 50%; top: -2.4px; width: 7px; height: 7px; margin-left: -3.5px; border-radius: 50%; background: color-mix(in srgb, var(--gpa-accent) 35%, var(--gpa-text)); box-shadow: 0 0 9px 1px var(--gpa-accent); }
+      .gpb-pp:disabled :is(.gpb-ring, .gpb-moon) { display: none; }
+      @keyframes gpb-air { 0%, 100% { opacity: 0.32; transform: scale(0.97); } 50% { opacity: 0.8; transform: scale(1.05); } }
+      @container gsp (max-width: 940px) { .gsp-end { gap: 2px; } .gsp-end input { width: auto; flex: 0 1 70px; min-width: 0; } }
+      @container gsp (max-width: 720px) {
+        .gsp-frame.ask { bottom: 236px; }
+        .gsp-btns { width: min(100%, 372px); box-sizing: border-box; justify-content: space-between; gap: 2px; padding: 8px 10px; }
+        .gsp-btns .gpb-pp { width: 56px; height: 56px; }
+      }
+      @media (pointer: coarse) { .gpb:not(.gpb-pp) { width: 44px; height: 44px; } }
+      @media (prefers-reduced-motion: reduce) { .gpb, .gpb *, .gpb::after { transition: none !important; animation: none !important; } }
+
+      /* ---- The admin shell: a drawer whose top edge is lit like the horizon ---- */
+      .gsh { position: absolute; z-index: 30; left: 0; right: 0; bottom: 0; height: min(46%, 440px); min-height: min(270px, 100%); display: flex; flex-direction: column; outline: none; color: var(--gpa-text);
+        background: linear-gradient(180deg, color-mix(in srgb, var(--gpa-accent) 9%, transparent), transparent 90px), color-mix(in srgb, var(--gpa-bg) 90%, transparent); -webkit-backdrop-filter: blur(16px) saturate(1.2); backdrop-filter: blur(16px) saturate(1.2);
+        box-shadow: 0 -18px 50px -18px color-mix(in srgb, var(--gpa-accent) 38%, transparent); animation: gsh-in var(--gps-t2) var(--gps-ease); }
+      .gsh[hidden] { display: none; }
+      .gsh.big { height: calc(100% - 52px); }
+      .gpa-panel:has(> .gsh:not([hidden])) .gpa-toast-wrap.gpa-toast-wrap.gpa-toast-wrap { bottom: auto; top: 62px; }   /* (messages would cover the command) */
+      .gsh::before { content: ''; position: absolute; left: 0; right: 0; top: -1px; height: 2px; background: linear-gradient(90deg, transparent, var(--gpa-accent) 22%, color-mix(in srgb, var(--gpa-accent2) 70%, var(--gpa-text)) 50%, var(--gpa-accent) 78%, transparent); }
+      .gsh[data-busy="true"]::before { background-size: 50% 100%; background-repeat: no-repeat; background-color: color-mix(in srgb, var(--gpa-accent) 24%, transparent); animation: gsh-busy 1.1s linear infinite; }
+      .gsh :is(.gsh-out, .gsh-chips, .gsh-f, .gsh-who), .gsh :is(.gsh-out, .gsh-chips, .gsh-f) * { font-family: 'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+      .gsh-h { flex: none; display: flex; align-items: center; gap: 10px; padding: 8px 10px 4px 16px; }
+      .gsh-h b { display: flex; align-items: center; gap: 7px; font-size: 13.5px; font-weight: 650; }
+      .gsh-h b svg { width: 16px; height: 16px; color: var(--gpa-accent); }
+      .gsh-who { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--gpa-sub); }
+      .gsh-h button { flex: none; width: 32px; height: 32px; display: grid; place-items: center; padding: 0; border: 0; border-radius: 8px; background: none; color: var(--gpa-sub); cursor: pointer; }
+      .gsh-h button svg { width: 15px; height: 15px; }
+      .gsh-h button:hover { color: var(--gpa-text); background: var(--gps-soft); }
+      .gsh :is(button, .gsh-out):focus-visible { outline: 2px solid var(--gpa-accent); outline-offset: -2px; }
+      .gsh-out { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 6px 16px 10px; -webkit-mask-image: linear-gradient(transparent, #000 8px); mask-image: linear-gradient(transparent, #000 8px); font-size: 13px; line-height: 1.6; user-select: text; -webkit-user-select: text; scrollbar-width: thin; scrollbar-color: var(--gpa-border) transparent; }
+      .gsh-l { white-space: pre-wrap; overflow-wrap: anywhere; }
+      .gsh-l.cmd { margin-top: 10px; font-weight: 600; }
+      .gsh-l.cmd::before { content: '$ '; color: var(--gpa-accent); }
+      .gsh-t .head { grid-column: 1 / -1; margin-top: 8px; font-weight: 600; color: var(--gpa-accent); }
+      .gsh-l.hi { font-weight: 600; }
+      .gsh-out .dim { color: var(--gpa-sub); }
+      .gsh-out .bad { color: var(--gpa-danger); }
+      .gsh-l.ask { color: var(--gpa-warning); }
+      .gsh-t { display: grid; gap: 1px 18px; }
+      .gsh-t span { min-width: 0; overflow-wrap: anywhere; }
+      .gsh-t .k { color: var(--gpa-text); }
+      .gsh-chips { flex: none; display: flex; gap: 6px; padding: 2px 16px 8px; overflow-x: auto; scrollbar-width: none; }
+      .gsh-chips::-webkit-scrollbar { display: none; }
+      .gsh-chips:empty { display: none; }
+      .gsh-chips button { flex: none; min-height: 28px; padding: 0 11px; border-radius: 999px; border: 1px solid color-mix(in srgb, var(--gpa-accent) 34%, var(--gpa-border)); background: color-mix(in srgb, var(--gpa-accent) 10%, transparent); color: var(--gpa-text); font-size: 12px; cursor: pointer; touch-action: manipulation; }
+      .gsh-chips button:hover { background: color-mix(in srgb, var(--gpa-accent) 24%, transparent); }
+      .gsh-f { flex: none; display: flex; align-items: center; gap: 10px; margin: 0; padding: 0 16px calc(10px + env(safe-area-inset-bottom)); }
+      .gsh-ps { flex: none; font-size: 14px; font-weight: 700; color: var(--gpa-accent); }
+      .gsh-i, .gsh-i:focus { flex: 1; min-width: 0; height: 40px; padding: 0 !important; border: 0 !important; border-radius: 0 !important; outline: 0 !important; box-shadow: none !important; background: none !important; color: var(--gpa-text); caret-color: var(--gpa-accent); font-size: 14px; }
+      .gsh-f:focus-within { box-shadow: inset 0 1px 0 color-mix(in srgb, var(--gpa-accent) 55%, transparent); }
+      .gsh-f { box-shadow: inset 0 1px 0 var(--gpa-border); }
+      .gsh-f:focus-within .gsh-ps { text-shadow: 0 0 10px var(--gpa-accent); }
+      .gpa-panel.gpa-narrow .gsh { height: 64%; }
+      .gpa-panel.gpa-narrow .gsh.big { height: calc(100% - 60px); }
+      .gpa-panel.gpa-narrow .gsh-t { gap: 1px 12px; }
+      @media (pointer: coarse) { .gsh-h button { width: 44px; height: 44px; } .gsh-chips button { min-height: 40px; padding: 0 15px; font-size: 13px; } .gsh-i, .gsh-i:focus { height: 46px; font-size: 16px; } }
+      @keyframes gsh-in { from { opacity: 0; transform: translateY(26px); } to { opacity: 1; transform: none; } }
+      @keyframes gsh-busy { from { background-position: -100% 0; } to { background-position: 200% 0; } }
+      @media (prefers-reduced-motion: reduce) { .gsh, .gsh[data-busy="true"]::before { animation: none; } }
+
       /* ---- Music: now-playing bar and song lists ---- */
       .gpa-np[hidden] { display: none; }
       .gpa-np {
@@ -3035,7 +3153,7 @@ function modelSupportsReasoning(id) { return /^(gpt-[5-9]|o\d)/i.test((id || '')
       .gpa-np-seekrow .gpa-range { flex: 1; min-width: 0; }
       .gpa-np-time { font-size: 11px; color: var(--gpa-sub); font-variant-numeric: tabular-nums; min-width: 32px; }
       .gpa-np-time:last-child { text-align: right; }
-      .gpa-np-ctrls { display: flex; gap: 6px; flex-shrink: 0; }
+      .gpa-np-ctrls { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
       .gpa-panel.gpa-narrow .gpa-np { flex-wrap: wrap; }
       .gpa-panel.gpa-narrow .gpa-np-ctrls { width: 100%; justify-content: center; }
       .gpa-music-hint { margin: 2px 0 6px; }
@@ -3327,7 +3445,7 @@ function modelSupportsReasoning(id) { return /^(gpt-[5-9]|o\d)/i.test((id || '')
 
       /* ---- Touch screens: every tap target at least 44×44 ---- */
       @media (pointer: coarse) {
-        #gpa-sidebar-toggle, #gpa-min, #gpa-reload, #gpa-console-fullscreen, #gpa-devtools, #gpa-close { width: 44px; height: 44px; }
+        #gpa-sidebar-toggle, #gpa-min, #gpa-shell, #gpa-reload, #gpa-console-fullscreen, #gpa-devtools, #gpa-close { width: 44px; height: 44px; }
         .gpa-header { gap: 2px; padding: 4px 8px; }
         .gpa-dropdown-item { min-height: 44px; }
         .gpa-broadcast-x { width: 44px; height: 44px; }
@@ -4163,12 +4281,12 @@ function modelSupportsReasoning(id) { return /^(gpt-[5-9]|o\d)/i.test((id || '')
                 <button type="button" class="gsp-ib" id="${id}-like" aria-label="${heart}" aria-pressed="false" hidden>${GPS_ICONS.heart}</button>
               </div>
               <div class="gsp-ctl">
-                <div class="gsp-btns">
-                  <button type="button" class="gsp-ib" id="${id}-shuffle" aria-label="Shuffle" aria-pressed="false">${GPS_ICONS.shuffle}</button>
-                  <button type="button" class="gsp-ib" id="${id}-prev" aria-label="Previous song">${GPS_ICONS.prev}</button>
-                  <button type="button" class="gsp-ib gsp-pp" id="${id}-pp" aria-label="Play">${GPS_ICONS.play}</button>
-                  <button type="button" class="gsp-ib" id="${id}-next" aria-label="Next song">${GPS_ICONS.next}</button>
-                  <button type="button" class="gsp-ib" id="${id}-repeat" aria-label="Repeat: off">${GPS_ICONS.repeat}</button>
+                <div class="gsp-btns gpb-dock">
+                  <button type="button" class="gpb gpb-mode" id="${id}-shuffle" aria-label="Shuffle" aria-pressed="false" title="Shuffle">${GPS_ICONS.shuffle}</button>
+                  <button type="button" class="gpb gpb-skip" id="${id}-prev" aria-label="Previous song" title="Previous song">${GPS_ICONS.solidPrev}</button>
+                  <button type="button" class="gpb gpb-pp" id="${id}-pp" aria-label="Play">${GPB_PLAY}</button>
+                  <button type="button" class="gpb gpb-skip" id="${id}-next" aria-label="Next song" title="Next song">${GPS_ICONS.solidNext}</button>
+                  <button type="button" class="gpb gpb-mode" id="${id}-repeat" aria-label="Repeat: off">${GPS_ICONS.repeat}</button>
                 </div>
                 <div class="gsp-seek"><span id="${id}-cur">0:00</span><input type="range" class="gpa-range" id="${id}-seek" min="0" max="1000" value="0" aria-label="Seek" /><span id="${id}-dur">0:00</span></div>
               </div>
@@ -4192,6 +4310,7 @@ function modelSupportsReasoning(id) { return /^(gpt-[5-9]|o\d)/i.test((id || '')
       ${planetHtml('gpa-planet-mark')}
       <span class="gpa-title">Saints Service</span>
       <span class="gpa-dot"></span>
+      <button id="gpa-shell" type="button" title="Shell (Ctrl+\`)" aria-label="Admin shell" aria-expanded="false" aria-controls="gsh" hidden>${GPS_ICONS.shell}</button>
       <button id="gpa-reload" title="Reload the console — fetches the latest script and restarts it" aria-label="Reload the console">${GPS_ICONS.refresh}</button>
       <button id="gpa-console-fullscreen" title="Fullscreen the whole console" aria-label="Fullscreen the whole console">${GPS_ICONS.maximize}</button>
       ${DEVTOOLS ? `<button id="gpa-devtools" title="Developer tools (console, elements, network)" aria-label="Developer tools" aria-pressed="false">${GPS_ICONS.dotsV}</button>` : ''}
@@ -4721,9 +4840,9 @@ function modelSupportsReasoning(id) { return /^(gpt-[5-9]|o\d)/i.test((id || '')
               </div>
             </div>
             <div class="gpa-np-ctrls">
-              <button id="gpa-np-prev" class="gpa-btn gpx-icon-btn" type="button" aria-label="Previous song">${GPS_ICONS.prev}</button>
-              <button id="gpa-np-play" class="gpa-btn primary gpx-icon-btn" type="button" aria-label="Play or pause">${GPS_ICONS.play}</button>
-              <button id="gpa-np-next" class="gpa-btn gpx-icon-btn" type="button" aria-label="Next song">${GPS_ICONS.next}</button>
+              <button id="gpa-np-prev" class="gpb gpb-skip" type="button" aria-label="Previous song">${GPS_ICONS.solidPrev}</button>
+              <button id="gpa-np-play" class="gpb gpb-pp" type="button" aria-label="Play or pause">${GPB_PLAY}</button>
+              <button id="gpa-np-next" class="gpb gpb-skip" type="button" aria-label="Next song">${GPS_ICONS.solidNext}</button>
               <button id="gpa-np-share" class="gpa-btn gpx-icon-btn" type="button" title="Share this song to chat" aria-label="Share this song to chat">💬</button>
             </div>
             <audio id="gpa-np-audio" preload="none"></audio>
@@ -4851,9 +4970,9 @@ function modelSupportsReasoning(id) { return /^(gpt-[5-9]|o\d)/i.test((id || '')
               <div class="gpa-row gpx-player-row">
                 <span id="gpa-local-time" class="gpa-sub">0:00 / 0:00</span>
                 <div class="gpx-player-ctrls">
-                  <button id="gpa-local-prev" class="gpa-btn gpx-icon-btn" aria-label="Previous track">${GPS_ICONS.prev}</button>
-                  <button id="gpa-local-playpause" class="gpa-btn primary gpx-icon-btn gpx-play" aria-label="Play or pause">${GPS_ICONS.play}</button>
-                  <button id="gpa-local-next" class="gpa-btn gpx-icon-btn" aria-label="Next track">${GPS_ICONS.next}</button>
+                  <button type="button" id="gpa-local-prev" class="gpb gpb-skip" aria-label="Previous track">${GPS_ICONS.solidPrev}</button>
+                  <button type="button" id="gpa-local-playpause" class="gpb gpb-pp" aria-label="Play or pause">${GPB_PLAY}</button>
+                  <button type="button" id="gpa-local-next" class="gpb gpb-skip" aria-label="Next track">${GPS_ICONS.solidNext}</button>
                 </div>
                 <label class="gpx-volume"><span aria-hidden="true">${GPS_ICONS.volume}</span><input type="range" id="gpa-local-volume" class="gpa-range" min="0" max="100" value="80" aria-label="Volume" /></label>
               </div>
@@ -6133,6 +6252,14 @@ function modelSupportsReasoning(id) { return /^(gpt-[5-9]|o\d)/i.test((id || '')
       </div>
       </main>
     </div>
+    <section class="gsh" id="gsh" role="dialog" aria-label="Admin shell" tabindex="-1" translate="no" hidden>
+      <header class="gsh-h"><b>${GPS_ICONS.shell}Shell</b><span class="gsh-who"></span>
+        <button type="button" class="gsh-big" aria-label="Bigger" aria-pressed="false" title="Bigger or smaller">${GPS_ICONS.maximize}</button>
+        <button type="button" class="gsh-x" aria-label="Close the shell" title="Close (Esc)">${GPS_ICONS.x}</button></header>
+      <div class="gsh-out" role="log" aria-label="What the shell says" tabindex="0"></div>
+      <div class="gsh-chips"></div>
+      <form class="gsh-f" autocomplete="off"><span class="gsh-ps" aria-hidden="true">$</span><input class="gsh-i" type="text" name="gsh" aria-label="Command" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="go" /></form>
+    </section>
   `;
 
   const minimized = document.createElement('div');
@@ -6484,7 +6611,7 @@ function modelSupportsReasoning(id) { return /^(gpt-[5-9]|o\d)/i.test((id || '')
       }
       .gpa-panel.gpa-fullpage .gpa-header { cursor: default; }
       .gpa-header:active { cursor: grabbing; }
-      #gpa-sidebar-toggle, #gpa-min, #gpa-reload, #gpa-console-fullscreen, #gpa-devtools, #gpa-close {
+      #gpa-sidebar-toggle, #gpa-min, #gpa-shell, #gpa-reload, #gpa-console-fullscreen, #gpa-devtools, #gpa-close {
         width: 26px; height: 26px; border-radius: calc(8px * var(--gpa-rs));
         border: 1px solid transparent;
         background: transparent;
@@ -6494,11 +6621,12 @@ function modelSupportsReasoning(id) { return /^(gpt-[5-9]|o\d)/i.test((id || '')
         flex-shrink: 0;
         transition: background 0.15s ease, color 0.15s ease, transform 0.1s ease;
       }
-      #gpa-sidebar-toggle:hover, #gpa-min:hover, #gpa-reload:hover, #gpa-console-fullscreen:hover, #gpa-devtools:hover { background: var(--gpa-field); color: var(--gpa-text); }
-      #gpa-devtools[aria-pressed="true"] { background: var(--gpa-field); color: var(--gpa-text); }
+      #gpa-sidebar-toggle:hover, #gpa-min:hover, #gpa-shell:hover, #gpa-reload:hover, #gpa-console-fullscreen:hover, #gpa-devtools:hover { background: var(--gpa-field); color: var(--gpa-text); }
+      #gpa-shell[hidden] { display: none; }
+      #gpa-shell[aria-expanded="true"], #gpa-devtools[aria-pressed="true"] { background: var(--gpa-field); color: var(--gpa-text); }
       .gpa-devtools-host { position: fixed; top: 0; left: 0; width: 0; height: 0; overflow: visible; z-index: 2147483647; }
       #gpa-sidebar-toggle.active { background: var(--gpa-accent); color: var(--gpa-accent-fg); }
-      #gpa-min:active, #gpa-reload:active, #gpa-console-fullscreen:active, #gpa-devtools:active, #gpa-close:active { transform: scale(0.92); }
+      #gpa-min:active, #gpa-shell:active, #gpa-reload:active, #gpa-console-fullscreen:active, #gpa-devtools:active, #gpa-close:active { transform: scale(0.92); }
       #gpa-reload:disabled { opacity: 0.5; cursor: default; }
       #gpa-reload.spinning { animation: gpa-spin 0.8s linear infinite; }
       @keyframes gpa-spin { to { transform: rotate(360deg); } }
@@ -14222,6 +14350,7 @@ let refreshReasoning = () => {};
   np.play.addEventListener('click', () => { if (np.audio.paused) np.audio.play().catch(() => {}); else np.audio.pause(); });
   panel.querySelector('#gpa-np-prev').addEventListener('click', () => { if (np.audio.currentTime > 4) np.audio.currentTime = 0; else step(-1); });
   panel.querySelector('#gpa-np-next').addEventListener('click', () => step(1));
+  [['#gpa-np-prev', -1], ['#gpa-np-next', 1], ['#gpa-local-prev', -1], ['#gpa-local-next', 1]].forEach(([q, way]) => { const b = panel.querySelector(q); b.addEventListener('click', () => gpbPush(b, way)); });
   // Share what's playing to the chat room you're in (a card others can play).
   panel.querySelector('#gpa-np-share').addEventListener('click', async () => {
     const t = np.queue[np.index];
@@ -14232,13 +14361,14 @@ let refreshReasoning = () => {};
       showToast('Shared “' + t.title + '” to ' + (chatRoom === 'public' ? '#public' : chatRoom === 'staff' ? 'staff chat' : 'your chat room') + '.');
     } catch (e) { showToast(e.message || 'Couldn’t share that song.', { type: 'danger' }); }
   });
-  np.audio.addEventListener('play', () => { np.play.innerHTML = GPS_ICONS.pause; np.play.setAttribute('aria-label', 'Pause'); np.bar.classList.add('is-playing'); });
-  np.audio.addEventListener('pause', () => { np.play.innerHTML = GPS_ICONS.play; np.play.setAttribute('aria-label', 'Play'); np.bar.classList.remove('is-playing'); });
+  np.audio.addEventListener('play', () => { gpbPlays(np.play, true); np.bar.classList.add('is-playing'); });
+  np.audio.addEventListener('pause', () => { gpbPlays(np.play, false); np.bar.classList.remove('is-playing'); });
   np.audio.addEventListener('ended', () => { if (np.index < np.queue.length - 1) step(1); });
   np.audio.addEventListener('loadedmetadata', () => { if (isFinite(np.audio.duration)) np.dur.textContent = fmtDur(np.audio.duration); });
   np.audio.addEventListener('timeupdate', () => {
     np.cur.textContent = fmtDur(np.audio.currentTime);
     if (!np.seeking && np.audio.duration) np.seek.value = String(Math.round((np.audio.currentTime / np.audio.duration) * 1000));
+    gpbTurn(np.play, np.audio.duration ? np.audio.currentTime / np.audio.duration : 0);
   });
   np.audio.addEventListener('error', () => { if (np.audio.getAttribute('src')) musicStatus.textContent = 'That song couldn’t be played. Try another one.'; });
   np.seek.addEventListener('input', () => { np.seeking = true; if (np.audio.duration) np.cur.textContent = fmtDur((np.seek.value / 1000) * np.audio.duration); });
@@ -15453,10 +15583,10 @@ let refreshReasoning = () => {};
       const url = n && n.images && n.images[0] ? n.images[0].url : '';
       if (url !== artUrl) { artUrl = url; const a = art(n && n.images, 100); a.id = o.id + '-art'; find('art').replaceWith(a); }
       const pp = find('pp'), playing = !!n && !n.paused;
-      if (pp.dataset.on !== String(playing)) { pp.dataset.on = String(playing); pp.innerHTML = playing ? GPS_ICONS.pause : GPS_ICONS.play; pp.setAttribute('aria-label', playing ? 'Pause' : 'Play'); }
+      if (pp.dataset.on !== String(playing)) gpbPlays(pp, playing);
       ['pp', 'prev', 'next', 'shuffle', 'repeat', 'seek'].forEach((k) => { find(k).disabled = !n; });
       const sh = !!n && !!n.shuffle; find('shuffle').classList.toggle('on', sh); find('shuffle').setAttribute('aria-pressed', String(sh));
-      const rp = (n && n.repeat) || 'off'; find('repeat').classList.toggle('on', rp !== 'off'); find('repeat').setAttribute('aria-label', 'Repeat: ' + (rp === 'track' ? 'this song' : rp === 'context' ? 'all' : 'off')); find('repeat').title = find('repeat').getAttribute('aria-label');
+      const rp = (n && n.repeat) || 'off'; find('repeat').classList.toggle('on', rp !== 'off'); find('repeat').setAttribute('aria-label', 'Repeat: ' + (rp === 'track' ? 'this song' : rp === 'context' ? 'all' : 'off')); find('repeat').title = find('repeat').getAttribute('aria-label'); find('repeat').dataset.one = String(rp === 'track');
       const known = !!n && st.likedFor === n.uri;
       find('like').hidden = !known; find('like').innerHTML = GPS_ICONS[st.liked ? 'heartFill' : 'heart']; find('like').classList.toggle('on', st.liked); find('like').setAttribute('aria-pressed', String(st.liked));
       if (o.rendered) o.rendered();
@@ -15467,7 +15597,9 @@ let refreshReasoning = () => {};
       if (st.seeking) return;
       find('cur').textContent = spMs(at); find('dur').textContent = spMs(n && n.dur);
       find('seek').value = n && n.dur ? Math.round((at / n.dur) * 1000) : 0;
+      gpbTurn(find('pp'), n && n.dur ? at / n.dur : 0);
     }
+    find('prev').addEventListener('click', () => gpbPush(find('prev'), -1)); find('next').addEventListener('click', () => gpbPush(find('next'), 1));
     const mark = () => st.main.querySelectorAll('.gsp-row').forEach((r) => r.classList.toggle('now', !!st.now && !!r.dataset.id && (r.dataset.id === st.now.id || r.dataset.id === st.now.altId)));
     const isLiked = (uri, on) => { if (st.now && st.now.uri === uri) { st.liked = on; st.likedFor = uri; renderNow(); } };
     setInterval(() => { if (st.on && active()) tick(); }, 500);
@@ -17369,10 +17501,11 @@ let refreshReasoning = () => {};
   localAudio.addEventListener('ended', () => {
     if (localPlaylist.length) playLocalTrack((localCurrentIndex + 1) % localPlaylist.length);
   });
-  localAudio.addEventListener('play', () => { localPlayPauseBtn.innerHTML = GPS_ICONS.pause; });
-  localAudio.addEventListener('pause', () => { localPlayPauseBtn.innerHTML = GPS_ICONS.play; });
+  localAudio.addEventListener('play', () => gpbPlays(localPlayPauseBtn, true));
+  localAudio.addEventListener('pause', () => gpbPlays(localPlayPauseBtn, false));
   localAudio.addEventListener('timeupdate', () => {
     if (localAudio.duration) localSeek.value = String((localAudio.currentTime / localAudio.duration) * 100);
+    gpbTurn(localPlayPauseBtn, localAudio.duration ? localAudio.currentTime / localAudio.duration : 0);
     localTimeEl.textContent = `${formatTime(localAudio.currentTime)} / ${formatTime(localAudio.duration)}`;
   });
   localSeek.addEventListener('input', () => {
@@ -22354,6 +22487,7 @@ let refreshReasoning = () => {};
   }
   function refreshStaffNav() {
     const show = isStaffClient();
+    try { gshSync(); } catch (e) { /* the shell isn't set up yet: it looks for itself then */ }
     if (staffNavItem) staffNavItem.style.display = show ? '' : 'none';
     const hasOpt = !!chatRoomSel.querySelector('option[value="staff"]');
     if (show !== hasOpt) renderRoomOptions();
@@ -25501,6 +25635,7 @@ let refreshReasoning = () => {};
   function storeServerSession(user, data) {
     serverSession = { u: user, token: data.token, exp: data.exp, role: (data.account && data.account.role) || 'user' };
     try { localStorage.setItem(SERVER_SESSION_KEY, JSON.stringify(serverSession)); } catch (e) { /* storage blocked */ }
+    setTimeout(() => { try { gshSync(); } catch (e) { /* not set up yet */ } }, 0);   // the role may be a new one
   }
   function clearServerSession(remote) {
     const t = serverSession && serverSession.token;
@@ -33976,6 +34111,417 @@ let refreshReasoning = () => {};
       (document.head || document.documentElement || document.body).appendChild(s);
     });
   }
+
+  // ---- The admin shell --------------------------------------------------------
+  // A command line over the bottom of the console, for the owner and admins, in
+  // the web app and the downloaded file (the >_ in the header, or Ctrl+`).
+  // It has no powers of its own: music goes through the same functions as Ask
+  // AI's music tools, the console's own things through their buttons, and the
+  // site's through the Worker's /admin/* routes, which check who is asking and
+  // write it in the Audit log. It never runs code, and deleting things, roles,
+  // PINs and keys stay in Admin, where each has its own confirmation.
+  // Nothing typed here is kept: signing out or reloading clears it.
+  let gshSync = () => {};
+  (function adminShell() {
+    const box = panel.querySelector('#gsh'), openBtn = panel.querySelector('#gpa-shell');
+    if (!SHELL_MODE || !box || !openBtn) return;
+    const $ = (s) => box.querySelector(s);
+    const out = $('.gsh-out'), inp = $('.gsh-i'), chips = $('.gsh-chips'), whoEl = $('.gsh-who'), ps = $('.gsh-ps');
+    const st = { user: null, who: null, check: null, job: null, ask: null, hist: [], at: -1, draft: '', names: null };
+    const ROLES = ['owner', 'admin'];
+    const mayUse = () => { try { return !!currentUser && ROLES.includes(sessionRole()); } catch (e) { return false; } };
+
+    // ---- What it shows (always as text, never as HTML) ----
+    const put = (el) => { out.appendChild(el); while (out.childElementCount > 400) out.firstElementChild.remove(); out.scrollTop = out.scrollHeight; return el; };
+    const line = (text, cls) => put(spEl('div', 'gsh-l' + (cls ? ' ' + cls : ''), text));
+    // rows: [[cell, cell, …], …]; a cell may be [text, class], a row a heading. The last cell wraps.
+    const table = (rows) => {
+      const t = spEl('div', 'gsh-t'), n = Math.max(...rows.map((r) => (typeof r === 'string' ? 1 : r.length)));
+      t.style.gridTemplateColumns = `repeat(${n - 1}, max-content) minmax(0, 1fr)`;
+      rows.forEach((r) => { if (typeof r === 'string') { t.appendChild(spEl('span', 'head', r)); return; } for (let i = 0; i < n; i++) { const c = [].concat(r[i] == null ? '' : r[i]); t.appendChild(spEl('span', c[1] || (i ? '' : 'k'), String(c[0]))); } });
+      return put(t);
+    };
+    const ago = (t) => { const s = Math.max(0, Math.round((Date.now() - (t || 0)) / 1000)); return !t ? 'never' : s < 60 ? 'just now' : s < 3600 ? Math.round(s / 60) + ' min ago' : s < 86400 ? Math.round(s / 3600) + ' h ago' : Math.round(s / 86400) + ' d ago'; };
+    const many = (n, one, more) => Number(n || 0).toLocaleString('en-US') + ' ' + (n === 1 ? one : more || one + 's');
+    const no = (text) => { throw new Error(text); };
+
+    // ---- The Worker ----
+    async function api(path, body) {
+      const stop = new AbortController(), t = setTimeout(() => stop.abort(), 20000);
+      let r, d;
+      try {
+        r = await fetch(telemetryEndpoint() + path, { method: body ? 'POST' : 'GET', cache: 'no-store', signal: stop.signal, headers: { 'X-GPA-Session': sessionToken() || '', ...(body ? { 'Content-Type': 'application/json' } : {}) }, body: body ? JSON.stringify(body) : undefined });
+        d = await r.json().catch(() => ({}));
+      } catch (e) { const x = new Error('The server can’t be reached right now. Music and console commands still work.'); x.offline = true; throw x; } finally { clearTimeout(t); }
+      if (!r.ok || d.ok === false) {
+        const said = (d.error && d.error.message) || d.error || 'HTTP ' + r.status;
+        const x = new Error(r.status === 401 ? 'The server doesn’t know this sign-in any more. Sign out and in again.' : r.status === 403 ? 'The server said no: your account may not do that.' : String(said));
+        x.status = r.status; throw x;
+      }
+      return d;
+    }
+    const can = (perm) => !perm || (!!st.who && (st.who.perms.includes('*') || st.who.perms.includes(perm)));
+    // Asked again each time it opens: a role can be taken away in the meantime.
+    function verify(quiet) {
+      const user = st.user;
+      return (st.check = api('/admin/whoami').then((d) => {
+        if (st.user !== user) return;
+        if (!ROLES.includes(d.role)) throw Object.assign(new Error('role'), { status: 403 });
+        st.who = { role: d.role, perms: d.perms || [], version: d.version };
+        whoEl.textContent = currentUser + ' · ' + d.role; suggest();
+      }).catch((e) => {
+        if (st.user !== user) return;
+        if (e.status === 401 || e.status === 403) { st.no = user; show(false); wipe(); gshSync(); showToast('The shell is for the owner and admins. If that’s you, sign out and in again.', { type: 'danger' }); return; }
+        st.who = null; whoEl.textContent = currentUser + ' · offline'; if (!quiet) line(e.message, 'dim');
+      }).finally(() => { if (st.user === user) st.check = null; }));
+    }
+    async function people(fresh) {
+      if (fresh || !st.names || Date.now() - st.names.at > 60000) st.names = { at: Date.now(), list: (await api('/admin/users')).users || [] };
+      return st.names.list;
+    }
+    // The account someone means: its exact name. A near miss is only suggested.
+    async function person(name) {
+      const q = bare(name).replace(/^@/, '').toLowerCase();
+      if (!q) no('Whose account? Put the name after the command.');
+      const list = await people(true), hit = list.find((u) => u.key === q);
+      if (hit) return hit;
+      const near = list.filter((u) => u.key.includes(q) || q.includes(u.key)).slice(0, 4).map((u) => u.user);
+      return no('There’s no account called “' + bare(name) + '”.' + (near.length ? ' Did you mean ' + near.join(', ') + '?' : ''));
+    }
+
+    // ---- Music ----
+    const playing = () => streams.find((k) => k.st.now && !k.st.now.paused) || (np.audio.getAttribute('src') && !np.audio.paused ? null : streams.find((k) => k.st.now)) || null;
+    // (What the AI is told, for a person to read.)
+    const told = (r, io) => {
+      if (r.line) { io.line(r.line + (/[.!?]$/.test(r.line) ? '' : '.')); return; }
+      const c = r.card || {};
+      no(c.item ? c.item.name + ' isn’t playing: ' + c.state : c.connect ? 'No music account is connected yet. Type “open spotify” to see the steps.'
+        : r.say.replace(/ (Check|Ask|Say) (the|them|that)\b[^.]*\.$/, '').replace(/^Nothing (is playing|was added to the queue)[.:]\s*/, '').replace(/\bthe user\b/g, 'you').replace('wants you to press', 'needs you to press').replace(/^./, (x) => x.toUpperCase()));
+    };
+    // "This device" in Music has a player of its own.
+    const isLocal = () => !!localAudio.getAttribute('src') && (!localAudio.paused || (!!st.local && !streams.some((k) => k.st.now && !k.st.now.paused) && np.audio.paused));
+    const localName = () => panel.querySelector('#gpa-local-nowplaying').textContent || 'the song';
+    function controlLocal(io, action, extra) {
+      st.local = true;
+      if (action === 'pause') { localAudio.pause(); io.line('Paused ' + localName() + '.'); }
+      else if (action === 'resume') { localAudio.play().catch(() => {}); io.line('Now playing ' + localName() + '.'); }
+      else if (action === 'next' || action === 'previous') { panel.querySelector(action === 'next' ? '#gpa-local-next' : '#gpa-local-prev').click(); io.line('Now playing ' + localName() + '.'); }
+      else if (/^volume/.test(action)) { const r = panel.querySelector('#gpa-local-volume'); r.value = action === 'volume' ? extra.volume : Number(r.value) + (action === 'volume_up' ? 15 : -15); r.dispatchEvent(new Event('input')); io.line('Volume is ' + r.value + '%.'); }
+      else no('The songs on this device have no shuffle or repeat.');
+    }
+    const control = async (io, action, extra) => { if (isLocal()) { controlLocal(io, action, extra); return; } const r = await musicControl({ action, ...extra }); if (!r.line && r.card && r.card.connect) io.line('Nothing is playing.'); else told(r, io); };
+    // "album x", "playlist x", "… on apple music"
+    const wish = (text) => {
+      const a = { title: bare(text) };
+      const on = /\s+on\s+(spotify|apple(?: music)?)$/i.exec(a.title); if (on) { a.service = /apple/i.test(on[1]) ? 'apple_music' : 'spotify'; a.title = a.title.slice(0, on.index); }
+      const kind = /^(album|playlist|artist|song)\s+(?=\S)/i.exec(a.title); if (kind) { a.kind = kind[1].toLowerCase(); a.title = a.title.slice(kind[0].length); }
+      a.title = bare(a.title); return a;
+    };
+    const clock = (s) => Math.floor(s / 60) + ':' + String(Math.floor(s % 60)).padStart(2, '0');
+    const onOff = (v, was) => { const a = bare(v).toLowerCase(); return a === 'on' || a === 'yes' ? true : a === 'off' || a === 'no' ? false : a ? no('Say on or off.') : !was; };
+    function nowPlaying(io) {
+      const k = playing(), t = np.queue[np.index];
+      let x = null;
+      if (isLocal()) x = { name: localName(), at: localAudio.currentTime || 0, len: localAudio.duration || 0, off: localAudio.paused, where: 'This device' };
+      else if (k) x = { name: k.st.now.name, by: k.st.now.artists, at: k.pos() / 1000, len: (k.st.now.dur || 0) / 1000, off: k.st.now.paused, where: k.name + (k.st.now.local ? '' : ' on ' + (k.st.now.where || 'another device')) };
+      else if (t && np.audio.getAttribute('src')) x = { name: t.title, by: t.artist, at: np.audio.currentTime || 0, len: np.audio.duration || t.duration || 0, off: np.audio.paused, where: 'Music' };
+      if (!x) { io.line('Nothing is playing. Try: play blinding lights', 'dim'); return; }
+      const w = 24, d = x.len ? Math.min(w, Math.round((x.at / x.len) * w)) : 0;
+      io.line((x.off ? '❚❚ ' : '▶ ') + x.name + (x.by ? ' — ' + x.by : ''), 'hi');
+      io.line(clock(x.at) + ' ' + '━'.repeat(d) + '●' + '─'.repeat(w - d) + ' ' + clock(x.len) + '  ' + x.where, 'dim');
+    }
+    function seekTo(text, io) {
+      const m = /^([+-])?\s*(?:(\d+):)?(\d+(?:\.\d+)?)\s*s?$/.exec(bare(text)); if (!m) no('Like: seek 1:30, seek +15 or seek -15');
+      const s = Number(m[2] || 0) * 60 + Number(m[3]), k = playing();
+      const to = (at, len) => Math.max(0, Math.min(Math.max(0, len - 1), m[1] ? at + (m[1] === '-' ? -s : s) : s));
+      const here = isLocal() ? localAudio : np.audio;
+      if (here !== localAudio && k && k.st.now.dur) {
+        const n = k.st.now, at = to(k.pos() / 1000, n.dur / 1000);
+        if (k === spKit) spSeek(Math.round(at * 1000)); else { const r = k.find('seek'); r.value = Math.round((at * 1000 / n.dur) * 1000); r.dispatchEvent(new Event('change')); }
+        io.line('Now at ' + clock(at) + ' of ' + clock(n.dur / 1000) + '.');
+      } else if (here.getAttribute('src') && here.duration) { here.currentTime = to(here.currentTime, here.duration); io.line('Now at ' + clock(here.currentTime) + '.'); }
+      else no('Nothing is playing.');
+    }
+    const eqCan = () => { if (!SP_EQ_CAN) no('An iPhone or iPad gives a web app nothing of a protected song’s sound, so there’s no equalizer here.'); };
+    function eq(args, io) {
+      eqCan();
+      const a = bare(args).toLowerCase(), names = Object.keys(SP_PRESETS);
+      if (!a) { io.line(spEq.on ? 'The equalizer is on: ' + (spEq.preset || 'your own setting') + '.' : 'The equalizer is off.'); io.line('Presets: ' + names.join(', '), 'dim'); return; }
+      if (a === 'on' || a === 'off') { spEqSet({ on: a === 'on' }); io.line('The equalizer is ' + a + '.'); return; }
+      const hit = names.find((n) => n.toLowerCase() === a) || names.find((n) => n.toLowerCase().startsWith(a)); if (!hit) no('There’s no preset called “' + bare(args) + '”. Type eq to see them.');
+      spEqSet({ on: true, preset: hit, gains: SP_PRESETS[hit].slice() }); io.line('The equalizer is on: ' + hit + '.');
+    }
+    function sleep(args, io) {
+      const a = bare(args).toLowerCase(), min = /^(\d{1,3})\s*(m|min|mins|minutes)?$/.exec(a);
+      if (!a) { io.line(spSleepText() || 'The sleep timer is off. Like: sleep 30, sleep song, sleep off'); return; }
+      if (a === 'off') { spSleepSet(''); io.line('The sleep timer is off.'); return; }
+      if (!sp.on || !sp.now) no('Play something on Spotify first; the sleep timer is for that player.');
+      if (a === 'song') spSleepSet('song'); else if (min && Number(min[1]) >= 1 && Number(min[1]) <= 600) spSleepSet(Number(min[1])); else no('Like: sleep 30, sleep song, sleep off');
+      io.line(spSleepText());
+    }
+
+    // ---- The console ----
+    const sections = () => TERM_COMMANDS.filter((c) => c.pane && termAvailable(c));
+    function openIt(args, io) {
+      const a = bare(args).toLowerCase().replace(/^\//, '').replace(/\s+/g, '');
+      if (!a) { io.line('Sections: ' + sections().map((c) => c.name).join(', '), 'dim'); return; }
+      const all = sections(), hit = all.find((c) => c.name === a || c.pane === a || (c.aliases || []).includes(a)) || all.find((c) => c.name.startsWith(a)); if (!hit) no('There’s no section called “' + bare(args) + '”. Type open to see them.');
+      termOpenPane(hit.pane); io.line('Opened ' + hit.desc.replace(/^(Open|Back to)\s+/, '').replace(/^the /, 'the ') + '.');
+    }
+    function theme(args, io) {
+      const names = Object.keys(THEMES).filter((k) => THEME_META[k]), title = (k) => THEME_META[k].name, a = bare(args).toLowerCase().replace(/\s+/g, '');
+      if (!a) { io.line('Themes (now ' + title(savedTheme()) + '): ' + names.map(title).join(', '), 'dim'); return; }
+      const plain = (k) => title(k).toLowerCase().replace(/\s+/g, ''), hit = names.find((k) => k === a || plain(k) === a) || names.find((k) => plain(k).startsWith(a)); if (!hit) no('There’s no theme called “' + bare(args) + '”. Type theme to see them.');
+      termSafe(() => localStorage.setItem(THEME_USER_SET_KEY, '1')); applyTheme(hit); termSafe(() => saveProgress());
+      io.line('The theme is ' + title(hit) + '.');
+    }
+
+    // ---- The site ----
+    async function status(io) {
+      const d = await api('/admin/overview'), u = d.users || {}, ai = (d.ai && d.ai.today) || {}, m = d.moderation || {}, h = d.health || {}, sec = Object.values((d.security && d.security.today) || {}).reduce((a, b) => a + b, 0);
+      io.table([
+        ['People', many(u.activeNow, 'person', 'people') + ' online now, ' + many(u.accounts, 'account') + ', ' + (u.newAccountsThisWeek || 0) + ' new this week'],
+        ['AI today', many(ai.requests, 'request') + (ai.failures ? ', ' + ai.failures + ' failed' : '') + (ai.rateLimited ? ', ' + ai.rateLimited + ' over the limit' : '')],
+        ['Moderation', `${m.blocked || 0} blocked, ${m.muted || 0} muted, ${m.pending || 0} waiting for approval, ${many(m.openReports, 'open report')}`],
+        ['Security', many(sec, 'event') + ' today'],
+        ['Server', 'version ' + d.version + ', storage answers in ' + h.kvReadMs + ' ms' + (h.maintenance ? ', MAINTENANCE IS ON' : '') + (h.privateMode ? ', private mode is on' : '')]]);
+    }
+    async function online(io) {
+      const d = await api('/admin/summary'), list = d.active || [];
+      if (!list.length) { io.line('Nobody is online right now.', 'dim'); return; }
+      io.table(list.slice(0, 60).map((u) => [u.user, ago(u.lastSeen), [[u.proxy ? 'in the Proxy' : '', u.muted ? 'muted' : '', u.state && u.state !== 'active' ? u.state : ''].filter(Boolean).join(', '), 'dim']]));
+      io.line(many(list.length, 'person', 'people') + ' online.', 'dim');
+    }
+    const marks = (u) => [u.role && u.role !== 'user' ? u.role : '', u.state && u.state !== 'active' ? u.state : '', u.muted ? 'muted' : '', u.pending ? 'waiting' : '', u.aiFrozen ? 'AI off' : '', u.disabled ? 'turned off' : ''].filter(Boolean).join(', ');
+    async function users(args, io) {
+      const q = bare(args).toLowerCase(), list = (await people(true)).filter((u) => !q || u.key.includes(q) || (u.role || '') === q);
+      if (!list.length) { io.line('Nobody like “' + bare(args) + '”.', 'dim'); return; }
+      io.table(list.slice(0, 40).map((u) => [u.user, ago(u.lastSeen), many(u.requestsToday, 'AI request') + ' today', [marks(u), 'dim']]));
+      io.line(list.length > 40 ? 'The 40 seen last, of ' + list.length + '. Narrow it down: users sam' : many(list.length, 'account') + '.', 'dim');
+    }
+    async function user(args, io) {
+      const p = await person(args), d = await api('/admin/user?u=' + encodeURIComponent(p.key)), a = d.account, m = d.moderation || {}, today = (d.usage || []).at(-1) || {};
+      io.table([
+        ['Name', d.user + ' (' + d.role + ')'], ['State', marks({ ...p, role: '' }) || 'fine'],
+        ['Last seen', ago(p.lastSeen) + (p.country ? ', ' + p.country : '')], ['Account', a ? 'made ' + ago(a.createdAt) + ', ' + many((a.sessions || []).length, 'device') + ' signed in' : 'none, only seen'],
+        ['AI today', many(p.requestsToday != null ? p.requestsToday : today.requests, 'request') + (p.quotaDaily ? ' of ' + p.quotaDaily : '')], ['Warnings', String(m.strikes || 0)]]);
+    }
+    const spell = (text) => {
+      const m = /\s+(\d+(?:\.\d+)?)\s*(m|min|minutes?|h|hours?|d|days?)$/i.exec(text), n = m ? Number(m[1]) : 1, u = m ? m[2][0].toLowerCase() : 'h';
+      return { name: m ? text.slice(0, m.index) : text, hours: u === 'm' ? n / 60 : u === 'd' ? n * 24 : n, says: many(n, u === 'm' ? 'minute' : u === 'd' ? 'day' : 'hour') };
+    };
+    // word: [the Worker's action, the question first ('' = just do it), what's said after]
+    const MOD = {
+      mute: ['mute', (n, t) => `Mute ${n} for ${t}? They see “Blocked by the owner” until it ends.`, (n, t) => `${n} is muted for ${t}.`],
+      unmute: ['unmute', null, (n) => `${n} isn’t muted any more.`],
+      warn: ['warn', (n) => `Give ${n} a warning? The third one mutes them for 24 hours.`, (n) => `${n} has been warned.`],
+      kick: ['kick', (n) => `Sign ${n} out now?`, (n) => `${n} is being signed out.`],
+      block: ['block', (n) => `Block ${n}? They can’t use the console until you unblock them.`, (n) => `${n} is blocked.`],
+      unblock: ['unblock', null, (n) => `${n} can use the console again.`]
+    };
+    async function moderate(word, args, io) {
+      const [action, ask, done] = MOD[word], t = word === 'mute' ? spell(' ' + bare(args)) : { name: args }, p = await person(t.name);
+      if (p.key === String(currentUser).toLowerCase()) no('That’s you.');
+      if (ask && !(await io.ask(ask(p.user, t.says)))) { io.line('Nothing was changed.', 'dim'); return; }
+      await api('/admin/moderate', { user: p.key, action, ...(t.hours ? { hours: t.hours } : {}) });
+      st.names = null; io.line(done(p.user, t.says));
+    }
+    async function everyone(kind, args, io) {
+      const text = bare(args), off = /^(off|clear)$/i.test(text), popup = kind === 'announce';
+      if (!text) no(popup ? 'Like: announce The site is down from 8 to 9 tonight.' : 'Like: banner Exam week, good luck! Or: banner off');
+      if (!off && !(await io.ask(popup ? `Show this to everyone as a popup they have to close? “${text}”` : `Show this to everyone at the top of the console? “${text}”`))) { io.line('Nothing was sent.', 'dim'); return; }
+      await api('/admin/config', popup ? { announcement: off ? null : { title: 'Announcement', text } } : { broadcast: off ? '' : text });
+      io.line(off ? (popup ? 'The announcement is gone.' : 'The banner is gone.') : 'Sent. Everyone sees it in about 15 seconds.');
+    }
+    const SWITCHES = { quiz: 'Quiz solver', tutor: 'Tutor mode', games: 'Games', music: 'Music', spotify: 'Spotify', applemusic: 'Apple Music', proxy: 'Proxy', eaglercraft: 'Eaglercraft', notes: 'Notes', study: 'Study', watch: 'Page watcher', autofill: 'Form auto-fill', research: 'Research', selection: 'Selection assistant' };
+    async function feature(args, io) {
+      const [name, v] = bare(args).toLowerCase().split(/\s+/), key = name === 'browser' ? 'proxy' : name, id = key === 'proxy' ? 'browser' : key;
+      const now = ((await api('/admin/config/view')).config || {}).features || {}, isOn = (k) => now[k === 'proxy' ? 'browser' : k] !== false;
+      if (!name) { io.table(Object.keys(SWITCHES).map((k) => [k, isOn(k) ? 'on' : ['off', 'bad'], [SWITCHES[k], 'dim']])); return; }
+      if (!SWITCHES[key]) no('There’s no switch called “' + name + '”. Type feature to see them.');
+      if (!v) { io.line(SWITCHES[key] + ' is ' + (isOn(key) ? 'on' : 'off') + ' for everyone.'); return; }
+      const on = onOff(v);
+      if (!on && !(await io.ask(`Turn ${SWITCHES[key]} off for everyone?`))) { io.line('Nothing was changed.', 'dim'); return; }
+      await api('/admin/config', { features: { [id]: on } }); io.line(SWITCHES[key] + ' is ' + (on ? 'on' : 'off') + ' for everyone.');
+    }
+    async function audit(args, io) {
+      const n = Math.max(1, Math.min(100, parseInt(bare(args), 10) || 10)), list = ((await api('/admin/audit')).entries || []).slice(0, n);
+      if (!list.length) { io.line('The log is empty.', 'dim'); return; }
+      io.table(list.map((e) => [[ago(e.ts), 'dim'], e.actor || e.admin || '?', String(e.action || '').replace(/_/g, ' ') + (e.target ? ' → ' + e.target : '')]));
+    }
+    const CHECKS = { kv_read: 'Storage', openai: 'OpenAI', admin_token: 'Admin token', owner_code: 'Owner code', sessions: 'Sign-ins', cron: 'Scheduled jobs' };
+    async function check(io) {
+      const d = await api('/admin/diagnostics', {});
+      io.table((d.checks || []).filter((c) => CHECKS[c.id]).map((c) => [CHECKS[c.id], c.ok ? 'fine' : c.skipped ? ['not set up', 'dim'] : ['problem', 'bad'], [(c.ms != null ? c.ms + ' ms ' : '') + (c.ok ? '' : c.note || (c.status ? 'answered ' + c.status : '')), 'dim']]));
+    }
+
+    // ---- Every command ----
+    // perm: who may (the Worker's names; it checks them again). more(): what can
+    // follow, for the suggestions. names: an account's name follows.
+    const GROUPS = ['Music', 'Console', 'Site', 'Shell'];
+    const C = [
+      ['Music', 'play', '[song, or album/playlist/artist …]', 'Play something, or go on after a pause', (a, io) => (bare(a) ? playMusic(wish(a)).then((r) => told(r, io)) : control(io, 'resume')), { also: ['resume'], more: () => ['album ', 'playlist ', 'artist '] }],
+      ['Music', 'pause', '', 'Pause the music', (a, io) => control(io, 'pause'), { also: ['stop'] }],
+      ['Music', 'skip', '', 'Next song', (a, io) => control(io, 'next'), { also: ['next'] }],
+      ['Music', 'back', '', 'Previous song', (a, io) => control(io, 'previous'), { also: ['prev', 'previous'] }],
+      ['Music', 'queue', '<song>', 'Add a song to the queue', (a, io) => { const w = wish(a); if (!w.title) no('Which song? Like: queue paper boats'); return queueMusic(w).then((r) => told(r, io)); }, { also: ['add'] }],
+      ['Music', 'now', '', 'What’s playing', (a, io) => nowPlaying(io), { also: ['np'] }],
+      ['Music', 'vol', '[0 to 100 | up | down]', 'Volume', (a, io) => { const v = bare(a).toLowerCase().replace('%', ''); if (v === 'up' || v === 'down') return control(io, 'volume_' + v); if (!/^\d{1,3}$/.test(v) || Number(v) > 100) no('Like: vol 40, vol up or vol down'); return control(io, 'volume', { volume: Number(v) }); }, { also: ['volume'], more: () => ['up', 'down', '25', '50', '75', '100'] }],
+      ['Music', 'seek', '<1:30 | +15 | -15>', 'Jump to a place in the song', (a, io) => seekTo(a, io), { more: () => ['+15', '-15', '0:00'] }],
+      ['Music', 'shuffle', 'on|off', 'Shuffle', (a, io) => { const k = playing(); return control(io, onOff(a, k && k.st.now.shuffle) ? 'shuffle_on' : 'shuffle_off'); }, { more: () => ['on', 'off'] }],
+      ['Music', 'repeat', 'off|all|one', 'Repeat the list, or this song', (a, io) => { const v = bare(a).toLowerCase() || 'all'; if (!['off', 'all', 'one'].includes(v)) no('Like: repeat all, repeat one or repeat off'); return control(io, 'repeat_' + v); }, { more: () => ['all', 'one', 'off'] }],
+      ['Music', 'lyrics', 'on|off', 'The words of the song (Spotify)', (a, io) => { const on = onOff(a, !spq('ly').hidden); if (on && !sp.now) no('Play something on Spotify first.'); if (on) termOpenPane('spotify'); spShowLyrics(on); io.line(on ? 'The lyrics are open in Spotify.' : 'The lyrics are closed.'); }, { more: () => ['on', 'off'] }],
+      ['Music', 'eq', '[preset | on | off]', 'Equalizer (Spotify)', eq, { also: ['equalizer'], more: () => ['off', ...Object.keys(SP_PRESETS)] }],
+      ['Music', 'mono', 'on|off', 'The same sound in both ears (Spotify)', (a, io) => { eqCan(); const on = onOff(a, spEq.mono); spEqSet({ mono: on }); io.line('Mono sound is ' + (on ? 'on' : 'off') + '.'); }, { more: () => ['on', 'off'] }],
+      ['Music', 'sleep', '[minutes | song | off]', 'Stop the music later (Spotify)', sleep, { more: () => ['15', '30', '60', 'song', 'off'] }],
+      ['Console', 'open', '[section]', 'Go to a section', openIt, { also: ['go', 'cd'], more: () => sections().map((c) => c.name) }],
+      ['Console', 'theme', '[name]', 'Change the look', theme, { more: () => Object.keys(THEMES).filter((k) => THEME_META[k]).map((k) => THEME_META[k].name) }],
+      ['Console', 'ask', '<question>', 'Send a question to Ask AI', (a, io) => { const q = bare(a); if (!q) no('What’s the question?'); termOpenPane('ask'); askInput.value = q; growAsk(); show(false); sendChat(); }],
+      ['Console', 'fullscreen', '', 'Full screen, or back', (a, io) => { consoleFsBtn.click(); }],
+      ['Console', 'reload', '', 'Load the newest console and start again', (a, io) => { io.line('Reloading…', 'dim'); setTimeout(() => panel.querySelector('#gpa-reload').click(), 150); }],
+      ['Site', 'status', '', 'How the site is doing', (a, io) => status(io), { perm: 'system.view' }],
+      ['Site', 'online', '', 'Who is online now', (a, io) => online(io), { perm: 'users.view', also: ['who'] }],
+      ['Site', 'users', '[part of a name]', 'Accounts, the last seen first', users, { perm: 'users.view' }],
+      ['Site', 'user', '<name>', 'One account', user, { perm: 'users.view', names: true }],
+      ['Site', 'mute', '<name> [30m | 2h | 1d]', 'Shut someone out for a while (1 hour if you don’t say)', (a, io) => moderate('mute', a, io), { perm: 'moderation.manage', names: true }],
+      ['Site', 'unmute', '<name>', 'End a mute', (a, io) => moderate('unmute', a, io), { perm: 'moderation.manage', names: true }],
+      ['Site', 'warn', '<name>', 'A warning; the third one mutes', (a, io) => moderate('warn', a, io), { perm: 'moderation.manage', names: true }],
+      ['Site', 'kick', '<name>', 'Sign someone out', (a, io) => moderate('kick', a, io), { perm: 'moderation.manage', names: true }],
+      ['Site', 'block', '<name>', 'Block someone', (a, io) => moderate('block', a, io), { perm: 'moderation.manage', names: true }],
+      ['Site', 'unblock', '<name>', 'Let someone back in', (a, io) => moderate('unblock', a, io), { perm: 'moderation.manage', names: true }],
+      ['Site', 'banner', '<text> | off', 'A line at the top for everyone', (a, io) => everyone('banner', a, io), { perm: 'system.manage', more: () => ['off'] }],
+      ['Site', 'announce', '<text> | off', 'A popup for everyone', (a, io) => everyone('announce', a, io), { perm: 'system.manage', more: () => ['off'] }],
+      ['Site', 'feature', '[name] [on|off]', 'Turn a part of the console on or off for everyone', feature, { perm: 'system.manage', also: ['features'], more: () => Object.keys(SWITCHES) }],
+      ['Site', 'check', '', 'Test the server’s parts', (a, io) => check(io), { perm: 'system.view' }],
+      ['Site', 'audit', '[how many]', 'What admins did lately', audit, { perm: 'audit.view', also: ['log'] }],
+      ['Shell', 'help', '[command]', 'This list, or how one works', help, { also: ['?', 'man'], more: () => allowed().map((c) => c.name) }],
+      ['Shell', 'whoami', '', 'Your account and role', (a, io) => { io.line(currentUser + (st.who ? ', ' + st.who.role : ' (the server can’t be reached)') + (st.who && st.who.version ? '. Server version ' + st.who.version + '.' : '')); }],
+      ['Shell', 'history', '', 'What you typed since you opened the console', (a, io) => { if (st.hist.length) io.table(st.hist.slice().reverse().map((h, i) => [[i + 1, 'dim'], h])); }],
+      ['Shell', 'clear', '', 'Empty the screen (Ctrl+L)', () => { out.textContent = ''; }, { also: ['cls'] }],
+      ['Shell', 'exit', '', 'Close the shell (Esc)', () => { show(false); }, { also: ['quit', 'close'] }]
+    ].map(([group, name, args, desc, run, o]) => ({ group, name, args, desc, run, also: [], ...(o || {}) }));
+    const allowed = () => C.filter((c) => can(c.perm));
+    const find = (w) => { const n = String(w || '').toLowerCase().replace(/^[/$]+/, ''); return C.find((c) => c.name === n || c.also.includes(n)); };
+    function help(args, io) {
+      const c = bare(args) && find(bare(args));
+      if (bare(args) && !c) no('There’s no command called “' + bare(args) + '”.');
+      if (c) { io.table([['How', c.name + (c.args ? ' ' + c.args : '')], ['What', c.desc], ...(c.also.length ? [['Also', c.also.join(', ')]] : []), ...(c.more ? [['Like', c.more().slice(0, 14).map((x) => c.name + ' ' + x).join(' · ')]] : [])]); return; }
+      io.table(GROUPS.flatMap((g) => [g, ...allowed().filter((x) => x.group === g).map((x) => [x.name + (x.args ? ' ' + x.args : ''), [x.desc, 'dim']])]));
+      io.line('Two in a row: theme aurora && play paper boats', 'dim');
+    }
+    const bare = (s) => { const t = String(s || '').trim(), m = /^["“”]([\s\S]*)["“”]$/.exec(t); return (m ? m[1] : t).trim(); };
+
+    // ---- Running ----
+    // "a && b" does b only when a went well. In quotes, && is just text.
+    function steps(text) {
+      const all = []; let cur = '', q = false;
+      for (let i = 0; i < text.length; i++) { const c = text[i]; if (/["“”]/.test(c)) q = !q; if (!q && c === '&' && text[i + 1] === '&') { all.push(cur); cur = ''; i++; } else cur += c; }
+      return [...all, cur].map((x) => x.trim()).filter(Boolean);
+    }
+    async function run(text) {
+      const job = { off: false }, mine = () => st.job === job && !job.off;
+      // (What a stopped command still finds out isn't shown any more.)
+      const io = { line: (...a) => (mine() ? line(...a) : null), table: (r) => (mine() ? table(r) : null), ask: (q) => (mine() ? question(q) : Promise.resolve(false)) };
+      st.job = job; sync();
+      try {
+        for (const s of steps(text)) {
+          if (!mine()) break;
+          const m = /^(\S+)\s*([\s\S]*)$/.exec(s), c = find(m[1]);
+          if (!c) { const near = allowed().find((x) => x.name.startsWith(m[1].toLowerCase().slice(0, 3))); no('There’s no command called “' + m[1] + '”.' + (near ? ' Did you mean ' + near.name + '?' : ' Type help to see them.')); }
+          if (c.perm) { if (!st.who) await (st.check || verify(true)); if (!mine()) break; if (!st.who) no('The server can’t be reached right now. Music and console commands still work.'); if (!can(c.perm)) no(c.perm === 'system.manage' ? 'Only the owner can do that.' : 'Your account may not do that.'); }
+          await c.run(m[2], io);
+        }
+      } catch (e) { io.line(e && e.message ? e.message : 'That didn’t work.', 'bad'); }
+      if (st.job === job) { st.job = null; sync(); }
+    }
+    function question(text) {
+      line(text, 'ask');
+      return new Promise((done) => { st.ask = (yes) => { st.ask = null; line(yes ? 'yes' : 'no', 'dim'); sync(); done(yes); }; sync(); });
+    }
+    function enter() {
+      const text = inp.value.trim();
+      if (st.ask) { const yes = /^(y|yes)$/i.test(text); inp.value = ''; st.ask(yes); return; }
+      if (!text) return;
+      if (st.job) { line('Still busy with the last one. Ctrl+C stops waiting for it.', 'dim'); return; }
+      inp.value = ''; st.at = -1; st.hist = [text, ...st.hist.filter((h) => h !== text)].slice(0, 100);
+      const top = put(spEl('div', 'gsh-l cmd', text));
+      // A long answer is shown from its start.
+      run(text).then(() => { if (top.isConnected && out.lastElementChild !== top && !st.job) out.scrollTop = Math.min(out.scrollHeight, out.scrollTop + top.getBoundingClientRect().top - out.getBoundingClientRect().top - 6); });
+    }
+    function halt() {
+      if (st.ask) { st.ask(false); return; }
+      if (st.job) { st.job.off = true; st.job = null; line('Stopped waiting. If it was already sent, it may still happen.', 'dim'); sync(); return; }
+      inp.value = ''; suggest();
+    }
+    function sync() {
+      box.dataset.busy = String(!!st.job && !st.ask); ps.textContent = st.ask ? 'yes or no?' : '$';
+      inp.setAttribute('aria-label', st.ask ? 'Yes or no' : 'Command'); inp.placeholder = st.ask ? 'no' : ''; suggest();
+    }
+
+    // ---- Suggestions: tap one, or Tab for the first ----
+    let tips = [];
+    function suggest() {
+      const text = inp.value, last = text.split('&&').pop().replace(/^\s+/, ''), head = text.slice(0, text.length - last.length), m = /^(\S+)\s+([\s\S]*)$/.exec(last);
+      if (st.ask) tips = [['Yes', 'yes', 1], ['No', 'no', 1]];
+      else if (!text.trim()) tips = ['now', 'pause', 'skip', 'open ', 'theme ', 'status', 'online', 'help'].filter((t) => can(find(t.trim()).perm)).map((t) => [t.trim(), t, !/ $/.test(t)]);
+      else if (!m) tips = allowed().filter((c) => c.name.startsWith(last.toLowerCase())).map((c) => [c.name, head + c.name + (c.args ? ' ' : '')]);
+      else {
+        const c = find(m[1]), typed = m[2].toLowerCase(); let list = [];
+        if (c && c.names && can(c.perm)) { if (st.names) list = st.names.list.map((u) => u.user); else if (!st.naming) { st.naming = true; people().then(() => suggest(), () => {}).finally(() => { st.naming = false; }); } }
+        else if (c && c.more && can(c.perm)) list = c.more();
+        tips = list.filter((x) => x.toLowerCase().startsWith(typed) && x.toLowerCase() !== typed).map((x) => [x.trim(), head + m[1] + ' ' + x]);
+      }
+      tips = tips.slice(0, 10);
+      chips.textContent = '';
+      tips.forEach((t) => { const b = spEl('button', '', t[0]); b.tabIndex = -1; b.addEventListener('pointerdown', (e) => e.preventDefault()); b.addEventListener('mousedown', (e) => e.preventDefault());
+        b.addEventListener('click', () => { inp.value = t[1]; if (t[2]) enter(); else { suggest(); inp.focus(); } }); chips.appendChild(b); });
+    }
+
+    // ---- Opening and closing ----
+    function wipe() { if (st.ask) { const f = st.ask; st.ask = null; f(false); } if (st.job) st.job.off = true; Object.assign(st, { user: null, who: null, check: null, job: null, ask: null, hist: [], at: -1, names: null }); out.textContent = ''; inp.value = ''; }
+    function show(on) {
+      if (on && (!mayUse() || st.no === currentUser)) return;
+      const was = !box.hidden;
+      box.hidden = !on; openBtn.setAttribute('aria-expanded', String(on));
+      if (!on) { if (was && box.contains(root.activeElement)) openBtn.focus(); return; }
+      const focus = () => (matchMedia('(pointer: coarse)').matches ? box : inp).focus();   // (a phone's keyboard would cover half of it)
+      if (was) { focus(); return; }
+      if (st.user !== currentUser) { wipe(); st.user = currentUser; line('Type a command, or help to see them all.', 'dim'); }
+      whoEl.textContent = currentUser + ' · checking…';
+      sync(); focus(); out.scrollTop = out.scrollHeight; verify();
+    }
+    gshSync = () => {
+      const ok = mayUse() && st.no !== currentUser;
+      openBtn.hidden = !ok;
+      if (st.no && st.no !== currentUser) st.no = null;
+      if (!ok || (st.user && st.user !== currentUser)) { show(false); wipe(); }
+    };
+    openBtn.addEventListener('click', () => show(box.hidden));
+    $('.gsh-x').addEventListener('click', () => show(false));
+    $('.gsh-big').addEventListener('click', () => { const big = box.classList.toggle('big'); $('.gsh-big').setAttribute('aria-pressed', String(big)); $('.gsh-big').innerHTML = GPS_ICONS[big ? 'minimize' : 'maximize']; out.scrollTop = out.scrollHeight; });
+    $('form').addEventListener('submit', (e) => { e.preventDefault(); enter(); });
+    out.addEventListener('click', () => { if (!String(root.getSelection ? root.getSelection() : window.getSelection())) inp.focus({ preventScroll: true }); });
+    inp.addEventListener('input', suggest);
+    box.addEventListener('keydown', (e) => {
+      e.stopPropagation();   // the console's own keys aren't for here
+      if (isToggle(e)) { e.preventDefault(); show(false); return; }
+      if (e.key === 'Escape') { e.preventDefault(); if (st.ask) st.ask(false); else if (inp.value) { inp.value = ''; suggest(); } else show(false); return; }
+      if (e.target === inp && e.ctrlKey && !e.altKey && !e.metaKey && e.key.toLowerCase() === 'c' && inp.selectionStart === inp.selectionEnd) { e.preventDefault(); halt(); return; }
+      if (e.ctrlKey && !e.altKey && !e.metaKey && e.key.toLowerCase() === 'l') { e.preventDefault(); out.textContent = ''; return; }
+      if (e.target !== inp || e.isComposing) return;
+      if (e.key === 'Tab' && !e.shiftKey && inp.value.trim() && tips.length && !st.ask) { e.preventDefault(); inp.value = tips[0][1]; suggest(); return; }
+      if ((e.key === 'ArrowUp' || e.key === 'ArrowDown') && !st.ask && st.hist.length) {
+        e.preventDefault();
+        if (st.at < 0) { if (e.key === 'ArrowDown') return; st.draft = inp.value; }
+        st.at = Math.max(-1, Math.min(st.hist.length - 1, st.at + (e.key === 'ArrowUp' ? 1 : -1)));
+        inp.value = st.at < 0 ? st.draft : st.hist[st.at]; inp.setSelectionRange(inp.value.length, inp.value.length); suggest();
+      }
+    });
+    const isToggle = (e) => e.ctrlKey && !e.altKey && !e.metaKey && !e.shiftKey && (e.code === 'Backquote' || e.key === '`');
+    onWin('keydown', (e) => { if (isToggle(e) && !e.repeat && !e.defaultPrevented && box.hidden && mayUse()) { e.preventDefault(); show(true); } });
+    TERM_COMMANDS.push({ name: 'shell', group: 'System', desc: 'Open the admin shell', avail: () => mayUse() && st.no !== currentUser, run: () => { show(true); } });
+    gshSync();
+  })();
 
   async function reloadInterface(btn) {
     // The app shell fetches the latest script itself on every load.

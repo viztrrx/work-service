@@ -11,6 +11,26 @@ list (rounds 1–3) was finished and pushed.
 ## 0. Read this first
 
 ### Status right now
+- **Player buttons and the admin shell (2026-12-26)**, on the session branch;
+  not in `main` until the owner says so.
+  - Buttons: `.gpb-*` in script.js (`GPB_PLAY`, `gpbPlays`, `gpbTurn` sets the
+    ring's `--p`, `gpbPush`). One set for Spotify, Apple Music, the Music bar
+    and This device. Colours only from the theme's variables.
+  - Shell: `adminShell()` in script.js (`gsh-*`), only in the app and the file
+    (`SHELL_MODE`). For `sessionRole()` owner or admin, and `/admin/whoami` is
+    asked each time it opens; a 401/403 closes and empties it. It has no server
+    routes of its own: `/admin/*` checks and logs. All output is text
+    (`textContent`), it never runs code, and nothing typed is saved. New
+    command: one row in `C` (`perm` = the Worker's name for the right).
+    `gshSync()` runs when someone signs in or out, or their role changes.
+  - Destructive things (delete, roles, PINs, keys, danger zone) are left out of
+    it on purpose.
+  - Tests: `tests/browser/admin-shell.mjs`, and `spotify-sound.mjs` part
+    `file-3` (buttons, and the music commands with a song playing).
+    A page error "reading 'shadowRoot'" in a suite comes from the suite's own
+    `waitFor` while a page is loading, not from script.js; fixed in the music
+    and shell suites. my-music-edit, reload, admin-app, fun, horizon and
+    staff-popups have failures that `c0f9153` has too.
 - **Models (2026-12-25)**: `MODEL_CATALOG` (worker.js) and `OPENAI_MODEL_LIST`
   (script.js) hold current models only; a test keeps them the same. Defaults:
   gpt-6-luna, and gpt-6.2-sol for hard questions. `RETIRED_MODELS` maps what
@@ -1204,6 +1224,7 @@ npx wrangler deploy --dry-run --outdir /tmp/x   # bundle/config check, deploys n
 node tests/browser/eaglercraft.e2e.mjs     # 83
 node tests/browser/console-app.mjs         # 20
 node tests/browser/announcements.mjs       # 15
+node tests/browser/admin-shell.mjs         # 73, in three parts at once
 node tests/browser/notifications.mjs       # 15
 node tests/browser/notification-links.mjs  # 15
 node tests/browser/allowlist.mjs           # 6

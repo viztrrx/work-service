@@ -4,7 +4,8 @@
 // about it (does it move? does it come through the filters?) is the real thing.
 // In the downloaded file, in the web app on a computer, and on an (emulated)
 // iPhone; each on its own Worker, at the same time.
-//   node tests/browser/spotify-sound.mjs [outDir] [file-1 | file-2 | app-1 | app-2 | app-3 | phone]
+// file-3 is the player's buttons, and the admin shell's music commands.
+//   node tests/browser/spotify-sound.mjs [outDir] [file-1 | file-2 | file-3 | app-1 | app-2 | app-3 | phone]
 import fs from 'node:fs';
 import path from 'node:path';
 import http from 'node:http';
@@ -18,7 +19,7 @@ import { pointAtWorker } from '../../web/offline.js';
 const OUT = path.resolve(process.argv[2] || 'spotify-sound-out'), [PART, HALF] = (process.argv[3] || '').split('-');
 fs.mkdirSync(OUT, { recursive: true });
 if (!PART) {
-  const runs = await Promise.all(['file-1', 'file-2', 'app-1', 'app-2', 'app-3', 'phone'].map((p) => new Promise((done) => {
+  const runs = await Promise.all(['file-1', 'file-2', 'file-3', 'app-1', 'app-2', 'app-3', 'phone'].map((p) => new Promise((done) => {
     const c = spawn(process.execPath, [fileURLToPath(import.meta.url), OUT, p], { stdio: ['ignore', 'pipe', 'inherit'] }); let text = '';
     c.stdout.on('data', (d) => { text += d; }); c.on('close', (code) => done({ p, code, text }));
   })));
@@ -97,8 +98,9 @@ const srv = http.createServer(async (rq, rs) => {
   if (p === '/me/player' && m === 'GET') return phoneOn ? send({ device: { id: 'phone1', name: 'Ivan’s phone', volume_percent: 15 }, is_playing: true, progress_ms: 9000, shuffle_state: false, repeat_state: 'off', item: track(2) }) : st && devs.has(st.dev) ? send({ device: { id: st.dev, name: devs.get(st.dev).name }, is_playing: !st.paused, progress_ms: at(), shuffle_state: false, repeat_state: 'off', item: st.cur }) : send(null, 204);
   if (p === '/me/player' && m === 'PUT') { const id = b.device_ids[0]; if (!devs.has(id)) return gone(); if (st) { set({ dev: id, paused: !b.play && st.paused }); await go(); } return send(null, 204); }
   if (p === '/me/player/queue') return send(st ? { currently_playing: st.cur, queue: st.list.slice(st.i + 1) } : { currently_playing: null, queue: [] });
-  if (p === '/me/player/play') { const id = q.get('device_id'); if (!devs.has(id)) return gone(); if (b) { phoneOn = false; const list = b.uris.map((x) => songs[Number(x.slice(16))]), i = b.offset ? list.findIndex((t) => t.uri === b.offset.uri) : 0; st = null; set({ dev: id, list, i, cur: list[i], pos: b.position_ms || 0, paused: false }); } else set({ paused: false }); send(null, 204); await go(); return; }
+  if (p === '/me/player/play') { const id = q.get('device_id'); if (!devs.has(id)) return gone(); if (b) { phoneOn = false; const list = b.uris ? b.uris.map((x) => songs[Number(x.slice(16))]) : songs /* its album */, i = b.offset ? list.findIndex((t) => t.uri === b.offset.uri) : 0; st = null; set({ dev: id, list, i, cur: list[i], pos: b.position_ms || 0, paused: false }); } else set({ paused: false }); send(null, 204); await go(); return; }
   if (/^\/me\/player\//.test(p) && m !== 'GET') { if (!st) return gone(); if (/next/.test(p)) await next(); if (/pause/.test(p)) { set({ paused: true }); await tell(); } return send(null, 204); }
+  if (p === '/search') { const w = q.get('q').toLowerCase(), hit = songs.filter((t) => w.includes(t.name.toLowerCase())); return send({ tracks: { items: hit }, albums: { items: [] }, playlists: { items: [] }, artists: { items: [] } }); }
   if (p === '/me/top/tracks') return send({ items: songs, next: null });
   if (p === '/me/library/contains') return send([false]);
   return send({ items: [] });
@@ -115,7 +117,7 @@ const browser = await launch(), PNG = [];
 
 const R = (page, fn, arg) => page.evaluate(([f, a]) => (0, eval)(f)(document.getElementById('gpa-root-host').shadowRoot, a), [String(fn), arg]);
 const sr = (sel) => `#gpa-root-host >> ${sel}`;
-const waitFor = (page, fn, arg, ms = 10000) => page.waitForFunction(([f, a]) => (0, eval)(f)(document.getElementById('gpa-root-host').shadowRoot, a), [String(fn), arg], { timeout: ms, polling: 50 }).then(() => true, () => false);
+const waitFor = (page, fn, arg, ms = 10000) => page.waitForFunction(([f, a]) => { const h = document.getElementById('gpa-root-host'); return !!h && (0, eval)(f)(h.shadowRoot, a); }, [String(fn), arg], { timeout: ms, polling: 50 }).then(() => true, () => false);
 const own = { Authorization: 'Bearer ' + TOKEN, 'Content-Type': 'application/json' };
 const admin = (p, b) => fetch(env.workerUrl + p, { method: 'POST', headers: own, body: JSON.stringify(b) }).then((r) => r.json());
 async function signIn(page, create) {
@@ -303,6 +305,48 @@ async function sleep() {
   check('It gets quieter, then stops', await until(() => st.paused, 9000) && await inPage(() => { const v = window.__vols; return v.length > 6 && Math.min(...v) < 0.1; }), JSON.stringify(await inPage(() => window.__vols)));
   check('The next time it’s as loud as before', await until(() => inPage(() => window.__player.v === 0.6), 3000));
 }
+// The buttons: coloured by the theme, and the ring is the song.
+async function buttons() {
+  const ring = () => R(page, (r) => parseFloat(getComputedStyle(r.querySelector('#gsp-pp')).getPropertyValue('--p')) || 0), dress = () => R(page, (r) => getComputedStyle(r.querySelector('#gsp-pp .gpb-moon')).backgroundImage + getComputedStyle(r.querySelector('#gsp-pp .gpb-ring')).backgroundImage);
+  await song(1); await playing(NAMES[1]);
+  set({ pos: DUR / 2 }); await tell(); await page.waitForTimeout(1300);
+  const half = await ring(); check('The ring round the play button is how far the song is', half > 0.48 && half < 0.6, String(half));
+  await page.click(sr('#gsp-pp')); await paused(); await page.waitForTimeout(400); const still = await ring(); await page.waitForTimeout(1500);
+  check('…and it waits while the music does', Math.abs(await ring() - still) < 0.002);
+  const was = await dress();
+  await shell.open(); await shell.cmd('theme aurora'); await shell.shut(); await page.waitForTimeout(500);
+  check('Another theme, other colours', await dress() !== was && was.length > 20);
+  await page.click(sr('#gsp-pp')); await playing(NAMES[1]);
+  await page.click(sr('#gsp-next')); check('Next', await playing(NAMES[2]));
+}
+// The admin shell's music commands, with a song playing.
+async function shell() {
+  const { cmd } = shell; await shell.open();
+  const a = await cmd('play paper boats'); check('Shell: play', /Paper Boats/.test(a) && await playing(NAMES[1]), a);
+  const n = await cmd('now'); check('Shell: now', /▶ Paper Boats — The Lanterns/.test(n) && /0:\d\d ━*●─+ 1:00/.test(n), n);
+  const p1 = await cmd('pause'); check('Shell: pause', /Paused Paper Boats/.test(p1) && st.paused, p1);
+  const p2 = await cmd('resume'); check('Shell: resume', /Now playing/.test(p2) && !st.paused, p2);
+  const s1 = await cmd('seek 0:30'); check('Shell: seek to a time', /0:30 of 1:00/.test(s1) && await until(() => Math.abs(at() - 30000) < 3000), s1);
+  await page.waitForTimeout(1200); const s2 = await cmd('seek -15'); check('Shell: seek back', await until(() => at() > 14000 && at() < 21000), s2 + at());
+  const v = await cmd('vol 30'); check('Shell: vol', /30%/.test(v) && await until(() => inPage(() => window.__player.v === 0.3)), v);
+  check('Shell: a volume that isn’t one', /Like: vol 40/.test(await cmd('vol 300')));
+  const sh = await cmd('shuffle on'); check('Shell: shuffle', /Shuffle is on/.test(sh) && last('PUT', '/me/player/shuffle')?.q.state === 'true', sh);
+  const q = await cmd('queue ' + NAMES[3]); check('Shell: queue', /queue/.test(q) && calls.some((c) => c.m === 'POST' && c.p === '/me/player/queue'), q);
+  const e = await cmd('eq bass booster'); check('Shell: eq', /Bass booster/.test(e) && await until(async () => ((await kept()) || {}).on === true) && await until(() => inPage(() => window.saintsHub.want.gains[0] === 6)), e);
+  const e2 = await cmd('eq off'); check('Shell: eq off', /is off/.test(e2) && await until(async () => (await kept()).on === false), e2);
+  const l = await cmd('lyrics on'); check('Shell: lyrics', /open in Spotify/.test(l) && await waitFor(page, (r) => r.querySelectorAll('#gsp-ly .gsp-lys button').length > 3), l);
+  await page.waitForTimeout(500); await shot('shell');
+  await cmd('lyrics off'); const z = await cmd('sleep song'); check('Shell: sleep', /after this song/.test(z), z); await cmd('sleep off');
+  const k = await cmd('theme horizon && skip'); check('Shell: two in a row', /Now playing|Skipped/.test(k) && !(await playing(NAMES[1], 600)), k);
+  const none = await cmd('play zzz nothing at all'); check('Shell: a song that isn’t there', !/Now playing/.test(none), none);
+  await shell.shut();
+}
+shell.open = async () => { await R(page, (r) => { if (r.querySelector('#gsh').hidden) r.querySelector('#gpa-shell').click(); }); await waitFor(page, (r) => / · admin$/.test(r.querySelector('.gsh-who').textContent)); };
+shell.shut = () => page.click(sr('.gsh-x'));
+shell.cmd = async (line) => {
+  await page.fill(sr('.gsh-i'), line); await page.press(sr('.gsh-i'), 'Enter'); await waitFor(page, (r) => r.querySelector('#gsh').dataset.busy !== 'true', null, 30000);
+  return R(page, (r) => { const all = [...r.querySelectorAll('.gsh-out > *')]; return all.slice(all.findLastIndex((e) => e.matches('.cmd')) + 1).map((e) => e.innerText).join('\n'); });
+};
 async function volume() {
   await song(1); await playing(NAMES[1]);
   await pick('#gsp-vol', 80);
@@ -344,7 +388,7 @@ try {
     home = pathToFileURL(file).href;
     await openPlace({ viewport: { width: 1200, height: 820 }, deviceScaleFactor: 2 });
     const went = []; page.context().on('request', (q) => went.push(q.url()));
-    if (HALF === '1') { await lyrics(); await sleep(); } else { await sound(); await ticket(); }
+    if (HALF === '1') { await lyrics(); await sleep(); } else if (HALF === '2') { await sound(); await ticket(); } else { await buttons(); await shell(); }
     check('The file asked neither Spotify nor the lyrics library itself, only the Worker', went.length > 10 && went.every((u) => !/spotify|scdn|lrclib/.test(new URL(u).host) && !u.startsWith(base)), went.filter((u) => u.startsWith(base) || /spotify|scdn|lrclib/.test(u)).slice(0, 3).join());
   } else if (PART === 'app') {
     home = env.workerUrl + '/console/';

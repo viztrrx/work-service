@@ -78,7 +78,7 @@ execFileSync(process.execPath, [path.join(ROOT, 'scripts/build-offline.mjs'), '-
 const browser = await launch();
 const R = (page, fn, arg) => page.evaluate(([f, a]) => (0, eval)(f)(document.getElementById('gpa-root-host').shadowRoot, a), [String(fn), arg]);
 const sr = (sel) => `#gpa-root-host >> ${sel}`;
-const waitFor = (page, fn, arg, ms = 10000) => page.waitForFunction(([f, a]) => (0, eval)(f)(document.getElementById('gpa-root-host').shadowRoot, a), [String(fn), arg], { timeout: ms, polling: 50 }).then(() => true, () => false);
+const waitFor = (page, fn, arg, ms = 10000) => page.waitForFunction(([f, a]) => { const h = document.getElementById('gpa-root-host'); return !!h && (0, eval)(f)(h.shadowRoot, a); }, [String(fn), arg], { timeout: ms, polling: 50 }).then(() => true, () => false);
 const admin = (p, b) => fetch(env.workerUrl + p, { method: 'POST', headers: { Authorization: 'Bearer ' + TOKEN, 'Content-Type': 'application/json' }, body: JSON.stringify(b) }).then((r) => r.json());
 const NAME = 'que' + Date.now().toString(36).slice(-4);
 async function signIn(page, create) {
