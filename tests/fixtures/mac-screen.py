@@ -293,7 +293,9 @@ def commands(home):
         return '  "HIDIdleTime" = %d\n' % (s['idle'] * 1e9) if 'IOHIDSystem' in argv else plistlib.dumps({'IOConsoleUsers': [{'CGSSessionScreenIsLocked': True} if s['locked'] else {}]})
 
     def lsappinfo(argv, given):
-        return 'ASN:0x0-0x1b01b:\n' if argv[1] == 'front' else '"pid"=%d\n' % state(home)['front']
+        if argv[1] == 'front':
+            return 'ASN:0x0-0x1b01b:\n'
+        return ('"pid"=%d\n' if state(home)['layout'] < 27 else '[ NULL ]  [ NULL ]  \n    bundleID=[ NULL ] \n    pid = %d !cgsConnection !signalled type=[ NULL ]\n') % state(home)['front']
 
     def defaults(argv, given):
         s = state(home)

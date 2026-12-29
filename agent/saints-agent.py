@@ -2502,7 +2502,8 @@ def hands_off():
 
 
 def front_pid():
-    m = re.search(r'"pid"\s*=\s*(\d+)', run_quiet(['/usr/bin/lsappinfo', 'info', '-only', 'pid', run_quiet(['/usr/bin/lsappinfo', 'front']).strip()]))
+    # ("pid"=1365, and from macOS 27 among other things: pid = 1365 !cgsConnection)
+    m = re.search(r'\bpid"?\s*=\s*(\d+)', run_quiet(['/usr/bin/lsappinfo', 'info', '-only', 'pid', run_quiet(['/usr/bin/lsappinfo', 'front']).strip()]))
     return int(m.group(1)) if m else 0
 
 

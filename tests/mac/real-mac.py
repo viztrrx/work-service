@@ -138,7 +138,7 @@ def _():
     new = lambda: con.execute('SELECT COUNT(*) FROM message WHERE is_read = 0 AND is_from_me = 0').fetchone()[0]   # noqa: E731
     n = new(); r = said(t.seen, who['Jay'][0])   # noqa: E702
     ok('Mark as read', n == 3 and r == {'chat': who['Jay'][0], 'unread': 0} and new() == 0, (n, r, new()))
-    ok('…and what was in front still is', A.front_pid() == was, (A.front_pid(), was))
+    ok('…and what was in front still is', was and A.front_pid() == was, (A.front_pid(), was))
     stop('Messages', 'imagent', 'IMDPersistenceAgent')
 
 
