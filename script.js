@@ -148,7 +148,7 @@ function modelSupportsReasoning(id) { return /^(gpt-[5-9]|o\d)/i.test((id || '')
     'ASK AI — general chat like this conversation, with voice input and spoken answers.',
     'It works like a coding agent: the AI there has tools it uses on its own (web search, reading pages, pictures, files, running code, trying out web pages, helpers that work at the same time, music) and fetches more when it needs them. For the owner and admins, in the web app and the downloaded file, Tools (under the + next to the message box) connects other services over MCP, such as GitHub, Notion or Linear; the AI asks before it changes anything there.',
     'MUSIC — plays songs via YouTube search, SoundCloud links, or a local audio library.',
-    'PROXY — browses the web through the Scramjet proxy, launched in the tab (while the console is fullscreen) or in an about:blank window. In the downloaded offline file it runs on the user\'s own computer (built-in engine over the Wisp server); there, server-rendered sites work best and big web apps may not load.',
+    'PROXY — browses the web through the Scramjet proxy, launched in the tab (while the console is fullscreen) or in an about:blank window. In the downloaded offline file it runs on the user\'s own computer (built-in engine over the Wisp server), needs no fullscreen, and the Wisp server can be changed (Proxy → Wisp server → Change, or the plug button in its bar); there, server-rendered sites work best and big web apps may not load.',
     'SPOTIFY — for the owner and admins, in the web app and the downloaded file: their own Spotify (Premium) with search, playlists, liked songs, a live queue (the button next to Devices; + on any song, or the search box in it, adds songs) and device picker. They sign in to Spotify once in the web app on their phone; the downloaded file then has it too.',
     'APPLE MUSIC — the same for their own Apple Music (subscription): search, playlists, library songs, favorites and queue, connected once in the web app on their phone.',
     'EAGLERCRAFT — Minecraft 1.8 (EaglercraftX) in the console: singleplayer, servers and Shared Worlds with friends, launched in the tab or in an about:blank window. The console has to be fullscreen to play.',
@@ -998,7 +998,10 @@ function modelSupportsReasoning(id) { return /^(gpt-[5-9]|o\d)/i.test((id || '')
     { at: '2026-12-26T12:56:00-05:00', commit: '', title: 'No more solid strip on the queue', parts: {
       music: ['fix', 'Spotify and Apple Music: the title and search box of the queue, and the search box on the Search page, no longer sit on a solid strip. The background shows through like the rest, and only the songs under them scroll'] } },
     { at: '2026-12-26T13:24:00-05:00', commit: '', title: 'Pairing a Mac works', parts: {
-      admin: ['fix', 'Owner and admins: pairing a Mac no longer stops with CERTIFICATE_VERIFY_FAILED when its Python came from python.org, and a problem while pairing is now one plain sentence. On a Mac, tools and get find Homebrew, node and claude when the agent starts at login, get says what to do when Homebrew or Apple’s developer tools are missing, and scan says when the Mac keeps the agent from its network. Leaving vim quickly no longer swallows the next command. Run the command from pair again on a computer to get the new agent.'] } }
+      admin: ['fix', 'Owner and admins: pairing a Mac no longer stops with CERTIFICATE_VERIFY_FAILED when its Python came from python.org, and a problem while pairing is now one plain sentence. On a Mac, tools and get find Homebrew, node and claude when the agent starts at login, get says what to do when Homebrew or Apple’s developer tools are missing, and scan says when the Mac keeps the agent from its network. Leaving vim quickly no longer swallows the next command. Run the command from pair again on a computer to get the new agent.'] } },
+    { at: '2026-12-28T22:30:00-05:00', commit: '', title: 'Your own Wisp server, with a wss:// address', parts: {
+      browser: ['feature', 'In the downloaded file the proxy opens right in the tab: no fullscreen needed any more (its bar has a Fullscreen button if you want it). And its Wisp server is easy to change: Wisp server → Change on the launcher, or the plug button in the proxy’s bar. Put in any wss:// address; it says at once whether it works, and an open page goes on through the new one'],
+      admin: ['feature', 'Owner and admins: a Wisp server you start in a terminal on your Mac, another computer or the cloud computer, with Node or Python, now gets a wss:// address of its own instead of only 127.0.0.1, so the Proxy can use it from anywhere. wisp mac or wisp cloud starts one for you; wisp shows the address again, wisp stop stops it, wisp new gives it another. The address stays the same for each computer. (Computers paired before need the agent downloaded again: wisp says how.)'] } }
   ];
   const PART_NAMES = {
     console: 'Console shell', selection: 'Selection assistant', welcome: 'Welcome', scan: 'Page Insights', ask: 'Ask AI', chat: 'Chat',
@@ -1688,7 +1691,7 @@ function modelSupportsReasoning(id) { return /^(gpt-[5-9]|o\d)/i.test((id || '')
       /* The launcher card fills the pane and never scrolls: it's a size
          container, and on shorter or narrower panes the extras step aside
          (the icon shrinks, then it and the description go, then the heading). */
-      .gpx-proxy-room > .gpx-proxy-launcher { container: pl / size; flex: 1 1 auto; min-height: 0; overflow: hidden; display: flex; flex-direction: column; justify-content: center; padding: 16px; }
+      .gpx-proxy-room > .gpx-proxy-launcher { container: pl / size; flex: 1 1 auto; min-height: 0; overflow: hidden auto; display: flex; flex-direction: column; justify-content: safe center; padding: 16px; }
       .gpx-pl { width: 100%; max-width: 440px; margin: 0 auto; display: flex; flex-direction: column; gap: 14px; }
       .gpx-pl-head { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 4px; }
       .gpx-pl-icon { display: grid; place-items: center; width: 44px; height: 44px; margin-bottom: 6px; border-radius: 13px; overflow: hidden;
@@ -1711,19 +1714,42 @@ function modelSupportsReasoning(id) { return /^(gpt-[5-9]|o\d)/i.test((id || '')
       .gpx-pl-status:empty { display: none; }
       .gpx-pl-tip { margin: 0; display: flex; align-items: flex-start; justify-content: center; gap: 6px; text-align: center; font-size: 11.5px; line-height: 1.45; color: var(--gpa-text); }
       .gpx-pl-tip svg { flex: none; width: 13px; height: 13px; margin-top: 1px; color: var(--gpa-accent); }
-      /* The downloaded file's local proxy: where it connects (Wisp server). */
-      .gpx-pl-wisp { margin: 0; font-size: 12px; color: var(--gpa-sub); text-align: center; }
-      .gpx-pl-wisp summary { cursor: pointer; display: inline-block; padding: 2px 6px; border-radius: 6px; }
-      .gpx-pl-wisp summary:focus-visible { outline: 2px solid var(--gpa-accent); outline-offset: 2px; }
-      .gpx-pl-wisp-row { display: flex; gap: 6px; margin: 6px auto 4px; max-width: 420px; }
-      .gpx-pl-wisp-row .gpa-input { flex: 1; min-width: 0; font-size: 12.5px; }
+      /* The downloaded file's local proxy: where it connects (its Wisp server).
+         The sheet covers the launcher, or the browser when opened from its bar. */
+      .gpx-proxy-room { position: relative; }
+      .gpx-pl-sub[data-ok="1"] { color: var(--gpa-success, #3fcf8e); }
+      .gpx-pl-sub[data-ok="0"] { color: var(--gpa-warning); }
+      #gpa-proxy-wisp-now { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .gpx-wisp { position: absolute; inset: 0; z-index: 5; overflow: auto; overscroll-behavior: contain; padding: 16px; background: var(--gpa-bg); border: 1px solid var(--gpa-border); border-radius: var(--gps-r3); color: var(--gpa-text); }
+      .gpx-pxw-body > .gpx-wisp { border: 0; border-radius: 0; }
+      .gpx-wisp[hidden] { display: none; }
+      .gpx-wisp-in { width: 100%; max-width: 560px; margin: 0 auto; display: flex; flex-direction: column; gap: 12px; }
+      .gpx-wisp-h { display: flex; align-items: center; gap: 10px; }
+      .gpx-wisp-h h2 { flex: 1; margin: 0; font-size: 17px; font-weight: 650; }
+      .gpx-wisp-h > svg { flex: none; width: 18px; height: 18px; color: var(--gpa-accent); }
+      .gpx-wisp p { margin: 0; font-size: 12.5px; line-height: 1.5; color: var(--gpa-sub); }
+      .gpx-wisp-row { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; }
+      .gpx-wisp-row .gpa-input { flex: 1 1 220px; min-width: 0; font-family: 'Geist Mono', ui-monospace, monospace; font-size: 12.5px; }
       @supports (-webkit-touch-callout: none) { #gpa-proxy-wisp { font-size: 16px; } }
+      .gpx-wisp #gpa-proxy-wisp-note { color: var(--gpa-text); overflow-wrap: anywhere; }
+      .gpx-wisp #gpa-proxy-wisp-note[data-ok="1"] { color: var(--gpa-success, #3fcf8e); }
+      .gpx-wisp #gpa-proxy-wisp-note[data-ok="0"] { color: var(--gpa-warning); }
+      .gpx-wisp h3 { margin: 6px 0 0; font-size: 13px; font-weight: 650; }
+      .gpx-wisp-mine { display: flex; flex-direction: column; gap: 8px; }
+      .gpx-wisp-mine[hidden] { display: none; }
+      .gpx-wisp-pcs { display: flex; flex-direction: column; border: 1px solid var(--gpa-border); border-radius: var(--gps-r3); background: var(--gpa-field); }
+      .gpx-wisp-pc { display: flex; align-items: center; gap: 12px; padding: 10px 14px; }
+      .gpx-wisp-pc + .gpx-wisp-pc { border-top: 1px solid var(--gpa-border); }
+      .gpx-wisp-pc > div { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; font-size: 13px; }
+      .gpx-wisp-pc span { font-size: 11.5px; color: var(--gpa-sub); }
+      .gpx-wisp-pc span[data-on="1"] { color: var(--gpa-success, #3fcf8e); }
       .gpx-pl-note { margin: 0; display: flex; align-items: flex-start; justify-content: center; gap: 6px; text-align: center; font-size: 11px; line-height: 1.45; color: var(--gpa-sub); }
       .gpx-pl-note svg { flex: none; width: 13px; height: 13px; margin-top: 1px; }
       .gpx-pl .gpx-inline-error { margin: 0; }
       @container pl (max-height: 520px) { .gpx-pl { gap: 12px; } .gpx-pl-icon { width: 36px; height: 36px; margin-bottom: 4px; border-radius: 11px; } .gpx-pl-title { font-size: 16px; } }
       @container pl (max-height: 400px) { .gpx-pl-icon, .gpx-pl-lede { display: none; } .gpx-pl-opt { padding: 10px 12px; } }
-      @container pl (max-height: 330px) { .gpx-pl-head, .gpx-pl-note, .gpx-pl-tip, .gpx-pl-wisp { display: none; } }
+      @container pl (max-height: 330px) { .gpx-pl-head, .gpx-pl-note, .gpx-pl-tip { display: none; } .gpx-pl { gap: 8px; } }
+      @container pl (max-width: 360px) and (max-height: 560px) { .gpx-pl-icon, .gpx-pl-lede, .gpx-pl-tip { display: none; } }
       /* Narrow: each option's button goes under its text, still its own size. */
       @container pl (max-width: 360px) {
         .gpx-proxy-room > .gpx-proxy-launcher { padding: 12px; }
@@ -3148,6 +3174,14 @@ function modelSupportsReasoning(id) { return /^(gpt-[5-9]|o\d)/i.test((id || '')
       .gtm[hidden], .gtm-acts[hidden] { display: none; }
       .gtm { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; --tm-fs: 13px; --tm-ch: 17px; --tm-cw: 8px; }
       .gtm-acts { display: flex; gap: 2px; }
+      .gtm-wisp { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; padding: 6px 10px; font-size: 12.5px; border-bottom: 1px solid var(--gpa-border); background: color-mix(in srgb, var(--gpa-success, #3fcf8e) 14%, var(--gpa-bg)); }
+      .gtm-wisp[hidden] { display: none; }
+      .gtm-wisp span { flex: 1 1 auto; min-width: 0; }
+      .gtm-wisp button { flex: none; min-height: 28px; padding: 0 11px; border-radius: 8px; border: 1px solid var(--gpa-border); background: var(--gps-soft); color: var(--gpa-text); font-size: 12.5px; font-weight: 600; cursor: pointer; }
+      .gtm-wisp button:hover { background: color-mix(in srgb, var(--gpa-accent) 26%, transparent); }
+      .gtm-wisp button[data-w="x"] { display: grid; place-items: center; width: 28px; padding: 0; border: 0; background: none; color: var(--gpa-sub); }
+      .gtm-wisp button[data-w="x"] svg { width: 13px; height: 13px; }
+      @media (pointer: coarse) { .gtm-wisp button { min-height: 40px; } .gtm-wisp button[data-w="x"] { width: 40px; } }
       .gsh-h .gtm-acts button { width: auto; min-width: 32px; padding: 0 6px; font: 600 12px/1 'Geist Mono', ui-monospace, monospace; }
       .gtm-view { position: relative; flex: 1; min-height: 0; overflow-y: auto; scrollbar-gutter: stable; overflow-x: hidden; overscroll-behavior: contain; padding: 4px 10px 6px; cursor: text; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
         background: color-mix(in srgb, var(--gpa-bg) 88%, #000); color: var(--gpa-text); scrollbar-width: thin; scrollbar-color: var(--gpa-border) transparent; }
@@ -5097,8 +5131,8 @@ function modelSupportsReasoning(id) { return /^(gpt-[5-9]|o\d)/i.test((id || '')
               </header>
               <div class="gpx-pl-opts">
                 <div class="gpx-pl-opt">
-                  <span class="gpx-pl-opt-ic" aria-hidden="true">${GPS_ICONS.maximize}</span>
-                  <div class="gpx-pl-text"><b>In this tab</b><span id="gpa-proxy-fs-chip" class="gpx-pl-sub">Needs fullscreen</span></div>
+                  <span class="gpx-pl-opt-ic" aria-hidden="true">${GPS_ICONS[LOCAL_PX ? 'panel' : 'maximize']}</span>
+                  <div class="gpx-pl-text"><b>In this tab</b><span id="gpa-proxy-fs-chip" class="gpx-pl-sub">${LOCAL_PX ? 'Opens right here' : 'Needs fullscreen'}</span></div>
                   <div class="gpx-pl-act">
                     <button id="gpa-proxy-fs" class="gpa-btn primary">${gpxLbl('maximize', 'Enter Fullscreen')}</button>
                     <button id="gpa-proxy-launch-here" class="gpa-btn primary" aria-label="Launch the proxy in this tab" style="display:none;">${gpxLbl('globe', 'Launch')}</button>
@@ -5106,11 +5140,18 @@ function modelSupportsReasoning(id) { return /^(gpt-[5-9]|o\d)/i.test((id || '')
                 </div>
                 <div class="gpx-pl-opt">
                   <span class="gpx-pl-opt-ic" aria-hidden="true">${GPS_ICONS.external}</span>
-                  <div class="gpx-pl-text"><b>In a new window</b><span class="gpx-pl-sub" id="gpa-proxy-blank-sub">about:blank · no fullscreen needed</span></div>
+                  <div class="gpx-pl-text"><b>In a new window</b><span class="gpx-pl-sub" id="gpa-proxy-blank-sub">about:blank${LOCAL_PX ? '' : ' · no fullscreen needed'}</span></div>
                   <div class="gpx-pl-act">
                     <button id="gpa-proxy-launch-blank" class="gpa-btn" aria-label="Launch the proxy in an about:blank window">${gpxLbl('external', 'Launch')}</button>
                   </div>
                 </div>
+                ${LOCAL_PX ? `<div class="gpx-pl-opt">
+                  <span class="gpx-pl-opt-ic" aria-hidden="true">${GPS_ICONS.plug}</span>
+                  <div class="gpx-pl-text"><b>Wisp server</b><span class="gpx-pl-sub" id="gpa-proxy-wisp-now"></span></div>
+                  <div class="gpx-pl-act">
+                    <button type="button" id="gpa-proxy-wisp-open" class="gpa-btn" aria-label="Change the Wisp server">Change</button>
+                  </div>
+                </div>` : ''}
               </div>
               <div class="gpx-pl-foot">
                 <p id="gpa-proxy-gate" class="gpx-pl-status" role="status"></p>
@@ -5118,14 +5159,6 @@ function modelSupportsReasoning(id) { return /^(gpt-[5-9]|o\d)/i.test((id || '')
               </div>
               <div id="gpa-proxy-launch-error" class="gpx-inline-error" role="alert" style="display:none;"></div>
               <p class="gpx-pl-tip">${GPS_ICONS.bolt}<span>If the proxy won’t load in this tab, launch it in a new window (about:blank) instead.</span></p>
-              ${LOCAL_PX ? `<details class="gpx-pl-wisp">
-                <summary>Wisp server</summary>
-                <form id="gpa-proxy-wisp-form" class="gpx-pl-wisp-row">
-                  <input id="gpa-proxy-wisp" class="gpa-input" type="text" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Wisp server address" placeholder="${escapeHtml(LOCAL_PX.defaultWispUrl)}" />
-                  <button type="submit" class="gpa-btn">Save</button>
-                </form>
-                <p class="gpx-pl-sub" id="gpa-proxy-wisp-note">Where the proxy connects (wss://…). Leave it empty for the default.</p>
-              </details>` : ''}
             </div>
           </section>
           <section id="gpa-proxy-stage" class="gpx-browser" style="display:none;">
@@ -5142,6 +5175,7 @@ function modelSupportsReasoning(id) { return /^(gpt-[5-9]|o\d)/i.test((id || '')
               </form>
               ${LOCAL_PX ? '' : `<button type="button" class="gpx-pxbtn" data-pxc="games" aria-label="Games" title="Games">${GPS_ICONS.game}</button>
               <button type="button" class="gpx-pxbtn" data-pxc="newtab" aria-label="Open in a new tab" title="Open in a new tab">${GPS_ICONS.external}</button>`}
+              ${LOCAL_PX ? `<button type="button" class="gpx-pxbtn" data-pxc="wisp" aria-label="Wisp server" title="Wisp server">${GPS_ICONS.plug}</button>` : ''}
               <button type="button" class="gpx-pxbtn" data-pxc="fullscreen" aria-label="Fullscreen" title="Fullscreen" hidden>${GPS_ICONS.maximize}</button>
               <button type="button" class="gpx-pxbtn" data-pxc="close" aria-label="Close the proxy" title="Close the proxy">${GPS_ICONS.x}</button>
             </div>
@@ -5152,6 +5186,22 @@ function modelSupportsReasoning(id) { return /^(gpt-[5-9]|o\d)/i.test((id || '')
               <iframe id="gpa-proxy-frame" class="gpa-iframe" title="Proxy" allow="fullscreen; clipboard-read; clipboard-write; autoplay; gamepad; cross-origin-isolated; encrypted-media; picture-in-picture"></iframe>
             </div>
           </section>
+          ${LOCAL_PX ? `<section class="gpx-wisp" id="gpa-proxy-wisp-sheet" role="dialog" aria-label="Wisp server" tabindex="-1" hidden>
+            <div class="gpx-wisp-in">
+              <header class="gpx-wisp-h">${GPS_ICONS.plug}<h2>Wisp server</h2><button type="button" class="gpx-pxbtn" data-wisp="close" aria-label="Close" title="Close">${GPS_ICONS.x}</button></header>
+              <p>Where the proxy connects. Put in any address that starts with wss://, such as one from your Mac or cloud computer.</p>
+              <form id="gpa-proxy-wisp-form" class="gpx-wisp-row">
+                <input id="gpa-proxy-wisp" class="gpa-input" type="text" inputmode="url" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" aria-label="Wisp server address" placeholder="wss://…" />
+                <button type="submit" class="gpa-btn primary">Save</button>
+              </form>
+              <p id="gpa-proxy-wisp-note" role="status"></p>
+              <div class="gpx-wisp-row">
+                <button type="button" class="gpa-btn" data-wisp="check">Check it again</button>
+                <button type="button" class="gpa-btn" data-wisp="default">Use the default</button>
+              </div>
+              <div class="gpx-wisp-mine" hidden><h3>On your computers</h3><div class="gpx-wisp-pcs"></div></div>
+            </div>
+          </section>` : ''}
         </div>
       </div>
 
@@ -6354,6 +6404,7 @@ function modelSupportsReasoning(id) { return /^(gpt-[5-9]|o\d)/i.test((id || '')
       <div class="gsh-chips"></div>
       <form class="gsh-f" autocomplete="off"><span class="gsh-ps" aria-hidden="true">$</span><input class="gsh-i" type="text" name="gsh" aria-label="Command" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="go" /></form>
       <div class="gtm" hidden>
+        <div class="gtm-wisp" role="status" hidden><span>Wisp server online</span><button type="button" data-w="copy">Copy its wss:// address</button>${LOCAL_PX ? '<button type="button" data-w="use">Use in the Proxy</button>' : ''}<button type="button" data-w="x" aria-label="Hide this" title="Hide">${GPS_ICONS.x}</button></div>
         <div class="gtm-view" role="application" aria-roledescription="terminal" aria-label="Terminal">
           <div class="gtm-lines"><span class="gtm-probe" aria-hidden="true">MMMMMMMMMMMMMMMMMMMM</span><div class="gtm-cur" aria-hidden="true"></div></div>
           <textarea class="gtm-in" aria-label="Type into the terminal" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" writingsuggestions="false" rows="1" enterkeyhint="send"></textarea>
@@ -17693,6 +17744,9 @@ let refreshReasoning = () => {};
   const proxyStandaloneUrl = () => proxyBase() + '/';
   // The launched proxy, or null: { mode:'here'|'blank', child, cleanups, since }.
   let px = null;
+  let wispSheet = null;   // the downloaded file's Wisp server setting (below)
+  // The shell's (further down): the person's computers, and running a line in it.
+  let shellPcs = null, shellRun = () => {};
   // The site the frame is on now, as the frontend reports it ('' = start page),
   // and the words the user typed when it was a search (not an address).
   let proxyCurrentSite = '';
@@ -17797,25 +17851,141 @@ let refreshReasoning = () => {};
     });
   }
 
-  // The Wisp server the local engine connects through (Proxy launcher →
-  // Wisp server). Empty means the frontend's default (its public/config.js).
-  if (LOCAL_PX) {
-    const wispForm = panel.querySelector('#gpa-proxy-wisp-form');
-    const wispInput = panel.querySelector('#gpa-proxy-wisp');
-    const wispNote = panel.querySelector('#gpa-proxy-wisp-note');
-    const wispDefault = 'Where the proxy connects (wss://\u2026). Leave it empty for the default.';
-    if (wispInput) wispInput.value = LOCAL_PX.wispUrl === LOCAL_PX.defaultWispUrl ? '' : LOCAL_PX.wispUrl;
-    if (wispForm) wispForm.addEventListener('submit', (e) => {
-      e.preventDefault();
-      try {
-        const now = LOCAL_PX.setWispUrl(wispInput.value.trim());
-        wispInput.value = now === LOCAL_PX.defaultWispUrl ? '' : now;
-        wispNote.textContent = 'Saved. The proxy connects through ' + now + (px ? ' from the next page you open.' : '.');
-      } catch (err) {
-        wispNote.textContent = (err && err.message) || 'That isn\u2019t a wss:// address.';
-      }
-      setTimeout(() => { if (wispNote) wispNote.textContent = wispDefault; }, 6000);
+  // ---- The Wisp server (the downloaded file) ----
+  // Where the local engine connects: any wss:// address, set in the sheet that
+  // the launcher's Change and the bar's plug button open. The default is the
+  // frontend's (its public/config.js). One of the person's own, on a paired
+  // computer or the cloud computer, has an address on the Worker (web/wisp.js);
+  // the sheet lists those, for the owner and admins.
+  const RELAY_WISP = /\/wisp\/[a-f0-9]{16}[\w-]{22}\/$/;
+  // What someone typed as an address the engine takes: wss:// (from https:// or
+  // a bare name too; ws:// for this computer) with the / at the end that Wisp needs.
+  function wispClean(text) {
+    let v = String(text || '').trim().replace(/^["'“”<(]+|["'“”>),.;]+$/g, '');
+    if (!v) return '';
+    if (/^https?:\/\//i.test(v)) v = v.replace(/^http/i, 'ws');
+    else if (!/^[a-z][a-z0-9+.-]*:\/\//i.test(v)) v = (/^(localhost|127\.|\[::1\])/i.test(v) ? 'ws://' : 'wss://') + v;
+    let u = null; try { u = new URL(v); } catch (e) { /* not an address */ }
+    if (!u || /\s/.test(v) || !/^wss?:$/.test(u.protocol) || !u.hostname) throw new Error('That isn’t an address the proxy can use. It looks like wss://example.com/');
+    u.hash = '';
+    if (!u.pathname.endsWith('/')) u.pathname += '/';
+    return u.href;
+  }
+  // Is there a Wisp server? It speaks first: a packet about the connection itself (stream 0).
+  function wispTest(url, ms) {
+    return new Promise((done) => {
+      const t0 = performance.now(); let ws = null, over = false;
+      const end = (r) => { if (over) return; over = true; clearTimeout(t); try { if (ws) ws.close(); } catch (e) { /* closed */ } done(r); };
+      const t = setTimeout(() => end({ ok: false, slow: true }), ms || 12000);
+      try { ws = new wispSock.Real(url); } catch (e) { end({ ok: false }); return; }
+      ws.binaryType = 'arraybuffer';
+      ws.onmessage = (e) => { const b = e.data instanceof ArrayBuffer ? new Uint8Array(e.data) : [], ok = b.length >= 5 && (b[0] === 3 || b[0] === 5) && !(b[1] | b[2] | b[3] | b[4]); end(ok ? { ok, ms: Math.round(performance.now() - t0) } : { ok, other: true }); };
+      ws.onerror = ws.onclose = () => end({ ok: false });
     });
+  }
+  // Why not, in words. An address on the Worker knows more: is the computer on, does the server run?
+  async function wispWhy(url, r) {
+    if (r.other) return 'Something answers there, but it isn’t a Wisp server.';
+    if (RELAY_WISP.test(url)) { try { const d = await (await fetch(url.replace(/^ws/, 'http'), { cache: 'no-store', signal: AbortSignal.timeout(8000) })).json(); if (d.error) return d.error; } catch (e) { /* no answer either */ } }
+    return r.slow ? 'No answer yet. A free server (Render) sleeps when nobody uses it and takes a minute to wake up: check it again then.' : 'Nothing answers at that address. Is the server running, and is the address right?';
+  }
+  // The engine opens its connection with the page's WebSocket. Knowing which one
+  // it is lets a new address take over at once (the old one's connection is
+  // closed), and lets this say what it has received to the Worker's relay,
+  // which can't tell by itself how fast this end reads (web/wisp.js).
+  const wispSock = { Real: window.WebSocket, open: new Set() };
+  if (LOCAL_PX) {
+    const Real = wispSock.Real;
+    const Wrapped = new Proxy(Real, { construct(T, args, as) {
+      const ws = Reflect.construct(T, args, as === Wrapped ? T : as);
+      if (ws.url !== LOCAL_PX.wispUrl) return ws;
+      wispSock.open.add(ws); ws.addEventListener('close', () => wispSock.open.delete(ws));
+      if (RELAY_WISP.test(ws.url)) {
+        let n = 0;
+        ws.addEventListener('open', () => ws.send('a0'));
+        ws.addEventListener('message', (e) => { n += e.data.byteLength || e.data.size || 0; if (n >= 262144 && ws.readyState === 1) { ws.send('a' + n); n = 0; } });
+      }
+      return ws;
+    } });
+    window.WebSocket = Wrapped;
+    gpaCleanups.push(() => { if (window.WebSocket === Wrapped) window.WebSocket = Real; });
+  }
+  // Set from anywhere in the console (the sheet, the shell): returns the address in use now.
+  let wispUse = null, wispSync = () => {};
+  if (LOCAL_PX) {
+    const sheet = panel.querySelector('#gpa-proxy-wisp-sheet'), sq = (s) => sheet.querySelector(s);
+    const input = sq('#gpa-proxy-wisp'), note = sq('#gpa-proxy-wisp-note'), mine = sq('.gpx-wisp-mine'), pcs = sq('.gpx-wisp-pcs');
+    const now = panel.querySelector('#gpa-proxy-wisp-now');
+    let turn = 0, list = [], poll = 0;
+    const isDefault = () => LOCAL_PX.wispUrl === LOCAL_PX.defaultWispUrl;
+    // A short name for the address in use: its computer's, or its host.
+    const nameOf = (url) => { const a = list.find((x) => x.wisp && x.wisp.url === url); if (a) return a.cloud ? 'Your cloud computer' : 'Your computer ' + a.name; try { const h = new URL(url).host; return RELAY_WISP.test(url) ? 'Your own, through ' + h : h; } catch (e) { return url; } };
+    const say = (text, ok) => { note.textContent = text; if (ok == null) delete note.dataset.ok; else note.dataset.ok = ok ? '1' : '0'; };
+    wispSync = () => { now.textContent = nameOf(LOCAL_PX.wispUrl) + (isDefault() ? ' (the default)' : ''); now.title = LOCAL_PX.wispUrl; delete now.dataset.ok; sq('[data-wisp="default"]').disabled = isDefault(); };
+    async function check(before) {
+      const me = ++turn, url = LOCAL_PX.wispUrl;
+      say((before || '') + 'Checking it…');
+      const r = await wispTest(url), why = r.ok ? '' : await wispWhy(url, r);
+      if (me !== turn) return;
+      say((before || '') + (r.ok ? 'It works (' + r.ms + ' ms).' : why), r.ok);
+      now.dataset.ok = r.ok ? '1' : '0';
+    }
+    wispUse = (text) => {
+      const want = wispClean(text), was = LOCAL_PX.wispUrl;
+      const url = LOCAL_PX.setWispUrl(want === LOCAL_PX.defaultWispUrl ? '' : want);
+      if (url !== was) {
+        for (const ws of [...wispSock.open]) { try { ws.close(); } catch (e) { /* closed */ } }
+        if (px && proxyCurrentSite) setTimeout(() => proxyCommand('reload'), 60);
+      }
+      input.value = url; wispSync(); rows();
+      if (RELAY_WISP.test(url) && !list.some((a) => a.wisp && a.wisp.url === url)) computers();   // whose is it?
+      return url;
+    };
+    const set = (text) => {
+      let url; try { url = wispUse(text); } catch (e) { turn++; say(e.message, false); return; }
+      check('Saved. The proxy connects through ' + nameOf(url) + '. ');
+    };
+    // The owner's and admins' own computers, and what runs there.
+    function rows() {
+      mine.hidden = !list.length; pcs.textContent = '';
+      for (const a of list) {
+        const w = a.wisp && a.wisp.list.length ? a.wisp : null, row = spEl('div', 'gpx-wisp-pc'), text = spEl('div'), what = spEl('span');
+        text.append(spEl('b', '', a.cloud ? 'Cloud computer' : a.name), what);
+        what.textContent = w ? 'Running, port ' + w.list[0].port : !a.online ? (a.cloud ? 'Stopped' : 'Offline') : !a.wisp ? 'Its agent is older: type wisp in the shell to see how to update it' : 'No Wisp server running';
+        if (w) what.dataset.on = '1';
+        row.append(text);
+        const button = (label, cls, fn) => { const b = spEl('button', 'gpa-btn' + cls, label); b.type = 'button'; b.addEventListener('click', fn); row.append(b); return b; };
+        if (w && w.url === LOCAL_PX.wispUrl) button('In use', '', () => {}).disabled = true;
+        else if (w) button('Use it', ' primary', () => set(w.url)).setAttribute('aria-label', 'Use the Wisp server on ' + (a.cloud ? 'the cloud computer' : a.name));
+        else if (a.cloud || (a.online && a.wisp)) button('Start one', '', () => { close(); shellRun('wisp ' + (a.cloud ? 'cloud' : a.name)); }).setAttribute('aria-label', 'Start a Wisp server on ' + (a.cloud ? 'the cloud computer' : a.name));
+        pcs.append(row);
+      }
+    }
+    let again = 0;
+    async function computers(tries) {
+      clearTimeout(again);
+      let got = [];
+      try { if (shellPcs) got = await shellPcs(); } catch (e) {   // (what was there stays; asked again when it was only the connection)
+        if (e.offline && !(tries >= 4)) again = setTimeout(() => computers((tries || 0) + 1), 2000);
+        return;
+      }
+      list = got; wispSync(); if (!sheet.hidden) rows();
+    }
+    function open() {
+      (px && px.child ? px.child.body : pxRoom).appendChild(sheet);   // (the about:blank window has the browser, so the sheet too)
+      sheet.hidden = false; input.value = LOCAL_PX.wispUrl; wispSync(); rows(); check(); computers();
+      clearInterval(poll); poll = setInterval(() => { if (sheet.isConnected && !sheet.hidden) computers(9); }, 5000);
+      sheet.focus({ preventScroll: true });
+    }
+    function close() { turn++; clearInterval(poll); sheet.hidden = true; if (sheet.parentNode !== pxRoom) pxRoom.appendChild(sheet); }
+    wispSheet = { open, close, toggle: () => (sheet.hidden ? open() : close()), look: () => computers() };
+    gpaCleanups.push(() => { clearInterval(poll); clearTimeout(again); });
+    sq('#gpa-proxy-wisp-form').addEventListener('submit', (e) => { e.preventDefault(); set(input.value); });
+    input.addEventListener('focus', () => { try { input.select(); } catch (e) { /* ignore */ } });
+    sheet.addEventListener('click', (e) => { const b = e.target.closest('[data-wisp]'); if (!b) return; if (b.dataset.wisp === 'close') close(); else if (b.dataset.wisp === 'default') set(''); else check(); });
+    sheet.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); } });
+    panel.querySelector('#gpa-proxy-wisp-open').addEventListener('click', open);
+    wispSync();
   }
 
   // Loads the Scramjet frontend page in the frame (the same frame every time).
@@ -18031,6 +18201,7 @@ let refreshReasoning = () => {};
     if (c === 'close') { closeProxy('The proxy was closed.'); return; }
     if (c === 'newtab') { openProxyTab(); return; }
     if (c === 'fullscreen') { if (px.toggleFs) px.toggleFs(); return; }
+    if (c === 'wisp') { if (wispSheet) wispSheet.toggle(); return; }
     proxyCommand(c);
   });
   pxAddrForm.addEventListener('submit', (e) => {
@@ -18049,10 +18220,11 @@ let refreshReasoning = () => {};
 
 
   // Opening the tab loads nothing: the proxy only starts once it's launched
-  // (below), and only while fullscreen (or in an about:blank window).
+  // (below).
   let proxyPaneInitialized = false;
   function activateProxyPane() {
     pxSync();
+    if (wispSheet) wispSheet.look();
     // Learn whether this Worker serves the proxy at /px/ before a launch.
     try { if (!workerInfo || !workerInfo.proxy) workerHealth(true); } catch (e) { /* accounts not set up yet */ }
     if (proxyPaneInitialized) return;
@@ -18077,11 +18249,12 @@ let refreshReasoning = () => {};
     setProxyStatus('Not connected');
   }
 
-  // ---- Proxy launcher: fullscreen only, here or in about:blank -------------
-  // The same idea as the Eaglercraft tab. The proxy can only be launched
-  // while the console is fullscreen, two ways:
-  //   Here        — the browser shows in this tab. Leaving fullscreen hides it
-  //                 (the page stays loaded) until fullscreen is back.
+  // ---- Proxy launcher: here or in about:blank --------------------------------
+  //   Here        — the browser shows in this tab. In the downloaded file it
+  //                 just opens (its bar has a Fullscreen button). Elsewhere it
+  //                 needs the console fullscreen, like the Eaglercraft tab, and
+  //                 leaving fullscreen hides it (the page stays loaded) until
+  //                 fullscreen is back.
   //   about:blank — a new about:blank window. It has this page's origin, so
   //                 the same browser (bar, frame, settings, with all their
   //                 handlers) moves into it, behind that window's own
@@ -18097,6 +18270,7 @@ let refreshReasoning = () => {};
   const pxEndBtn = panel.querySelector('#gpa-proxy-end');
   const pxErrorEl = panel.querySelector('#gpa-proxy-launch-error');
   let pxNote = '';   // last outcome shown on the launcher (closed…)
+  const pxNeedsFs = !LOCAL_PX;
 
   function pxFsRefusedText(e) {
     if (!eagFsSupported()) return 'This browser doesn’t let web pages go fullscreen here' + (ENV.os === 'ios' ? ' — iPhone Safari has no fullscreen for pages' : '') + ', and the proxy needs fullscreen.';
@@ -18109,9 +18283,11 @@ let refreshReasoning = () => {};
 
   // Repaints the launcher and stage from the current state.
   function pxSync() {
-    const fs = isConsoleFullscreen();
-    const supported = eagFsSupported();
+    const real = isConsoleFullscreen();
+    const fs = real || !pxNeedsFs;   // is it all right to show it here?
+    const supported = eagFsSupported() || !pxNeedsFs;
     const here = !!px && px.mode === 'here';
+    if (here && !pxNeedsFs) pxBarSync();   // (its Fullscreen button)
     pxRoom.dataset.px = px ? (px.mode === 'blank' ? 'blank' : fs ? 'here' : 'hidden') : 'idle';
     // In about:blank mode the stage lives in that window, always shown there.
     pxStage.style.display = (here && !fs) || !px ? 'none' : '';
@@ -18121,7 +18297,7 @@ let refreshReasoning = () => {};
     const blankSub = panel.querySelector('#gpa-proxy-blank-sub');
     if (!px) {
       // In this tab: Enter Fullscreen until it's on, then Launch.
-      pxFsChip.textContent = !supported ? 'Fullscreen isn’t available in this browser' : fs ? 'Fullscreen is on' : 'Needs fullscreen';
+      pxFsChip.textContent = !pxNeedsFs ? 'Opens right here' : !supported ? 'Fullscreen isn’t available in this browser' : fs ? 'Fullscreen is on' : 'Needs fullscreen';
       pxFsBtn.style.display = fs || !supported ? 'none' : '';
       pxHereBtn.style.display = fs ? '' : 'none';
       eagLabel(pxHereBtn, 'Launch');
@@ -18129,7 +18305,7 @@ let refreshReasoning = () => {};
       pxBlankBtn.style.display = '';
       eagLabel(pxBlankBtn, 'Launch');
       pxBlankBtn.disabled = false;
-      blankSub.textContent = 'about:blank · no fullscreen needed';
+      blankSub.textContent = pxNeedsFs ? 'about:blank · no fullscreen needed' : 'about:blank';
       pxGate.textContent = pxNote || '';
     } else if (px.mode === 'blank') {
       pxFsChip.textContent = 'The proxy is open in a window';
@@ -18157,10 +18333,14 @@ let refreshReasoning = () => {};
     pxShowError('');
     pxNote = '';
     if (px) return;
-    // In the console it only opens fullscreen; the about:blank window needs no fullscreen.
-    if (mode === 'here' && !isConsoleFullscreen()) { pxShowError('Enter fullscreen first: the proxy only opens in this tab while the console is fullscreen. Or launch it in about:blank.'); pxSync(); return; }
+    // In the console it only opens fullscreen (not in the downloaded file); the about:blank window needs no fullscreen.
+    if (mode === 'here' && pxNeedsFs && !isConsoleFullscreen()) { pxShowError('Enter fullscreen first: the proxy only opens in this tab while the console is fullscreen. Or launch it in about:blank.'); pxSync(); return; }
     if (mode === 'here') {
       px = { mode, child: null, cleanups: [], since: Date.now() };
+      if (!pxNeedsFs && eagFsSupported()) {
+        px.fsState = () => ({ on: isConsoleFullscreen() });
+        px.toggleFs = () => { if (isConsoleFullscreen()) (document.exitFullscreen || document.webkitExitFullscreen).call(document); else requestConsoleFullscreen().catch(() => showToast('The browser didn’t allow fullscreen.')); };
+      }
       pxSync();
       proxyLog('launch', { mode });
       proxyBeat();
@@ -18204,6 +18384,7 @@ let refreshReasoning = () => {};
     px = null;
     if (s.gameKeys) eagUnlockKeys(proxyKeysWin(s));
     if (s.child) pxLauncher.after(pxStage);
+    if (wispSheet) wispSheet.close();
     proxyUnload();
     s.cleanups.forEach((fn) => { try { fn(); } catch (e) { /* already gone */ } });
     if (s.child && !s.child.win.closed) { try { s.child.win.close(); } catch (e) { /* ignore */ } }
@@ -35045,7 +35226,7 @@ let refreshReasoning = () => {};
       pop: $('.gtm-pop'), grips: [$('.gtm-grip.a'), $('.gtm-grip.b')], box: $('.gtm-pb'), sel: null, from: null, touch: false, asked: null, hold: false, heard: 0, typed: 0,
       on: false, term: null, ws: null, sid: '', agent: null, run: '', opened: false, replaying: false, recv: 0, acked: 0, tries: 0, gen: 0,
       rowsEl: [], rowsSeen: [], sbSeen: 0, sbEpoch: -1, raf: 0, syncAt: 0, pinned: true, cw: 8, ch: 17, fs: 13, mods: {}, last: null, title: '', state: '',
-      css: new Map(), theme: null, ping: 0, fitT: 0, devices: null, pairWait: null
+      css: new Map(), theme: null, ping: 0, fitT: 0, devices: null, pairWait: null, wispBar: $('.gtm-wisp'), wisp: null, wispHid: ''
     };
     const sbBox = spEl('div', 'gtm-sbk'), scrBox = spEl('div', 'gtm-scr'), selBox = spEl('div', 'gtm-sel');
     selBox.setAttribute('aria-hidden', 'true');
@@ -35285,10 +35466,11 @@ let refreshReasoning = () => {};
       });
     }
     // ssh: a terminal on one of your computers. want: its name ('' = the only one); run: a command to type in first.
-    async function tmOpen(want, run, io) {
+    // to: the terminal to go back to (a Wisp server's). Otherwise the last one you left, unless a Wisp server keeps it busy.
+    async function tmOpen(want, run, io, to) {
       if (tm.on) { tmShow(true); return; }
       const d = await api('/term/ticket', { agent: want || '', run: run || '' });
-      const a = d.agent, back = !run && tm.last && tm.last.agent === a.id && Date.now() - tm.last.at < 14 * 60000 ? tm.last.sid : '';
+      const a = d.agent, back = to ? to : !run && tm.last && !tm.last.wisp && tm.last.agent === a.id && Date.now() - tm.last.at < 14 * 60000 ? tm.last.sid : '';
       Object.assign(tm, { on: true, agent: a, run: run || '', sid: back || sid(), resume: !!back, opened: false, recv: 0, acked: 0, tries: 0, title: '', gen: tm.gen + 1, pinned: true, queue: '' });
       tm.term = tmMake(); tm.rowsSeen = []; tm.sbEpoch = -1;
       io.line((back ? 'Back to the terminal on ' : 'Connecting to ') + (a.cloud ? 'your cloud computer' : a.name + (a.host && a.host !== a.name ? ' (' + a.host + ')' : '')) + '…', 'dim');
@@ -35311,6 +35493,7 @@ let refreshReasoning = () => {};
       if (!t) return;
       tm.heard = Date.now();
       if (m.t === 'pong') { tmAlive(); return; }
+      if (m.t === 'wisp') { tmWisp(m.list && m.list.length && m.url ? m : null); return; }
       if (m.t !== 'hello') tmAnswered();
       if (m.t === 'hello' || m.t === 'agent') {
         if (m.info) tm.agent = { ...tm.agent, info: m.info };
@@ -35347,8 +35530,22 @@ let refreshReasoning = () => {};
         if (!tm.opened) tmEnd(m.error || 'The computer said no.', 'bad', true); else showToast(String(m.error || ''), { type: 'danger' });
       }
     }
+    // A Wisp server runs on that computer: its wss:// address (web/wisp.js), a press away.
+    // (The agent prints it in the terminal too, but not over a program that draws there, and a phone copies it more easily from here.)
+    function tmWisp(w) {
+      tm.wisp = w;
+      const key = w ? w.url + w.list.map((x) => x.port + ':' + x.at).join() : '';
+      tm.wispBar.hidden = !w || key === tm.wispHid; tm.wispKey = key;
+    }
+    tm.wispBar.addEventListener('click', (e) => {
+      const b = e.target.closest('button'), w = tm.wisp; if (!b || !w) return;
+      if (b.dataset.w === 'x') { tm.wispHid = tm.wispKey; tm.wispBar.hidden = true; } else if (b.dataset.w === 'use') wispUseIt(w.url); else wispCopy(w.url);
+      if (tm.on && !matchMedia('(pointer: coarse)').matches) tm.ta.focus({ preventScroll: true });
+    });
+    const wispCopy = (url) => tmCopy(url).then((ok) => showToast(ok ? 'Copied the address. Put it in Proxy → Wisp server.' : 'The browser didn’t allow copying: ' + url));
+    const wispUseIt = (url) => { try { wispUse(url); showToast('The Proxy connects through it now.'); } catch (e) { showToast(e.message, { type: 'danger' }); } };
     // The computer went away: when it's back, the same terminal (or a new one, if it ended with it).
-    function tmAway() { if (tm.opened) { tm.opened = false; tm.resume = true; } tmHead('offline — waiting for it'); }
+    function tmAway() { tmWisp(null); if (tm.opened) { tm.opened = false; tm.resume = true; } tmHead('offline — waiting for it'); }
     // The connection dropped (Wi-Fi, a phone going to sleep, a deploy): a new ticket, then the same terminal.
     function tmLost(code, now) {
       if (!tm.on) return;
@@ -35368,15 +35565,15 @@ let refreshReasoning = () => {};
     // Leaving: the program keeps running on the computer (15 minutes), unless it ended.
     function tmEnd(text, cls, ended) {
       if (!tm.on) return;
-      const a = tm.agent;
-      tm.last = ended || !a ? null : { agent: a.id, sid: tm.sid, at: Date.now() };
+      const a = tm.agent, wisp = !ended && !!tm.wisp && tm.wisp.list.some((w) => w.sid === tm.sid);
+      tm.last = ended || !a ? null : { agent: a.id, sid: tm.sid, at: Date.now(), wisp }; tmWisp(null);
       tmSelClear(); tm.box.hidden = true; tmMenuOff();
       tm.gen++; tm.on = false; tm.opened = false; tm.queue = ''; tmStill(); clearTimeout(tm.fitT);
       const ws = tm.ws; tm.ws = null; if (ws) try { ws.close(1000, 'leave'); } catch (e) { /* closed */ }
       tm.term = null; tm.title = ''; tm.state = '';
       sbBox.textContent = ''; tm.rowsEl.forEach((r) => r.remove()); tm.rowsEl = []; tm.rowsSeen = [];
       tmShow(false);
-      if (text) line(text, cls);
+      if (text) line(wisp ? text.replace(/It keeps running there.*$/, 'Its Wisp server keeps running there: wisp shows the address, wisp stop stops it.') : text, cls);
       if (st.who) whoEl.textContent = currentUser + ' · ' + st.who.role;
     }
     const tmLeave = () => tmEnd('Left the terminal on ' + tmName() + '. It keeps running there for 15 minutes: ssh' + (tm.agent ? ' ' + tm.agent.name : '') + ' brings it back.', 'dim');
@@ -35695,7 +35892,7 @@ let refreshReasoning = () => {};
       io.line('On Windows, in PowerShell (Python 3 from python.org):', 'dim'); io.line(win, 'code');
       io.acts([['Copy the Mac/Linux command', () => { tmCopy(unix); showToast('Copied.'); }], ['Copy the Windows command', () => { tmCopy(win); showToast('Copied.'); }],
         ['Download the agent', async () => { try { const r = await fetch(d.script, { cache: 'no-store' }); if (!r.ok) throw new Error('HTTP ' + r.status); saveBlob(await r.blob(), 'saints-agent.py'); showToast('Saved saints-agent.py. Run it with: python3 saints-agent.py --pair ' + d.code); } catch (e) { showToast('The download didn’t work: ' + e.message, { type: 'danger' }); } }]]);
-      io.line('It only connects out to this server, like a browser; nothing on the router is opened. --install starts it with the computer; --no-shell or --no-lan turn parts off.', 'dim');
+      io.line('It only connects out to this server, like a browser; nothing on the router is opened. --install starts it with the computer; --no-shell, --no-lan or --no-wisp turn parts off.', 'dim');
       io.line('Waiting for it to connect…', 'dim');
       // Shown here when it connects (the shell stays free meanwhile).
       const user = st.user, had = new Set((st.computers || []).map((a) => a.id)), until = Date.now() + 10 * 60000;
@@ -35882,6 +36079,71 @@ let refreshReasoning = () => {};
         no('Leave the terminal on ' + tmName() + ' first, then get ' + name + ' again.');
       }
       io.line('It runs in a terminal there, so you see it work' + (/^sudo /.test(r.cmd) ? ' (sudo asks for that computer’s password)' : '') + '. Leave it when it’s done.', 'dim');
+      await tmOpen(a.id, r.cmd, io);
+    }
+    // ---- A Wisp server on one of your computers, for the Proxy (web/wisp.js) ----
+    // "wisp", "wisp mac", "wisp cloud python", "wisp stop", "wisp new", "wisp use wss://…"
+    const wispWhere = (a) => (a.cloud ? 'your cloud computer' : a.name);
+    const wispOld = (a) => (a.cloud ? 'Your cloud computer was started before it could do this. cloud stop, a minute later cloud, and it can.'
+      : 'The agent on ' + a.name + ' is older and can’t do this. On ' + a.name + ' itself, in its own Terminal: curl -fsSLo saints-agent.py ' + telemetryEndpoint() + '/term/agent.py && python3 saints-agent.py --install');
+    function wispShow(a, w, io) {
+      io.line('A Wisp server is running on ' + wispWhere(a) + ' (port ' + w.list.map((x) => x.port).join(', ') + '). Its address, for Proxy → Wisp server:', 'good');
+      io.line(w.url, 'code');
+      const at = w.list.find((x) => x.sid);
+      io.acts([['Copy the address', () => wispCopy(w.url)], ...(wispUse ? [['Use in the Proxy', () => wispUseIt(w.url)]] : []), ...(at ? [['Show its terminal', () => { if (tm.on) { tmShow(true); return; } tmOpen(a.id, '', { line }, at.sid).catch((e) => line(e.message, 'bad')); }]] : [])]);
+    }
+    async function wisp(args, io) {
+      const words = bare(args).split(/\s+/).filter(Boolean);
+      if (/^use$/i.test(words[0] || '')) {
+        if (!wispUse) no('The Proxy is in the downloaded file: there, wisp use sets its server.');
+        const to = words.slice(1).join(' '); if (!to) no('Like: wisp use wss://example.com/ or wisp use default');
+        io.line('The Proxy connects through ' + wispUse(/^(default|reset|render)$/i.test(to) ? '' : to) + ' now.', 'good'); return;
+      }
+      let op = '', kind = '', port = 0, name = '';
+      for (const w of words) {
+        if (/^(stop|new|start|status)$/i.test(w) && !op) op = w.toLowerCase();
+        else if (/^(node|nodejs|node\.js|js|npx|npm)$/i.test(w)) kind = 'node';
+        else if (/^(python3?|py|pip)$/i.test(w)) kind = 'python';
+        else if (/^\d{3,5}$/.test(w)) port = Number(w);
+        else if (!/^(on|with|server|in|the)$/i.test(w)) name = w;
+      }
+      const ask = async (a, o, extra) => { if (a.online && !a.wisp) no(wispOld(a)); return (await api('/term/ask', { agent: a.id, op: o, args: extra || {} }, 30000)).result || {}; };
+      const list = await computers(io, true), running = list.filter((a) => a.wisp && a.wisp.list.length);
+      if (op === 'stop' || op === 'new') {
+        const a = name ? pcPick(list, name) : running.length === 1 ? running[0] : op === 'stop' && !running.length ? no('No Wisp server is running on your computers.') : await onPc('', io);
+        if (op === 'new') {
+          if (!(await io.ask('Give the Wisp server on ' + wispWhere(a) + ' a new address? Whoever uses the old one is cut off.'))) { io.line('Nothing was changed.', 'dim'); return; }
+          const was = a.wisp && a.wisp.url, d = await api('/term/wisp-new', { agent: a.id });
+          io.line('Its new address:', 'good'); io.line(d.url, 'code');
+          if (wispUse && was && LOCAL_PX.wispUrl === was) { wispUse(d.url); io.line('The Proxy here uses it already.', 'dim'); } else io.acts([['Copy the address', () => wispCopy(d.url)], ...(wispUse ? [['Use in the Proxy', () => wispUseIt(d.url)]] : [])]);
+          return;
+        }
+        const r = await ask(a, 'wisp-stop');
+        if ((r.left || []).length) no('The one on port ' + r.left.join(', ') + ' wasn’t started from here: stop it on ' + a.name + ' itself (Ctrl+C).');
+        io.line((r.stopped || []).length ? 'The Wisp server on ' + wispWhere(a) + ' is stopped.' : 'No Wisp server is running on ' + wispWhere(a) + '.'); return;
+      }
+      if (!name && !kind && !port && op !== 'start') {
+        // What runs where (also one started outside the console: the agent looks).
+        const on = list.filter((a) => a.online && a.wisp), seen = await Promise.all(on.map((a) => ask(a, 'wisp').then((r) => (r.list && r.list.length ? { a, w: { url: r.url || a.wisp.url, list: r.list } } : null), () => null))), up = seen.filter(Boolean);
+        up.forEach((x) => wispShow(x.a, x.w, io));
+        list.filter((a) => a.online && !a.wisp).forEach((a) => io.line(wispOld(a), 'dim'));
+        if (up.length) return;
+        io.line('No Wisp server is running on your computers.' + (list.length ? '' : ' None is paired yet: pair adds one, cloud gives you one in the cloud.'));
+        const can = [...list.filter((a) => !a.cloud && a.online && a.wisp).map((a) => a.name), 'cloud'];
+        io.line('wisp ' + can[0] + ' starts one there and gives you its wss:// address. It uses Node, or Python: wisp ' + can[0] + ' python', 'dim');
+        io.acts(can.map((n) => ['Start on ' + (n === 'cloud' ? 'the cloud computer' : n), () => shellRun('wisp ' + n)]));
+        return;
+      }
+      const a = /^cloud$/i.test(name) && !list.some((x) => !x.cloud && x.name.toLowerCase() === 'cloud') ? await cloudUp(io) : await onPc(name, io);
+      const r = await ask(a, 'wisp', { start: true, kind, port });
+      if (r.list && r.list.length) { wispShow(a, { url: r.url, list: r.list }, io); return; }
+      if (!r.cmd) no('Its agent doesn’t know how to start one.');
+      io.line('On ' + wispWhere(a) + ':', 'dim'); io.line(r.cmd, 'code');
+      if (tm.on) {
+        if (tm.agent && tm.agent.id === a.id) { tmShow(true); tmIn(r.cmd + '\r'); return; }
+        no('Leave the terminal on ' + tmName() + ' first, then try again.');
+      }
+      io.line('It runs in a terminal there. Its wss:// address shows up when it’s ready; then you can leave the terminal and it keeps running.', 'dim');
       await tmOpen(a.id, r.cmd, io);
     }
     const kindOf = (d) => d.kind || (d.gateway ? 'Router' : '');
@@ -36231,6 +36493,7 @@ let refreshReasoning = () => {};
       ['Computers', 'cloud', '[stop | save | reset | status]', 'A Linux computer in the cloud with bash, git, node, npm, python, pip, claude … (it starts when you type this)', cloud, { also: ['box', 'vm'], more: () => ['stop', 'save', 'reset', 'status'] }],
       ['Computers', 'tools', '[computer]', 'The command-line tools installed there (git, node, python …) and their versions', tools, { also: ['clis', 'which'], more: pcNames }],
       ['Computers', 'get', '<tool> [on computer] [--force]', 'Install a tool there: get node, get git, get python, get npm:typescript, get pip:esptool …', getTool, { also: ['install'], more: () => ['node', 'git', 'python', 'pip', 'bash', 'claude', 'gh', 'docker', 'go', 'rust', 'esptool', 'platformio', 'arduino-cli', 'tmux', 'jq', 'ffmpeg', 'npm:', 'pip:'] }],
+      ['Computers', 'wisp', '[computer] [node | python] | stop | new | use <address>', 'A Wisp server on your computer or the cloud one, with a wss:// address for the Proxy', wisp, { more: () => [...pcNames().filter((n) => n !== 'cloud'), 'cloud', 'stop', 'new', ...(wispUse ? ['use '] : [])] }],
       ['Computers', 'computers', '', 'Your paired computers, and which are online', (a, io) => computers(io), { also: ['agents', 'hosts'] }],
       ['Computers', 'pair', '[name]', 'Add a computer (it gets a code and a command to run)', pair, { also: ['add'] }],
       ['Computers', 'unpair', '<computer>', 'Remove a computer', unpair, { more: pcNames }],
@@ -36325,7 +36588,7 @@ let refreshReasoning = () => {};
     function suggest() {
       const text = inp.value, last = text.split('&&').pop().replace(/^\s+/, ''), head = text.slice(0, text.length - last.length), m = /^(\S+)\s+([\s\S]*)$/.exec(last);
       if (st.ask) tips = [['Yes', 'yes', 1], ['No', 'no', 1]];
-      else if (!text.trim()) tips = ['now', 'pause', 'skip', 'open ', 'ssh', 'cloud', 'scan', 'status', 'online', 'help'].filter((t) => can(find(t.trim()).perm)).map((t) => [t.trim(), t, !/ $/.test(t)]);
+      else if (!text.trim()) tips = ['now', 'pause', 'skip', 'open ', 'ssh', 'cloud', 'wisp', 'scan', 'status', 'online', 'help'].filter((t) => can(find(t.trim()).perm)).map((t) => [t.trim(), t, !/ $/.test(t)]);
       else if (!m) tips = allowed().filter((c) => c.name.startsWith(last.toLowerCase())).map((c) => [c.name, head + c.name + (c.args ? ' ' : '')]);
       else {
         const c = find(m[1]), typed = m[2].toLowerCase(); let list = [];
@@ -36353,6 +36616,15 @@ let refreshReasoning = () => {};
       whoEl.textContent = currentUser + ' · checking…';
       sync(); focus(); out.scrollTop = out.scrollHeight; verify();
     }
+    // For the Proxy's Wisp server setting: your computers (none, for who may not use the shell), and running a line here.
+    shellPcs = async () => (mayUse() ? (await api('/term/agents')).agents || [] : []);
+    shellRun = (text) => {
+      show(true);
+      if (box.hidden) return;
+      if (tm.on) { showToast('Leave the terminal on ' + tmName() + ' first.'); return; }
+      if (st.ask) st.ask(false);
+      inp.value = text; enter();
+    };
     gshSync = () => {
       const ok = mayUse() && st.no !== currentUser;
       openBtn.hidden = !ok;

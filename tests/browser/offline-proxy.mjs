@@ -7,8 +7,8 @@
 // Chromium, signs up and checks:
 //   1. the Worker's download carries the engine (when the proxy is built)
 //   2. Proxy is in the sidebar of the file; its lede says it runs here
-//   3. the Wisp server can be changed in the launcher
-//   4. Launch: Saints Search's start page, from the file
+//   3. the Wisp server can be changed in the launcher (Wisp server, Change)
+//   4. Launch: Saints Search's start page, from the file, without fullscreen
 //   5. a site typed in the bar opens through the Wisp server: its scripts,
 //      styles, images, fetch, cookies and WebSocket work; the bar shows it
 //   6. links, Back and Forward, forms; script navigation (location.href)
@@ -160,18 +160,19 @@ try {
   check('The launcher says it runs on this computer through the Wisp server', /this computer/.test(lede) && /Wisp/.test(lede), lede);
 
   // ---- 3: the Wisp server ----
-  await R(pg, (r) => { r.querySelector('.gpx-pl-wisp').open = true; });
-  await pg.fill(sr('#gpa-proxy-wisp'), 'https://not-a-socket.example');
+  const note = (re) => waitFor(pg, (r, src) => new RegExp(src).test(r.querySelector('#gpa-proxy-wisp-note').textContent), re.source).then(() => R(pg, (r) => r.querySelector('#gpa-proxy-wisp-note').textContent));
+  await pg.click(sr('#gpa-proxy-wisp-open'));
+  await pg.fill(sr('#gpa-proxy-wisp'), 'ftp://not-a-socket.example');
   await pg.click(sr('#gpa-proxy-wisp-form button'));
-  const bad = await R(pg, (r) => r.querySelector('#gpa-proxy-wisp-note').textContent);
+  const bad = await note(/address the proxy can use/);
   await pg.fill(sr('#gpa-proxy-wisp'), WISP);
   await pg.click(sr('#gpa-proxy-wisp-form button'));
-  const good = await R(pg, (r) => r.querySelector('#gpa-proxy-wisp-note').textContent);
-  check('The Wisp server can be set in the launcher (only ws:// or wss://)', /wss:\/\//.test(bad) && good.includes(WISP) && (await pg.evaluate(() => SaintsLocalProxy.wispUrl)) === WISP, bad + ' | ' + good);
+  const good = await note(/Saved\. .*It works/);
+  check('The Wisp server can be set in the launcher (only ws:// or wss://), and is tried at once', /wss:\/\//.test(bad) && /It works \(\d+ ms\)/.test(good) && (await pg.evaluate(() => SaintsLocalProxy.wispUrl)) === WISP, bad + ' | ' + good);
+  await pg.click(sr('[data-wisp="close"]'));
   await pg.screenshot({ path: path.join(OUT, '01-launcher.png') });
 
   // ---- 4: launch ----
-  await pg.click(sr('#gpa-proxy-fs'));
   await waitFor(pg, (r) => { const b = r.querySelector('#gpa-proxy-launch-here'); return b && b.offsetParent && !b.disabled; }, null, 6000);
   await pg.click(sr('#gpa-proxy-launch-here'));
   const home = await inPage(pg, () => document.body && /Saints Search/.test(document.body.innerText) && document.title);

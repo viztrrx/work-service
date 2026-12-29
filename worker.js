@@ -5142,7 +5142,8 @@ async function handleRequest(req, env, ctx, operationReserved = false) {
     // The agent's download, pairing, and the two WebSocket doors (the agent's,
     // and a terminal's by ticket) check their own keys; the rest is like
     // Spotify below: a verified owner or admin, in the web app or the file.
-    if (url.pathname.startsWith('/term/')) {
+    // /wisp/: the address of a Wisp server on such a computer (web/wisp.js).
+    if (url.pathname.startsWith('/term/') || url.pathname.startsWith('/wisp/')) {
       const kv = env && env.TELEMETRY;
       const pub = await termPublic(req, env, url, { json, mayUse: (u) => streamMayUse(env, u), audit: (entry) => logAudit(kv, entry) });
       if (pub) return pub;

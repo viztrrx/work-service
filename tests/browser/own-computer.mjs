@@ -24,7 +24,13 @@
 //          pyroute2; left out without them, LAB_PYTHON names another python3).
 //          From the file alone, by a paired computer on that Wi-Fi, and never by
 //          one that's elsewhere.
-//   node tests/browser/own-computer.mjs [outDir] [app | file | phone | typing | touch | cloud | wifi]
+//   wisp   a Wisp server (real ones: wisp-js, and wisp-python when WISP_VENV names
+//          a venv that has it) started on the paired computer and on the cloud
+//          computer, its address, and the downloaded file's Proxy browsing
+//          through it: launched without fullscreen, the server changed while a
+//          page is open. Needs npm i --no-save @mercuryworkshop/wisp-js@0.4.1
+//          (Its servers use ports 5001 and up here: one run at a time.)
+//   node tests/browser/own-computer.mjs [outDir] [app | file | phone | typing | touch | cloud | wisp | wifi]
 // AGENT_PYTHON=python3.15 runs the paired computer's agent with that Python.
 // AGENT_MAC=1 runs it as if on a Mac (tests/fixtures/as-mac.py), started the way
 // a Mac does at login: with a bare PATH.
@@ -48,9 +54,13 @@ const MAC = !!process.env.AGENT_MAC, AGENT_RUN = [process.env.AGENT_PYTHON || 'p
 const AGENT_PATH = MAC ? '/usr/bin:/bin:/usr/sbin:/sbin' : process.env.PATH;
 const LAB_PY = process.env.LAB_PYTHON || 'python3', LAB = path.join(ROOT, 'tests/browser/lan-lab.py');
 const canLab = () => { try { execFileSync(LAB_PY, ['-c', 'import os, pyroute2; assert os.getuid() == 0'], { stdio: 'ignore' }); return process.platform === 'linux'; } catch (e) { return false; } };
+const WISP_JS = path.join(ROOT, 'node_modules/@mercuryworkshop/wisp-js/src/bin/server_cli.mjs'), canWisp = () => fs.existsSync(WISP_JS);
+// npx, as far as these tests need it: runs that server (allowed to reach the test's own site on 127.0.0.1).
+const FAKE_NPX = `#!/bin/sh\n[ "$2" = "@mercuryworkshop/wisp-js" ] || { echo "npx: only wisp-js here"; exit 1; }\nshift 2\nexec ${process.execPath} ${WISP_JS} -O '{"allow_loopback_ips":true,"allow_private_ips":true}' "$@"\n`;
 if (!PART) {
   if (!canLab()) console.log('SKIP  [wifi] needs Linux, root and pyroute2 (LAB_PYTHON=<a python3 that has it>)');
-  const runs = await Promise.all(['app', 'file', 'phone', 'typing', 'touch', 'cloud', ...(canLab() ? ['wifi'] : [])].map((p) => new Promise((done) => {
+  if (!canWisp()) console.log('SKIP  [wisp] needs npm i --no-save @mercuryworkshop/wisp-js@0.4.1');
+  const runs = await Promise.all(['app', 'file', 'phone', 'typing', 'touch', 'cloud', ...(canWisp() ? ['wisp'] : []), ...(canLab() ? ['wifi'] : [])].map((p) => new Promise((done) => {
     const c = spawn(process.execPath, [fileURLToPath(import.meta.url), OUT, p], { stdio: ['ignore', 'pipe', 'inherit'] }); let text = '';
     c.stdout.on('data', (d) => { text += d; }); c.on('close', (code) => done({ code, text }));
   })));
@@ -66,10 +76,10 @@ const TOKEN = 'test-admin-token-0123456789abcdef', OWNER_CODE = 'owner-code-test
 const ADA = 'ada' + run, SAM = 'sam' + run;
 // The script as the Worker fetches it (CONSOLE_SCRIPT_URL). The file part
 // gets it as it is in the repo, so the Worker can make files from it itself.
-const scriptHost = await serve((rq, rs) => { rs.setHeader('Content-Type', 'text/plain'); const code = fs.readFileSync(path.join(ROOT, 'script.js'), 'utf8'); rs.end(['file', 'wifi'].includes(PART) ? code : pointAtWorker(code, env.workerUrl)); });
+const scriptHost = await serve((rq, rs) => { rs.setHeader('Content-Type', 'text/plain'); const code = fs.readFileSync(path.join(ROOT, 'script.js'), 'utf8'); rs.end(['file', 'wifi', 'wisp'].includes(PART) ? code : pointAtWorker(code, env.workerUrl)); });
 // The cloud computer's Worker (part "cloud"), at an address of its own.
 const cloudBox = { ns: null, boxes: new Map(), snaps: new Map(), made: [], log: '' };
-const cloudHost = PART === 'cloud' ? await startCloud() : null;
+const cloudHost = ['cloud', 'wisp'].includes(PART) ? await startCloud() : null;
 const env = await startEnv({ appGate: true, extraEnv: { ADMIN_TOKEN: TOKEN, OWNER_CODE, CONSOLE_SCRIPT_URL: `http://127.0.0.1:${scriptHost.port}/script.js`, ...(cloudHost ? { CLOUD_URL: cloudHost.url } : PART === 'app' ? { CLOUD_URL: 'http://127.0.0.1:9' } : {}) } });
 const W = env.workerUrl;
 if (cloudHost) cloudHost.env.SERVER = W;
@@ -140,6 +150,7 @@ async function startCloud() {
         fs.mkdirSync(path.join(disk, '.fakebin'));
         fs.writeFileSync(path.join(disk, '.bashrc'), "PS1='root@cloud:\\w\\$ '\nexport PATH=\"$HOME/.fakebin:$PATH\"\n");
         fs.writeFileSync(path.join(disk, '.bash_profile'), '[ -f ~/.bashrc ] && . ~/.bashrc\n');
+        if (PART === 'wisp') fs.writeFileSync(path.join(disk, '.fakebin/npx'), FAKE_NPX, { mode: 0o755 });
         fs.writeFileSync(path.join(disk, '.fakebin/apt-get'), '#!/bin/sh\ncase "$1" in\n  update) echo "Reading package lists... Done" ;;\n  install) shift; for p in "$@"; do case "$p" in -*) ;; *) echo "Setting up $p (3.03) ..."; printf \'#!/bin/sh\\necho "< $* > said the cow"\\n\' > "$HOME/.fakebin/$p"; chmod +x "$HOME/.fakebin/$p" ;; esac; done ;;\nesac\n', { mode: 0o755 });
       }
       this.disk = disk; this.running = true;
@@ -825,6 +836,205 @@ try {
     check('Left alone, it saves its files and stops', idle && cloudBox.snaps.size === before + 1 && Date.now() - t0 > 30000, (Date.now() - t0) + ' ms ' + cloudBox.log.slice(-600));
   }
 
+  if (PART === 'wisp') {
+    // A site to open: a page, a big file (its bytes checked by the page), who asked.
+    const big = crypto.randomBytes(6e6), sum = crypto.createHash('sha256').update(big).digest('hex'); let hits = 0;
+    const site = http.createServer((rq, rs) => {
+      hits++;
+      if (rq.url === '/big') { rs.writeHead(200, { 'Content-Type': 'application/octet-stream', 'Content-Length': big.length }); rs.end(big); return; }
+      rs.writeHead(200, { 'Content-Type': 'text/html' });
+      rs.end(`<!doctype html><title>Through Wisp</title><body style="background:#fff;font:16px system-ui;margin:32px"><h1 id="h">Hello through Wisp</h1><p id="n">visit ${hits}</p><p id="big">loading</p><script>
+        fetch('/big').then((r) => r.arrayBuffer()).then((b) => { document.getElementById('big').textContent = 'got ' + b.byteLength; window.bytes = Array.from(new Uint8Array(b.slice(0, 64))); window.last = Array.from(new Uint8Array(b.slice(-64))); }, (e) => { document.getElementById('big').textContent = 'failed ' + e; });</script>`);
+    });
+    await new Promise((r) => site.listen(0, '127.0.0.1', r));
+    const SITE = `http://127.0.0.1:${site.address().port}/`;
+    // Another Wisp server, reached directly: the one it's changed to and from.
+    const { server: wispLib, logging } = await import('@mercuryworkshop/wisp-js/server');
+    logging.set_level(logging.NONE); Object.assign(wispLib.options, { allow_loopback_ips: true, allow_private_ips: true });
+    let direct = 0; const directHost = http.createServer((q, r) => r.end('ok')); directHost.on('upgrade', (rq, sock, head) => { direct++; wispLib.routeRequest(rq, sock, head); });
+    await new Promise((r) => directHost.listen(0, '127.0.0.1', r));
+    const DIRECT = `ws://127.0.0.1:${directHost.address().port}/`;
+    // The computer has npx (and Python's server, where there is one).
+    fs.mkdirSync(path.join(home, 'bin')); fs.writeFileSync(path.join(home, 'bin/npx'), FAKE_NPX, { mode: 0o755 });
+    fs.appendFileSync(path.join(home, '.bashrc'), 'export PATH="$HOME/bin:$PATH"\n');
+    if (process.env.WISP_VENV) fs.symlinkSync(process.env.WISP_VENV, path.join(home, '.saints-wisp'));
+    const file = path.join(OUT, 'file-wisp.html');
+    execFileSync(process.execPath, [path.join(ROOT, 'scripts/build-offline.mjs'), '--out', file, '--worker', W, '--version', (await (await fetch(W + '/download/version')).json()).version], { stdio: 'ignore' });
+    const p = await open(pathToFileURL(file).href, 'ivan');
+    const IVAN_S = await login('ivan');
+    const agentsNow = async () => (await term(IVAN_S, '/term/agents', undefined)).agents;
+    const inUse = () => p.evaluate(() => window.SaintsLocalProxy.wispUrl);
+    const shell = async (on) => { if ((await R(p, (r) => r.querySelector('#gsh').hidden)) === on) await R(p, (r, o) => (o ? r.querySelector('#gpa-shell') : r.querySelector('.gsh-x')).click(), on); };
+    const goProxy = async () => { await shell(false); await R(p, (r) => r.querySelector('.gpa-dropdown-item[data-tab="browser"]').click()); await p.waitForTimeout(250); };
+    const nowText = () => R(p, (r) => r.querySelector('#gpa-proxy-wisp-now').textContent);
+    const note = (page, re, ms = 15000) => page.waitForFunction(([src]) => { const find = (d) => { for (const h of d.querySelectorAll('*')) if (h.shadowRoot) { const n = h.shadowRoot.querySelector('#gpa-proxy-wisp-note'); if (n) return n; } return null; }; const n = find(document); return n && new RegExp(src).test(n.textContent); }, [re.source], { timeout: ms }).then(() => true, () => false);
+    const noteText = () => R(p, (r) => (r.querySelector('#gpa-proxy-wisp-note') || {}).textContent);
+    const pageFrame = (pg) => pg.frames().find((f) => f.name() === 'lx-page' && f.parentFrame());
+    const inPage = async (pg, fn, ms = 20000) => { const t0 = Date.now(); while (Date.now() - t0 < ms) { const f = pageFrame(pg); if (f) { try { const v = await f.evaluate(fn); if (v) return v; } catch (e) { /* loading */ } } await pg.waitForTimeout(120); } return ''; };
+    // (Another page than the one there: each has its number.)
+    let seen = '';
+    const visit = async () => {
+      const before = await (async () => { const f = pageFrame(p); try { return f ? await f.evaluate(() => (document.getElementById('n') || {}).textContent || '') : ''; } catch (e) { return ''; } })(), t0 = Date.now();
+      await p.fill(sr('#gpa-proxy-addr'), SITE); await p.press(sr('#gpa-proxy-addr'), 'Enter');
+      while (Date.now() - t0 < 20000) { const n = await inPage(p, () => (document.getElementById('n') || {}).textContent || '', 400); if (/visit/.test(n) && n !== before) { seen = n; return n; } await p.waitForTimeout(80); }
+      const f = pageFrame(p); seen = 'nothing after ' + before + ': ' + (f ? await f.evaluate(() => document.body.innerText.slice(0, 300)).catch((e) => String(e)) : 'no page') + ' ' + await inUse(); return '';
+    };
+    const bytes = () => inPage(p, () => /^(got|failed)/.test(document.getElementById('big').textContent) && JSON.stringify([document.getElementById('big').textContent, window.bytes, window.last]), 40000);
+    const allBytes = JSON.stringify(['got ' + big.length, [...big.subarray(0, 64)], [...big.subarray(-64)]]);
+    const ADDR = /wss?:\/\/[^\s]+\/wisp\/[a-f0-9]{16}[\w-]{22}\//;
+
+    // ---- The launcher: no fullscreen, and the server's setting in sight ----
+    await goProxy();
+    const l0 = await R(p, (r) => ({ here: !r.querySelector('#gpa-proxy-launch-here').disabled && r.querySelector('#gpa-proxy-launch-here').offsetParent !== null, fsBtn: r.querySelector('#gpa-proxy-fs').offsetParent !== null, text: r.querySelector('.gpx-pl').innerText, change: r.querySelector('#gpa-proxy-wisp-open').offsetParent !== null }));
+    check('In the file, the launcher asks for no fullscreen', l0.here && !l0.fsBtn && !/fullscreen/i.test(l0.text), JSON.stringify(l0));
+    check('…and shows the Wisp server in use, with Change', l0.change && /Wisp server/.test(l0.text) && /\(the default\)/.test(await nowText()), await nowText());
+    await shot(p, 'launcher', '11-proxy-launcher');
+    await p.click(sr('#gpa-proxy-wisp-open'));
+    await p.fill(sr('#gpa-proxy-wisp'), 'http://bad address'); await p.click(sr('#gpa-proxy-wisp-form button'));
+    check('An address it can’t use is refused, in words', await note(p, /isn’t an address the proxy can use/) && /defaultWispUrl|wss:/.test(await inUse()), await noteText());
+    await p.fill(sr('#gpa-proxy-wisp'), DIRECT.replace('ws://', 'http://').replace(/\/$/, '')); await p.press(sr('#gpa-proxy-wisp'), 'Enter');
+    check('An http:// address without the / at its end is put right', await note(p, /Saved\. .*It works \(\d+ ms\)/) && (await inUse()) === DIRECT, await noteText() + await inUse());
+    await p.fill(sr('#gpa-proxy-wisp'), SITE); await p.press(sr('#gpa-proxy-wisp'), 'Enter');
+    check('One where nothing speaks Wisp: it says so', await note(p, /Nothing answers|isn’t a Wisp server/), await noteText());
+    await p.click(sr('[data-wisp="default"]'));
+    check('Use the default goes back', await p.evaluate(() => SaintsLocalProxy.wispUrl === SaintsLocalProxy.defaultWispUrl) && /\(the default\)/.test(await nowText()));
+    await p.click(sr('[data-wisp="close"]'));
+
+    // ---- A server on the paired computer, with Node ----
+    await shell(true); await ready(p);
+    check('wisp with no computer: how to get one', /No Wisp server is running on your computers\. None is paired yet: pair adds one, cloud/.test(await cmd(p, 'wisp')), await text(p));
+    await pairFromShell(p);
+    const w0 = await cmd(p, 'wisp');
+    check('wisp: none runs, and how to start one', /No Wisp server is running on your computers\.\s*\n/.test(w0) && /wisp homepc starts one there/.test(w0) && /Start on homepc[\s\S]*Start on the cloud computer/.test(w0), w0);
+    await p.fill(sr('.gsh-i'), 'wisp homepc'); await p.press(sr('.gsh-i'), 'Enter');
+    check('wisp homepc starts it in a terminal there', await onScreen(p, /npx -y @mercuryworkshop\/wisp-js --port 50\d\d/, 20000), await screen(p) + agentLog);
+    check('…the terminal prints its wss:// address under what the server says', await onScreen(p, /127\.0\.0\.1:50\d\d[\s\S]*Your Wisp server is online[\s\S]*\/wisp\//, 20000), await screen(p) + agentLog);
+    const bar1 = await waitFor(p, (r) => { const b = r.querySelector('.gtm-wisp'); return !b.hidden && b.getBoundingClientRect().height > 20; });
+    const A = (await agentsNow())[0].wisp;
+    check('…a line above it offers the address', bar1 && ADDR.test(A.url) && A.list.length === 1, JSON.stringify(A));
+    check('…the address on the screen is that one', (await allText(p)).replace(/\s+/g, '').includes(A.url), await screen(p) + A.url);
+    check('…and typing still goes to the terminal', await R(p, (r) => r.activeElement === r.querySelector('.gtm-in')));
+    await p.waitForTimeout(300); await shot(p, 'terminal', '12-wisp-terminal');
+    await R(p, (r) => r.querySelector('.gtm-wisp [data-w="use"]').click());
+    check('Use in the Proxy: the proxy’s server is that address', (await inUse()) === A.url, await inUse());
+    await R(p, (r) => r.querySelector('.gtm-leave').click());
+    check('Leaving that terminal: the server stays up', /Its Wisp server keeps running there/.test(await text(p)), await text(p));
+
+    // ---- The Proxy through it ----
+    await goProxy();
+    check('The launcher names the computer', await waitFor(p, (r) => /Your computer homepc/.test(r.querySelector('#gpa-proxy-wisp-now').textContent), null, 6000), await nowText() + JSON.stringify(await agentsNow()) + A.url);
+    await p.click(sr('#gpa-proxy-launch-here'));
+    const v1 = await visit();
+    check('Launch opens it in the tab, without fullscreen, and a site opens through the computer', /visit/.test(v1) && !(await p.evaluate(() => !!document.fullscreenElement)) && hits > 0 && direct === 1, v1 + JSON.stringify({ hits, direct }) + agentLog);
+    check('6 MB come through whole', (await bytes()) === allBytes, sum);
+    await shot(p, 'site');
+    const from = (await agentsNow())[0].wisp;
+    check('…the address is still the same one', from.url === A.url);
+    // Fullscreen is a choice, on the bar
+    await R(p, (r) => { const b = r.querySelector('[data-pxc="fullscreen"]'); return b.hidden; }).then((h) => check('The bar has a Fullscreen button for who wants it', !h));
+
+    // ---- Changing the server while a page is open ----
+    await p.click(sr('[data-pxc="wisp"]'));
+    check('The bar’s plug button opens the same setting', await note(p, /It works \(\d+ ms\)/) && await R(p, (r) => /homepc[\s\S]*Running, port 50\d\d[\s\S]*In use/.test(r.querySelector('.gpx-wisp-mine').innerText)), await R(p, (r) => r.querySelector('.gpx-wisp').innerText));
+    await shot(p, 'setting', '13-wisp-setting');
+    const h0 = hits, d0 = direct;
+    await p.fill(sr('#gpa-proxy-wisp'), DIRECT); await p.press(sr('#gpa-proxy-wisp'), 'Enter');
+    await note(p, /Saved\. .*It works/);
+    await (async () => { for (let i = 0; i < 80 && hits === h0; i++) await p.waitForTimeout(100); })(); await p.waitForTimeout(400);
+    const v2 = await inPage(p, () => { const n = (document.getElementById('n') || {}).textContent || ''; return /visit/.test(n) && n; });
+    check('Another address: the open page loads again through it', hits > h0 && direct >= d0 + 2 && v2 !== v1, JSON.stringify({ hits, h0, direct, d0, v1, v2 }));
+    await waitFor(p, (r) => [...r.querySelectorAll('.gpx-wisp-pc button')].some((b) => b.textContent === 'Use it'), null, 6000);
+    const h1 = hits, d1 = direct;
+    await R(p, (r) => [...r.querySelectorAll('.gpx-wisp-pc button')].find((b) => b.textContent === 'Use it').click());
+    check('Use it, next to homepc: back through the computer', await note(p, /through Your computer homepc|through your computer homepc/i) && (await inUse()) === A.url, await noteText());
+    await (async () => { for (let i = 0; i < 60 && hits === h1; i++) await p.waitForTimeout(100); })();
+    check('…and the page came through it, not the other', hits > h1 && direct === d1, JSON.stringify({ hits, h1, direct, d1 }));
+    await p.press(sr('.gpx-wisp'), 'Escape');
+    check('Esc closes the setting; the page is still there', await R(p, (r) => r.querySelector('.gpx-wisp').hidden) && /visit/.test(await inPage(p, () => (document.getElementById('n') || {}).textContent)));
+
+    // ---- Its address: shown again, replaced, ended ----
+    await shell(true);
+    const w1 = await cmd(p, 'wisp');
+    check('wisp shows the address again', /running on homepc \(port 50\d\d\)/.test(w1) && w1.includes(A.url), w1);
+    await cmd(p, 'ssh homepc');
+    check('ssh opens another terminal, not the server’s', await onScreen(p, /me@homepc:~[#$]\s*$/, 15000) && !/wisp-js/.test(await screen(p)), await screen(p));
+    check('…with the line above it too', await waitFor(p, (r) => !r.querySelector('.gtm-wisp').hidden, null, 5000));
+    await R(p, (r) => r.querySelector('.gtm-leave').click());
+    const q1 = await cmd(p, 'wisp new', { ask: true });
+    check('wisp new asks first', /a new address\? Whoever uses the old one is cut off/.test(q1), q1);
+    await answer(p, 'yes');
+    const B = (await agentsNow())[0].wisp;
+    check('…then the old address is dead and the Proxy has the new one', B.url !== A.url && (await fetch(A.url.replace(/^ws/, 'http'))).status === 404 && (await inUse()) === B.url, JSON.stringify([A.url, B.url, await inUse()]));
+    await goProxy();
+    check('…and still browses', /visit/.test(await visit()), seen);
+    await shell(true);
+    check('wisp stop stops it', /The Wisp server on homepc is stopped/.test(await cmd(p, 'wisp stop')), await text(p));
+    check('…really', (await agentsNow())[0].wisp.list.length === 0 && /isn’t running|No Wisp server|running/.test(JSON.stringify(await (await fetch(B.url.replace(/^ws/, 'http'))).json())));
+    await goProxy(); await p.click(sr('[data-pxc="wisp"]'));
+    check('The setting then says why it doesn’t answer', await note(p, /No Wisp server is running on that computer right now\. Type wisp/), await noteText());
+    await p.click(sr('[data-wisp="close"]'));
+
+    // ---- Python's, typed by hand ----
+    if (process.env.WISP_VENV) {
+      await shell(true); await cmd(p, 'ssh homepc');
+      await onScreen(p, /me@homepc:~[#$]\s*$/, 15000);
+      await enter(p, '~/.saints-wisp/bin/python -m wisp.server --port 6001 --allow-loopback --threads 1');
+      check('Python’s server, typed by hand: the same address', await waitFor(p, (r) => !r.querySelector('.gtm-wisp').hidden, null, 20000) && await onScreen(p, /Your Wisp server is online[\s\S]*\/wisp\//) && (await allText(p)).replace(/\s+/g, '').includes(B.url), await screen(p) + B.url);
+      await goProxy();
+      const v3 = await visit(), b3 = await bytes();
+      check('…and the Proxy browses through it', /visit/.test(v3) && b3 === allBytes, seen + ' ' + b3.slice(0, 60) + '\n' + agentLog.slice(-500) + await screen(p));
+      await shell(true); await p.focus(sr('.gtm-in')); await p.keyboard.press('Control+c');
+      check('Ctrl+C ends it, and the line goes', await waitFor(p, (r) => r.querySelector('.gtm-wisp').hidden, null, 8000));
+      await R(p, (r) => r.querySelector('.gtm-leave').click());
+      // The command it gives itself for Python runs as it is
+      await p.fill(sr('.gsh-i'), 'wisp homepc python'); await p.press(sr('.gsh-i'), 'Enter');
+      check('wisp homepc python runs Python’s', await onScreen(p, /-m wisp\.server --port 60\d\d/, 20000) && await waitFor(p, (r) => !r.querySelector('.gtm-wisp').hidden, null, 20000), await screen(p));
+      await R(p, (r) => r.querySelector('.gtm-leave').click());
+      await cmd(p, 'wisp stop');
+    } else console.log('SKIP  [wisp] Python’s server (WISP_VENV=<a venv with wisp-python>)');
+
+    // ---- The cloud computer's ----
+    await shell(true);
+    await p.fill(sr('.gsh-i'), 'wisp cloud'); await p.press(sr('.gsh-i'), 'Enter');
+    check('wisp cloud starts the cloud computer, and a server on it', await waitFor(p, (r) => !r.querySelector('.gtm-wisp').hidden, null, 90000) && /cloud/.test(await who(p)) && await onScreen(p, /Your Wisp server is online[\s\S]*\/wisp\//), await text(p) + cloudBox.log);
+    const C = (await agentsNow()).find((a) => a.cloud).wisp;
+    check('…with an address of its own', ADDR.test(C.url) && C.url !== B.url && (await allText(p)).replace(/\s+/g, '').includes(C.url), await screen(p));
+    await R(p, (r) => r.querySelector('.gtm-wisp [data-w="use"]').click());
+    await R(p, (r) => r.querySelector('.gtm-leave').click());
+    await goProxy();
+    check('…which the Proxy browses through', /visit/.test(await visit()) && (await bytes()) === allBytes && (await inUse()) === C.url);
+    await p.waitForTimeout(3000);
+    check('…and the launcher and setting call it your cloud computer', /Your cloud computer/.test(await R(p, (r) => r.querySelector('#gpa-proxy-wisp-now').textContent)), await nowText());
+
+    // ---- The about:blank window ----
+    await R(p, (r) => r.querySelector('[data-pxc="close"]').click()); await p.waitForTimeout(300);
+    const [win] = await Promise.all([p.waitForEvent('popup'), p.click(sr('#gpa-proxy-launch-blank'))]);
+    await win.waitForTimeout(1500);
+    const inWin = (fn, a) => win.evaluate(([f, x]) => { for (const h of document.querySelectorAll('*')) if (h.shadowRoot && h.shadowRoot.querySelector('.gpx-pxw-body')) return (0, eval)(f)(h.shadowRoot, x); return null; }, [String(fn), a]);
+    await inWin((r) => { r.querySelector('[data-pxc="wisp"]').click(); });
+    check('In the about:blank window the setting opens in the window', await note(win, /It works \(\d+ ms\)/) && await inWin((r) => { const s = r.querySelector('.gpx-wisp'), b = s.getBoundingClientRect(); return !s.hidden && b.width > 300 && b.height > 300; }));
+    await win.setViewportSize({ width: 1000, height: 700 }); await win.screenshot({ path: path.join(OUT, 'wisp-window.png') });
+    await inWin((r) => { r.querySelector('[data-wisp="close"]').click(); });
+    await win.close(); await p.waitForTimeout(1500);
+    check('…and the launcher has it back after the window closes', await R(p, (r) => !!r.querySelector('.gpx-proxy-room > .gpx-wisp')));
+    await p.context().close();
+
+    // ---- On a phone, in the web app ----
+    await fetch(W + '/health');
+    const ph = await open(W + '/console/', 'ivan', { ...PHONES['iPhone 13'] });
+    await R(ph, (r) => r.querySelector('#gpa-shell').click()); await ready(ph);
+    const pw = await cmd(ph, 'wisp');
+    check('On a phone, wisp shows the address (no Proxy there to use it in)', pw.includes(C.url) && !/Use in the Proxy/.test(pw), pw);
+    await cmd(ph, 'ssh homepc'); await onScreen(ph, /me@homepc:~[#$]/, 15000);
+    await ph.tap(sr('.gtm-view')); await enter(ph, 'npx -y @mercuryworkshop/wisp-js --port 5055');
+    check('A server typed on the phone: the line above the terminal, with Copy', await waitFor(ph, (r) => { const b = r.querySelector('.gtm-wisp'); return !b.hidden && b.getBoundingClientRect().right <= innerWidth + 1 && b.getBoundingClientRect().height < 64 && [...b.querySelectorAll('button')].every((x) => x.getBoundingClientRect().height >= 38); }, null, 20000), await screen(ph));
+    await ph.waitForTimeout(400); await shot(ph, 'phone', '14-phone-wisp');
+    await ph.tap(sr('.gtm-wisp [data-w="x"]'));
+    check('…which can be put away', await R(ph, (r) => r.querySelector('.gtm-wisp').hidden));
+    await ph.context().close();
+    site.close(); directHost.close();
+  }
+
   if (PART === 'wifi') {
     // Two homes, both 192.168.1.x, each behind its own router. The file is open
     // on "me" (.23 in both); .50 is an ESP32 in one and a printer in the other.
@@ -948,7 +1158,7 @@ try {
     cloudHost.srv.close();
     for (const m of cloudBox.made) {
       if (m.startsWith('image:')) { try { execFileSync('docker', ['rmi', '-f', m.slice(6)], { stdio: 'ignore' }); } catch (e) { /* gone */ } }
-      else if (!m.startsWith('docker:')) fs.rmSync(m, { recursive: true, force: true });
+      else if (!m.startsWith('docker:')) for (let i = 0; i < 20; i++) { try { fs.rmSync(m, { recursive: true, force: true }); break; } catch (e) { await new Promise((r) => setTimeout(r, 200)); } }   // (its shells still save their history)
     }
   }
   await browser.close().catch(() => {});

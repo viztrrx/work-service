@@ -23,8 +23,11 @@
 //   One hub    TermHub, a Durable Object per account, holds the sockets of that
 //              account's computers and terminals and passes messages between
 //              them. Nobody else's terminals or computers are in it.
+//   Wisp       A Wisp server started on one of the computers gets a wss://
+//              address here, for the console's Proxy: web/wisp.js.
 // Every pairing, terminal, scan and request to a device is in the Audit log.
 import AGENT_PY from './agent.generated.js';
+import { WispLink, wispPath, wispAddress, wispSecret, wispProtocol, cleanWisps, WISP_AGENT } from './wisp.js';
 
 export const TERM_TICKET_MS = 60e3;
 export const PAIR_TTL_S = 600;
@@ -84,8 +87,10 @@ export async function readTicket(env, ticket, now = Date.now()) {
 // ---- The agents an account has paired (KV) ----
 const agentRec = (kv, id) => kv.get('termagent:' + id, 'json');
 async function agentIds(kv, user) { const l = await kv.get('termagents:' + userKey(user), 'json'); return Array.isArray(l) ? l.filter((x) => AGENT_ID_RE.test(x)) : []; }
+// One Durable Object of the same class for each connection to a Wisp server (web/wisp.js).
+const wispLink = (env, agent, id) => env.TERM_HUB.get(env.TERM_HUB.idFromName('w:' + agent + ':' + id));
 const hub = (env, user) => env.TERM_HUB.get(env.TERM_HUB.idFromName('u:' + userKey(user)));
-const publicAgent = (r, online) => ({ id: r.id, name: r.name, host: r.host || '', os: r.os || '', at: r.at, seen: r.seen || 0, online: !!online, info: online && online.info ? online.info : null, since: online ? online.since : 0, ...(r.cloud ? { cloud: true } : {}) });
+const publicAgent = (r, online) => ({ id: r.id, name: r.name, host: r.host || '', os: r.os || '', at: r.at, seen: r.seen || 0, online: !!online, info: online && online.info ? online.info : null, since: online ? online.since : 0, wisp: online && online.wisp ? online.wisp : null, ...(r.cloud ? { cloud: true } : {}) });
 
 // ---- The cloud computer ----
 // A container that a second Worker (cloud/ in the repository, "saints-cloud")
@@ -133,6 +138,9 @@ export function lanRefusal(rec, info, ice) {
   return '';
 }
 
+const wispOld = (rec, origin) => (rec.cloud ? 'The cloud computer was started before it could give Wisp servers an address. Type cloud stop, wait a minute, then cloud.'
+  : 'The agent on ' + rec.name + ' is older and can’t give Wisp servers an address. In its own Terminal, get the new one: curl -fsSLo saints-agent.py ' + origin + '/term/agent.py && python3 saints-agent.py --install');
+
 // The agent, with this Worker's address in it so --server isn't needed.
 export function agentScript(origin) {
   return AGENT_PY.replace(/^DEFAULT_SERVER = ''$/m, 'DEFAULT_SERVER = ' + JSON.stringify(String(origin || '').replace(/\/+$/, '')));
@@ -150,8 +158,9 @@ export async function termPublic(req, env, url, o) {
       'Content-Type': 'text/x-python; charset=utf-8', 'Cache-Control': 'no-cache', 'Access-Control-Allow-Origin': '*',
       'Content-Disposition': 'attachment; filename="saints-agent.py"', 'X-Content-Type-Options': 'nosniff' } });
   }
-  if (!['/term/pair', '/term/agent', '/term/ws', '/term/cloud/redeem'].includes(path)) return null;
+  if (!['/term/pair', '/term/agent', '/term/ws', '/term/cloud/redeem'].includes(path) && !(path === '/term/wisp' && req.method === 'GET') && !path.startsWith('/wisp/')) return null;
   if (!kv || !env.TERM_HUB) return json({ ok: false, error: 'The terminal is not set up on this Worker (TERM_HUB).' }, 503);
+  if (path.startsWith('/wisp/')) return wispPublic(req, env, url, o);
 
   if (path === '/term/pair') {
     if (req.method !== 'POST') return json({ ok: false, error: 'POST' }, 405);
@@ -194,27 +203,19 @@ export async function termPublic(req, env, url, o) {
 
   if ((req.headers.get('Upgrade') || '').toLowerCase() !== 'websocket') return plain('This address is for WebSocket connections.', 426);
 
-  if (path === '/term/agent') {
-    const auth = (req.headers.get('Authorization') || '').trim();
-    const cm = /^Bearer\s+c-([A-Za-z0-9_-]{1,80})\.([A-Za-z0-9_-]{20,80})$/.exec(auth);
-    if (cm) {   // the cloud computer: its key is checked by the account's hub
-      let user = ''; try { user = userKey(new TextDecoder().decode(unb64u(cm[1]))); } catch (e) { /* not ours */ }
-      if (!user) return plain('The cloud computer’s key is wrong.', 401);
-      const ok = await (await hub(env, user).fetch('https://hub/cloud-auth', { method: 'POST', body: JSON.stringify({ keyHash: await sha256('agent|' + cm[2]) }) })).json().catch(() => ({}));
-      if (!ok.id) return plain('This cloud computer’s key is old (a newer one was started). It stops now.', 401);
-      if (!(await o.mayUse(user))) return plain('This account may not use the terminal any more.', 403);
-      const h = new Headers(req.headers);
-      h.set('X-Term-Role', 'agent'); h.set('X-Term-Agent', ok.id); h.set('X-Term-Name', 'cloud'); h.delete('Authorization');
-      return hub(env, user).fetch(new Request('https://hub/agent', { headers: h }));
-    }
-    const m = /^Bearer\s+([a-f0-9]{16})\.([A-Za-z0-9_-]{20,80})$/.exec(auth);
-    if (!m) return plain('The agent’s key is missing.', 401);
-    const rec = await agentRec(kv, m[1]);
-    if (!rec || !(await sameHash(await sha256('agent|' + m[2]), rec.keyHash))) return plain('This computer isn’t paired (or was removed). Pair it again: saints-agent.py --pair CODE', 401);
-    if (!(await o.mayUse(rec.user))) return plain('The account this computer is paired with may not use the terminal any more.', 403);
+  if (path === '/term/agent' || path === '/term/wisp') {
+    const who = await agentOf(req, env, o);
+    if (who.no) return who.no;
     const h = new Headers(req.headers);
-    h.set('X-Term-Role', 'agent'); h.set('X-Term-Agent', rec.id); h.set('X-Term-Name', encodeURIComponent(rec.name)); h.delete('Authorization');
-    return hub(env, rec.user).fetch(new Request('https://hub/agent', { headers: h }));
+    h.delete('Authorization'); h.set('X-Term-Agent', who.id);
+    if (path === '/term/wisp') {   // the computer's end of a connection to its Wisp server
+      const id = url.searchParams.get('c') || '';
+      if (!/^[a-f0-9]{32}$/.test(id)) return plain('Which connection?', 400);
+      h.set('X-Term-Role', 'wisp'); h.set('X-Term-Side', 'ag');
+      return wispLink(env, who.id, id).fetch(new Request('https://hub/wisp', { headers: h }));
+    }
+    h.set('X-Term-Role', 'agent'); h.set('X-Term-Name', encodeURIComponent(who.name)); h.set('X-Term-Origin', url.origin);
+    return hub(env, who.user).fetch(new Request('https://hub/agent', { headers: h }));
   }
 
   // path === '/term/ws': a terminal in the console
@@ -226,6 +227,44 @@ export async function termPublic(req, env, url, o) {
   return hub(env, tk.u).fetch(new Request('https://hub/client', { headers: h }));
 }
 
+// Which computer is connecting, by its key: { id, user, name }, or { no: why not }.
+async function agentOf(req, env, o) {
+  const auth = (req.headers.get('Authorization') || '').trim();
+  const cm = /^Bearer\s+c-([A-Za-z0-9_-]{1,80})\.([A-Za-z0-9_-]{20,80})$/.exec(auth);
+  if (cm) {   // the cloud computer: its key is checked by the account's hub
+    let user = ''; try { user = userKey(new TextDecoder().decode(unb64u(cm[1]))); } catch (e) { /* not ours */ }
+    if (!user) return { no: plain('The cloud computer’s key is wrong.', 401) };
+    const ok = await (await hub(env, user).fetch('https://hub/cloud-auth', { method: 'POST', body: JSON.stringify({ keyHash: await sha256('agent|' + cm[2]) }) })).json().catch(() => ({}));
+    if (!ok.id) return { no: plain('This cloud computer’s key is old (a newer one was started). It stops now.', 401) };
+    if (!(await o.mayUse(user))) return { no: plain('This account may not use the terminal any more.', 403) };
+    return { id: ok.id, user, name: 'cloud' };
+  }
+  const m = /^Bearer\s+([a-f0-9]{16})\.([A-Za-z0-9_-]{20,80})$/.exec(auth);
+  if (!m) return { no: plain('The agent’s key is missing.', 401) };
+  const rec = await agentRec(env.TELEMETRY, m[1]);
+  if (!rec || !(await sameHash(await sha256('agent|' + m[2]), rec.keyHash))) return { no: plain('This computer isn’t paired (or was removed). Pair it again: saints-agent.py --pair CODE', 401) };
+  if (!(await o.mayUse(rec.user))) return { no: plain('The account this computer is paired with may not use the terminal any more.', 403) };
+  return { id: rec.id, user: rec.user, name: rec.name };
+}
+
+// wss://…/wisp/<address>/: the Proxy's way to the Wisp server on a computer.
+// Opened as a page (or asked by the console), it says how that server is doing.
+async function wispPublic(req, env, url, o) {
+  const at = wispPath(url.pathname), nowhere = () => o.json({ ok: false, wisp: false, error: 'There’s no Wisp server at this address. It may have been changed (wisp new).' }, 404);
+  const rec = at && (await agentRec(env.TELEMETRY, at.id));
+  if (!rec || !(await o.mayUse(rec.user))) return nowhere();
+  const ws = (req.headers.get('Upgrade') || '').toLowerCase() === 'websocket', id = ws ? randHex(16) : '';
+  const r = await (await hub(env, rec.user).fetch('https://hub/wisp-open', { method: 'POST', body: JSON.stringify({ agent: at.id, secret: at.secret, id, proto: ws ? wispProtocol(req.headers.get('Sec-WebSocket-Protocol')) : '' }) })).json().catch(() => ({}));
+  if (!r.known) return nowhere();
+  const why = !r.online ? 'The computer this Wisp server runs on isn’t connected (asleep, off, or its agent isn’t running).' : !r.running ? 'No Wisp server is running on that computer right now. Type wisp in the shell to start one.' : '';
+  if (!ws) return o.json({ ok: !why, wisp: true, online: !!r.online, running: !!r.running, ...(why ? { error: why } : { say: 'This is a Wisp server’s address. Put it in the Proxy tab: ' + wispAddress(url.origin, at.id, at.secret) }) });
+  if (why) return o.json({ ok: false, wisp: true, error: why }, 503);
+  if (r.log) await o.audit({ route: '/wisp/', action: 'term_wisp', actor: rec.user, admin: rec.user, target: rec.name, meta: { agent: rec.id } });
+  const h = new Headers(req.headers);
+  h.set('X-Term-Role', 'wisp'); h.set('X-Term-Side', 'cl'); h.set('X-Term-Agent', at.id);
+  return wispLink(env, at.id, id).fetch(new Request('https://hub/wisp', { headers: h }));
+}
+
 // The routes behind the console's sign-in (worker.js checks it first: a
 // verified owner or admin, from the web app or the downloaded file).
 // o: { who, json, audit(entry), safeUrl(url) }
@@ -235,7 +274,12 @@ export async function termApi(req, env, url, o) {
   let b = {};
   if (req.method === 'POST') { try { b = await req.json(); } catch (e) { b = {}; } }
   const audit = (action, target, meta) => o.audit({ route: path, action, actor: me, admin: me, target, meta });
-  const status = async () => { try { return await (await hub(env, me).fetch('https://hub/status')).json(); } catch (e) { return { agents: [] }; } };
+  const status = async () => {
+    let d; try { d = await (await hub(env, me).fetch('https://hub/status')).json(); } catch (e) { return { agents: [] }; }
+    // (Each computer's Wisp address, and what runs behind it.)
+    for (const a of d.agents || []) a.wisp = a.secret ? { url: wispAddress(url.origin, a.id, a.secret), list: a.wisps || [] } : null;
+    return d;
+  };
   const mine = async (id) => { if (!AGENT_ID_RE.test(String(id || ''))) return null; const r = await agentRec(kv, id); return r && r.user === me ? r : null; };
   // "home" or an id: one of this account's computers (the only one, or the only online one, when none is named).
   async function pick(want) {
@@ -287,7 +331,7 @@ export async function termApi(req, env, url, o) {
     }
     if (path === '/term/ask' && req.method === 'POST') {
       const op = String(b.op || '');
-      if (!['scan', 'http', 'near', 'sessions', 'info', 'tools', 'plan', 'save'].includes(op)) return json({ ok: false, error: 'unknown op' }, 400);
+      if (!['scan', 'http', 'near', 'sessions', 'info', 'tools', 'plan', 'save', 'wisp', 'wisp-stop'].includes(op)) return json({ ok: false, error: 'unknown op' }, 400);
       const { rec, online } = await pick(b.agent);
       if (!online) return json({ ok: false, offline: true, error: rec.name + ' isn’t connected. Start the agent there: python3 saints-agent.py' }, 409);
       const args = b.args && typeof b.args === 'object' ? b.args : {};
@@ -298,9 +342,16 @@ export async function termApi(req, env, url, o) {
       }
       if (op === 'http') { let host = ''; try { host = new URL(String(args.url || '')).host; } catch (e) { /* the agent says why */ } await audit('term_lan', host || String(args.url || '').slice(0, 80), { agent: rec.id, method: String(args.method || 'GET').slice(0, 8) }); }
       if (op === 'scan') await audit('term_scan', rec.name, { agent: rec.id });
+      if (op.startsWith('wisp') && !atLeast(online.info && online.info.v, WISP_AGENT)) return json({ ok: false, old: true, error: wispOld(rec, url.origin) }, 409);
       const r = await hub(env, me).fetch('https://hub/ask', { method: 'POST', body: JSON.stringify({ agent: rec.id, op, args, wait: op === 'scan' ? 40000 : op === 'save' ? 60000 : 25000 }) });
       const d = await r.json().catch(() => ({ ok: false, error: 'The computer’s answer was garbled.' }));
       return json({ ...d, agent: publicAgent(rec, online) }, r.status);
+    }
+    if (path === '/term/wisp-new' && req.method === 'POST') {
+      const { rec, online } = await pick(b.agent);
+      const d = await (await hub(env, me).fetch('https://hub/wisp-new', { method: 'POST', body: JSON.stringify({ agent: rec.id, origin: url.origin }) })).json();
+      await audit('term_wisp_new', rec.name, { agent: rec.id });
+      return json({ ok: true, url: d.url, agent: publicAgent(rec, online) });
     }
     if (path === '/term/net' && req.method === 'POST') return json(await workerNet(req, b, o, audit));
     if (path === '/term/cloud' && req.method === 'POST') {
@@ -403,7 +454,7 @@ async function workerNet(req, b, o, audit) {
 // pings are answered without waking it.
 export class TermHub {
   constructor(ctx, env) {
-    this.ctx = ctx; this.env = env; this.asks = new Map();
+    this.ctx = ctx; this.env = env; this.asks = new Map(); this.wispLogged = new Map(); this.link = new WispLink(ctx);
     try { ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('{"t":"ping"}', '{"t":"pong"}')); } catch (e) { /* older runtime */ }
   }
   sockets(tag) { try { return this.ctx.getWebSockets(tag); } catch (e) { return []; } }
@@ -425,15 +476,46 @@ export class TermHub {
   replace(ws, code, why) { try { ws.serializeAttachment({ ...this.att(ws), gone: true }); } catch (e) { /* closed */ } try { ws.close(code, why); } catch (e) { /* gone */ } }
   send(ws, m) { try { ws.send(typeof m === 'string' ? m : JSON.stringify(m)); return true; } catch (e) { return false; } }
   toClients(agent, m) { for (const ws of this.sockets('ca:' + agent)) this.send(ws, m); }
+  // The secret in a computer's Wisp address, made the first time it connects (fresh: another one).
+  async wispSecret(agent, fresh) {
+    const all = (await this.ctx.storage.get('wisp')) || {};
+    if (!all[agent] || fresh) { all[agent] = wispSecret(); await this.ctx.storage.put('wisp', all); }
+    return all[agent];
+  }
+  async wispSay(agent, ws) {   // to the terminals on that computer: what runs there, and its address
+    const a = this.att(ws), secret = await this.wispSecret(agent);
+    return { t: 'wisp', url: a.origin ? wispAddress(a.origin, agent, secret) : '', list: a.wisps || [] };
+  }
   async fetch(req) {
     const u = new URL(req.url), role = req.headers.get('X-Term-Role');
+    if (role === 'wisp') return this.link.join(req, req.headers.get('X-Term-Side'));
     if (u.pathname === '/status') {
-      return Response.json({ agents: this.agentSockets('agent').map((ws) => { const a = this.att(ws); return { id: a.id, since: a.since, info: a.info || null }; }) });
+      const all = (await this.ctx.storage.get('wisp')) || {};
+      return Response.json({ agents: this.agentSockets('agent').map((ws) => { const a = this.att(ws); return { id: a.id, since: a.since, info: a.info || null, wisps: a.wisps || [], secret: a.info && atLeast(a.info.v, WISP_AGENT) ? all[a.id] || '' : '' }; }) });
+    }
+    if (u.pathname === '/wisp-open') {
+      const { agent, secret, id, proto } = await req.json().catch(() => ({}));
+      const all = (await this.ctx.storage.get('wisp')) || {};
+      if (!all[agent] || !(await sameHash(String(secret || ''), all[agent]))) return Response.json({ known: false });
+      const ws = this.agentSocket(agent), running = !!ws && (this.att(ws).wisps || []).length > 0;
+      if (id && running) this.send(ws, { t: 'wisp-open', id, p: proto || '' });
+      // In the Audit log at most every 10 minutes: a proxy connects again whenever it likes.
+      const log = !!id && running && !(this.wispLogged.get(agent) > Date.now() - 600e3);
+      if (log) this.wispLogged.set(agent, Date.now());
+      return Response.json({ known: true, online: !!ws, running, log });
+    }
+    if (u.pathname === '/wisp-new') {
+      const { agent, origin } = await req.json().catch(() => ({}));
+      const url = wispAddress(origin, agent, await this.wispSecret(agent, true)), ws = this.agentSocket(agent);
+      if (ws) { this.send(ws, { t: 'wisp', url, drop: true }); this.toClients(agent, await this.wispSay(agent, ws)); }
+      return Response.json({ url });
     }
     if (u.pathname === '/kick') {
       const { agent } = await req.json().catch(() => ({}));
       for (const ws of this.sockets('a:' + agent)) this.replace(ws, 4001, 'removed');
       this.toClients(agent, { t: 'agent', online: false, removed: true });
+      const all = await this.ctx.storage.get('wisp');
+      if (all && all[agent]) { delete all[agent]; await this.ctx.storage.put('wisp', all); }
       return Response.json({ ok: true });
     }
     if (u.pathname === '/nonce') {
@@ -478,7 +560,8 @@ export class TermHub {
       // A new connection from the same computer replaces the old one.
       for (const old of this.sockets('a:' + agent)) this.replace(old, 4000, 'replaced');
       this.ctx.acceptWebSocket(server, ['a:' + agent, 'agent']);
-      server.serializeAttachment({ k: 'a', id: agent, name: decodeURIComponent(req.headers.get('X-Term-Name') || ''), since: Date.now(), info: null });
+      server.serializeAttachment({ k: 'a', id: agent, name: decodeURIComponent(req.headers.get('X-Term-Name') || ''), since: Date.now(), info: null, origin: req.headers.get('X-Term-Origin') || '' });
+      this.send(server, { t: 'wisp', url: (await this.wispSay(agent, server)).url });
       this.toClients(agent, { t: 'agent', online: true });
     } else if (role === 'client') {
       const nonce = req.headers.get('X-Term-Nonce') || '', exp = Number(req.headers.get('X-Term-Exp')) || 0, now = Date.now();
@@ -489,12 +572,14 @@ export class TermHub {
       server.serializeAttachment({ k: 'c', id: cid, agent, since: now });
       const a = this.agentSocket(agent);
       this.send(server, { t: 'hello', online: !!a, info: a ? this.att(a).info : null });
+      if (a && (this.att(a).wisps || []).length) this.send(server, await this.wispSay(agent, a));
     } else return new Response('who?', { status: 400 });
     return new Response(null, { status: 101, webSocket: client });
   }
   async webSocketMessage(ws, msg) {
-    if (typeof msg !== 'string') return;   // text only
     const a = this.att(ws);
+    if (a.k === 'w') { this.link.message(ws, msg, a.side); return; }
+    if (typeof msg !== 'string') return;   // text only
     let m; try { m = JSON.parse(msg); } catch (e) { return; }
     if (!m || typeof m !== 'object' || a.gone) return;
     if (m.t === 'ping') { this.send(ws, { t: 'pong' }); return; }   // (normally answered without waking the hub)
@@ -507,6 +592,7 @@ export class TermHub {
         if (kv) { try { const r = await kv.get('termagent:' + a.id, 'json'); if (r) await kv.put('termagent:' + a.id, JSON.stringify({ ...r, host: info.host, os: info.os, seen: Date.now() })); } catch (e) { /* best effort */ } }
         return;
       }
+      if (m.t === 'wisp') { ws.serializeAttachment({ ...a, wisps: cleanWisps(m.list) }); this.toClients(a.id, await this.wispSay(a.id, ws)); return; }
       if (m.t === 'answer') { const f = this.asks.get(m.id); if (f) f(m); return; }
       if (typeof m.c === 'string') { for (const c of this.sockets('c:' + m.c)) { if (this.att(c).agent === a.id) this.send(c, msg); } }
       return;
@@ -518,8 +604,9 @@ export class TermHub {
       if (!ag || !this.send(ag, m)) this.send(ws, { t: 'err', sid: m.sid, offline: true, error: 'The computer isn’t connected.' });
     }
   }
-  async webSocketClose(ws, code) {
+  async webSocketClose(ws, code, why) {
     const a = this.att(ws);
+    if (a.k === 'w') { this.link.closed(ws, a.side, code, why); return; }
     try { ws.close(code === 1005 || code === 1006 ? 1000 : code, 'bye'); } catch (e) { /* already closed */ }
     if (a.k === 'a') { const now = this.agentSocket(a.id); if (!now || now === ws) this.toClients(a.id, { t: 'agent', online: false }); }
     else if (a.k === 'c') { const ag = this.agentSocket(a.agent); if (ag) this.send(ag, { t: 'detach', c: a.id }); }

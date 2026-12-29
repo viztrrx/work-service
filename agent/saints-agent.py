@@ -18,6 +18,10 @@ account is the owner's or an admin's. The key is kept in the config file
 (readable by you only); remove the computer with "agent remove" in the shell,
 or delete that file. Every terminal that opens is printed here.
 
+A Wisp server (what the console's Proxy connects through) that you start in one
+of those terminals, with Node or Python, gets a wss:// address on the Worker, so
+it can be used from anywhere; --no-wisp turns that off.
+
 Needs Python 3.8 or newer and nothing else. Linux, macOS and Raspberry Pi OS
 have real terminals; on Windows install "pywinpty" (pip install pywinpty) for
 one, else you get a simple line-by-line shell.
@@ -54,7 +58,7 @@ import urllib.parse
 import urllib.request
 import zlib
 
-VERSION = '1.2.2'
+VERSION = '1.3.0'
 DEFAULT_SERVER = ''
 WINDOWS = os.name == 'nt'
 MAC = sys.platform == 'darwin'
@@ -66,6 +70,10 @@ QUIET_S = 60                    # nothing heard from the Worker for this long: c
 SESSIONS_MAX = 8
 CLOUD_PING_S = 240              # the cloud computer tells its Worker it's in use this often
 CLOUD_IDLE_MIN = 30             # and saves itself and stops after this long with nothing happening
+WISP_PORTS = (5001, 6001)       # where Wisp servers listen unless told otherwise: Node's, Python's
+WISP_LINKS_MAX = 40             # connections to one at a time (a browser needs one or two)
+WISP_WINDOW = 8 * 1024 * 1024   # on its way to a proxy that says what it has received
+WISP_BURST, WISP_RATE = 32 * 1024 * 1024, 4 * 1024 * 1024   # to one that doesn't: this much at once, then this much a second
 
 if not WINDOWS:
     import fcntl
@@ -185,7 +193,7 @@ class WebSocket:
         self.sock = sock
         self.lock = threading.Lock()
         self.closed = False
-        self.buf = b''
+        self.buf, self.pos = b'', 0
 
     @classmethod
     def connect(cls, url, headers=None, timeout=20):
@@ -213,7 +221,7 @@ class WebSocket:
         sock = ssl_context().wrap_socket(raw, server_hostname=host) if secure else raw
         key = base64.b64encode(os.urandom(16)).decode()
         path = (u.path or '/') + ('?' + u.query if u.query else '')
-        lines = ['GET %s HTTP/1.1' % path, 'Host: %s' % (host if port in (80, 443) else '%s:%d' % (host, port)), 'Upgrade: websocket', 'Connection: Upgrade',
+        lines = ['GET %s HTTP/1.1' % path, 'Host: %s' % (host if port in (80, 443) else '%s:%d' % ('[%s]' % host if ':' in host else host, port)), 'Upgrade: websocket', 'Connection: Upgrade',
                  'Sec-WebSocket-Key: ' + key, 'Sec-WebSocket-Version: 13', 'User-Agent: saints-agent/' + VERSION]
         for k, v in (headers or {}).items():
             lines.append('%s: %s' % (k, v))
@@ -284,16 +292,25 @@ class WebSocket:
         self.send(json.dumps(obj, separators=(',', ':'), ensure_ascii=False), wait)
 
     def _read(self, n):
-        while len(self.buf) < n:
-            chunk = self.sock.recv(65536)
+        while len(self.buf) - self.pos < n:
+            chunk = self.sock.recv(262144)
             if not chunk:
                 raise WSError('connection closed')
-            self.buf += chunk
-        out, self.buf = self.buf[:n], self.buf[n:]
-        return out
+            self.buf, self.pos = self.buf[self.pos:] + chunk, 0
+        self.pos += n
+        return self.buf[self.pos - n:self.pos]
 
     def recv(self):
         """The next text message, or None when the connection closes."""
+        while True:
+            m = self.message()
+            if m is None:
+                return None
+            if m[0] == 0x1:
+                return m[1].decode('utf-8', 'replace')
+
+    def message(self):
+        """The next message as (1 for text or 2 for binary, its bytes), or None when the connection closes."""
         parts, kind = [], None
         while True:
             b1, b2 = self._read(2)
@@ -327,10 +344,7 @@ class WebSocket:
             elif op == 0x0:
                 parts.append(data)
             if fin and kind is not None:
-                payload = b''.join(parts)
-                if kind == 0x1:
-                    return payload.decode('utf-8', 'replace')
-                parts, kind = [], None
+                return kind, b''.join(parts)
 
     def close(self, code=1000):
         # On a connection that died, another thread may be stuck sending: closing
@@ -411,6 +425,7 @@ class Session:
         self.inbox, self.in_n, self.in_turn = [], 0, 0   # what was typed and not yet taken; in_turn changes when it's thrown away
         self.in_cond = threading.Condition()
         self.stuck = 0   # since when the program hasn't been reading
+        self.tail = ''   # the line being printed, looked at for a Wisp server's (spot)
         self.start()
 
     # -- starting --
@@ -505,7 +520,36 @@ class Session:
                 text = re.sub(r'(?<!\r)\n', '\r\n', text)
             if text:
                 self.emit(text)
+                self.spot(text)
         self.finish()
+
+    # -- a Wisp server started here --
+    def spot(self, text):
+        """Looks for a server saying where it listens ("listening on 127.0.0.1:5001").
+        Whether it is a Wisp server is then asked of it (wisp_check)."""
+        if self.agent.no_wisp:
+            return
+        text = self.tail + text
+        if WISP_SAYS.search(text):
+            lines = re.split(r'[\r\n]+', ANSI_MOVE.sub('\n', text))
+            for line in lines[:-1]:
+                if WISP_SAYS.search(line):
+                    for port in WISP_PORT.findall(ANSI.sub('', line[:600]))[:4]:
+                        if 0 < int(port) < 65536:
+                            self.agent.wisp_spotted(int(port), self)
+        self.tail = re.split(r'[\r\n]', text[-600:])[-1]
+
+    def say(self, text):
+        """A line of the agent's own in the terminal, unless a program is drawing
+        there (claude, vim, tmux, or the shell's own prompt): it would be in its way."""
+        if self.mode == 'pty':
+            try:
+                if not termios.tcgetattr(self.fd)[3] & termios.ICANON:
+                    return False
+            except (termios.error, OSError, ValueError):
+                return False
+        self.emit(text)
+        return True
 
     def emit(self, text):
         # Kept for a terminal opened again, and sent in order with what attach() replays.
@@ -1853,11 +1897,176 @@ def plan(args):
 
 
 # ---------------------------------------------------------------------------
+# A Wisp server on this computer, for the console's Proxy
+# ---------------------------------------------------------------------------
+# It listens on 127.0.0.1, which only this computer can reach. The Worker has a
+# wss:// address for it; for each connection there it sends "wisp-open", and a
+# WispLink connects out to the Worker and to the server here, and passes the
+# messages on. Only to a port where a Wisp server was found: one that printed
+# where it listens in a terminal here, or that the console's "wisp" asked about.
+WISP_SAYS = re.compile(r'listen|running|serving|start|server|ready|wisp|port\b|://', re.I)
+WISP_PORT = re.compile(r'(?::|\bport[ =:]+|\bon )(\d{3,5})\b(?!\.\d)', re.I)   # (not the 127 of an address)
+ANSI_MOVE = re.compile(r'\x1b\[[0-9;?]*[A-HJKfd]')   # to another place on the screen: as good as a new line
+ANSI = re.compile(r'\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\)?|[@-Z\\^_])')
+
+
+def wisp_check(port, timeout=3.0):
+    """Where a Wisp server answers on this port: {host, path}. {} when something
+    else does, None when nothing does."""
+    there = False
+    for host in ('127.0.0.1', '::1'):
+        for path in ('/', '/wisp/'):
+            try:
+                ws = WebSocket.connect('ws://%s:%d%s' % ('[%s]' % host if ':' in host else host, port, path), timeout=timeout)
+            except WSError:
+                there = True
+                continue
+            except (OSError, ValueError) as e:
+                there = there or isinstance(e, socket.timeout)
+                break
+            there = True
+            try:
+                ws.sock.settimeout(timeout)
+                m = ws.message()
+            except (OSError, WSError):
+                m = None
+            ws.close()
+            # Its first message is about the connection itself (stream 0): how much
+            # it takes at once (CONTINUE, 3) or, in version 2, what it can do (INFO, 5).
+            if m and m[0] == 2 and len(m[1]) >= 5 and m[1][0] in (3, 5) and m[1][1:5] == bytes(4):
+                return {'host': host, 'path': path}
+    return {} if there else None
+
+
+def port_free(host, port):
+    """Nothing listens there any more. Found out without connecting, which the server would print."""
+    with socket.socket(socket.AF_INET6 if ':' in host else socket.AF_INET, socket.SOCK_STREAM) as k:
+        if sys.platform.startswith('linux'):   # (else a connection it just closed looks like a server; on a Mac this would hide one)
+            k.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        try:
+            k.bind((host, port))
+            return True
+        except OSError:
+            return False
+
+
+def wisp_start(kind='', port=0):
+    """The command that starts a Wisp server on this computer, as you'd type it."""
+    def free(p):
+        while not port_free('127.0.0.1', p):
+            p += 1
+        return p
+    if kind != 'python':
+        if which_first(['npx'])[0]:
+            return 'npx -y @mercuryworkshop/wisp-js --port %d' % (port or free(WISP_PORTS[0]))
+        if kind == 'node':
+            raise ValueError('Node isn’t installed here. Get it first: get node')
+    port = port or free(WISP_PORTS[1])
+    if WINDOWS:
+        return 'py -m pip install -q wisp-python; py -m wisp.server --port %d' % port
+    # In a folder of its own: a system's Python doesn't take packages from pip any more.
+    home = os.path.expanduser('~/.saints-wisp')
+    run = '~/.saints-wisp/bin/python -m wisp.server --port %d' % port
+    if os.path.isdir(os.path.join(home, 'lib')) and glob.glob(os.path.join(glob.escape(home), 'lib/python*/site-packages/wisp/server')):
+        return run
+    for c in ['python3.%d' % n for n in range(16, 10, -1)] + ['python3', 'python']:
+        p = find_cmd(c)
+        if p and run_quiet([p, '-c', 'import sys; print(sys.version_info >= (3, 11))'], 8).strip() == 'True':
+            return '%s -m venv ~/.saints-wisp && ~/.saints-wisp/bin/pip install -q wisp-python && %s' % (c, run)
+    raise ValueError(('Python’s Wisp server needs Python 3.11 or newer, and this computer has %s. ' % platform.python_version() if kind == 'python'
+                      else 'A Wisp server needs Node, or Python 3.11 or newer. ') + 'Get Node: get node')
+
+
+class WispLink:
+    """One connection from a proxy to the Wisp server here, by way of the Worker."""
+
+    def __init__(self, agent):
+        self.agent = agent
+        self.local = self.remote = None
+        self.cond = threading.Condition()
+        self.sent = self.acked = 0
+        self.acks = False                     # does the proxy say what it has received?
+        self.room, self.at = WISP_BURST, time.time()
+        self.closed = False
+
+    def run(self, cid, proto):
+        a = self.agent
+        try:
+            self.local = a.wisp_dial(proto)
+            self.remote = WebSocket.connect(a.ws_url + '/term/wisp?c=' + cid, a.auth)
+            if not self.local:
+                self.remote.close(1013)
+                return
+            with a.wlock:
+                if len(a.links) >= WISP_LINKS_MAX:
+                    raise WSError('too many connections at once')
+                a.links.add(self)
+            threading.Thread(target=self.back, daemon=True).start()
+            while True:
+                m = self.remote.message()
+                if m is None:
+                    break
+                if m[0] == 1:
+                    with self.cond:
+                        self.acks = True
+                        self.acked += int(m[1][1:] or 0)
+                        self.cond.notify_all()
+                    continue
+                a.last_active = time.time()
+                self.local._send(2, m[1])
+        except (OSError, WSError, ValueError) as e:
+            if not self.remote:
+                log('a connection to the Wisp server here didn’t work: %s' % why(e))
+        finally:
+            self.close()
+
+    def back(self):
+        try:
+            while True:
+                m = self.local.message()
+                if m is None:
+                    break
+                if m[0] == 2:
+                    self.wait(len(m[1]))
+                    self.agent.last_active = time.time()
+                    self.remote._send(2, m[1])
+        except (OSError, WSError):
+            pass
+        finally:
+            self.close()
+
+    def wait(self, n):
+        # The Worker can't say when a proxy is slower than this computer: what it
+        # can't pass on it would have to keep, and that isn't much.
+        with self.cond:
+            now = time.time()
+            self.room, self.at = min(WISP_BURST, self.room + (now - self.at) * WISP_RATE), now
+            while not self.closed and (self.sent - self.acked > WISP_WINDOW if self.acks else self.room < 0):
+                self.cond.wait(0.5 if self.acks else min(0.5, -self.room / WISP_RATE + 0.005))
+                now = time.time()
+                self.room, self.at = min(WISP_BURST, self.room + (now - self.at) * WISP_RATE), now
+            self.room -= n
+            self.sent += n
+
+    def close(self):
+        with self.cond:
+            if self.closed:
+                return
+            self.closed = True
+            self.cond.notify_all()
+        with self.agent.wlock:
+            self.agent.links.discard(self)
+        for ws in (self.local, self.remote):
+            if ws:
+                ws.close()
+
+
+# ---------------------------------------------------------------------------
 # The agent: one connection to the Worker, many terminals
 # ---------------------------------------------------------------------------
 class Agent:
-    def __init__(self, cfg, no_pty=False, no_shell=False, no_lan=False, cloud=None):
-        self.cfg, self.no_pty, self.no_shell, self.no_lan = cfg, no_pty, no_shell, no_lan
+    def __init__(self, cfg, no_pty=False, no_shell=False, no_lan=False, no_wisp=False, cloud=None):
+        self.cfg, self.no_pty, self.no_shell, self.no_lan, self.no_wisp = cfg, no_pty, no_shell, no_lan, no_wisp
         self.cloud = cloud   # the cloud computer: {url, box, token, idle, ping}; None on your own computer
         self.ws = None
         self.sessions = {}
@@ -1866,6 +2075,13 @@ class Agent:
         self.last_active = time.time()
         self.stop = False
         self.stopping = False
+        self.ws_url = re.sub(r'^http', 'ws', cfg.get('server', '').rstrip('/'))
+        self.auth = {'Authorization': 'Bearer %s.%s' % (cfg.get('id'), cfg.get('key'))}
+        self.wisps = {}          # the Wisp servers here: port → {host, path, port, sid (of the terminal it was started in), at}
+        self.wisp_url = ''       # their address on the Worker
+        self.links = set()
+        self.wlock = threading.RLock()
+        self.trying, self.not_wisp, self.told = set(), {}, {}
 
     def send(self, obj, wait=-1):
         ws = self.ws
@@ -1919,6 +2135,14 @@ class Agent:
             self.last_active = time.time()
         if t == 'ask':
             threading.Thread(target=self.answer, args=(m,), daemon=True).start()
+            return
+        if t == 'wisp-open':
+            cid = str(m.get('id') or '')
+            if not self.no_wisp and re.fullmatch(r'[a-f0-9]{32}', cid):
+                threading.Thread(target=WispLink(self).run, args=(cid, str(m.get('p') or '')[:60]), daemon=True).start()
+            return
+        if t == 'wisp':
+            self.wisp_named(str(m.get('url') or '')[:300], bool(m.get('drop')))
             return
         if t == 'shutdown':
             threading.Thread(target=self.cloud_stop, args=(bool(m.get('save')), 'the console asked'), daemon=True).start()
@@ -2014,6 +2238,10 @@ class Agent:
                 result = tools()
             elif op == 'plan':
                 result = plan(args)
+            elif op in ('wisp', 'wisp-stop'):
+                if self.no_wisp:
+                    raise ValueError('Wisp servers are turned off on this computer (--no-wisp).')
+                result = self.wisp_stop() if op == 'wisp-stop' else self.wisp_state(args)
             elif op == 'save':
                 if not self.cloud:
                     raise ValueError('Only the cloud computer saves itself: your own computer keeps its files anyway.')
@@ -2023,6 +2251,152 @@ class Agent:
             self.send({'t': 'answer', 'id': m.get('id'), 'ok': True, 'result': result})
         except Exception as e:  # noqa: BLE001 (any failure goes back as text)
             self.send({'t': 'answer', 'id': m.get('id'), 'ok': False, 'error': str(e)[:500] or e.__class__.__name__})
+
+    # -- Wisp servers --
+    def wisp_spotted(self, port, s):
+        with self.wlock:
+            if port in self.trying or len(self.trying) >= 4 or time.time() < self.not_wisp.get(port, 0):
+                return
+            self.trying.add(port)
+        threading.Thread(target=self.wisp_try, args=(port, s), daemon=True).start()
+
+    def wisp_try(self, port, s):
+        # (It may say so a moment before it does listen.)
+        try:
+            until = time.time() + 20
+            while s.alive and not self.stop and time.time() < until:
+                at = wisp_check(port)
+                if at:
+                    self.wisp_found(port, at, s)
+                    return
+                if at is not None:
+                    self.not_wisp[port] = time.time() + 5
+                    return
+                time.sleep(0.4)
+        finally:
+            with self.wlock:
+                self.trying.discard(port)
+
+    def wisp_found(self, port, at, s=None):
+        with self.wlock:
+            was = self.wisps.get(port) or {}
+            self.wisps[port] = dict(at, port=port, sid=s.sid if s else was.get('sid', ''), at=time.time() if s or not was else was['at'])
+        if not was:
+            log('a Wisp server is running here on port %d' % port)
+        self.wisp_tell()
+        if s:
+            self.wisp_say(port, s)
+
+    def wisp_say(self, port, s, new=False):
+        # In the terminal it was started in, under what it printed itself.
+        with self.wlock:
+            url = self.wisp_url
+            if not url or (not new and time.time() - self.told.get((port, s.sid), 0) < 8):
+                return
+            self.told[(port, s.sid)] = time.time()
+        s.say('\r\n\x1b[1;32m● %s\x1b[0m Use this address in the Proxy instead of 127.0.0.1:%d:\r\n\r\n\x1b[1m%s\x1b[0m\r\n\r\n'
+              '\x1b[2mIt works while this server runs. Whoever has the address can browse through this computer’s internet.\x1b[0m\r\n\r\n'
+              % ('Your Wisp server has a new address.' if new else 'Your Wisp server is online.', port, url))
+
+    def wisp_named(self, url, drop):
+        with self.wlock:
+            was, self.wisp_url = self.wisp_url, url
+            mine = [(w['port'], w['sid']) for w in self.wisps.values() if w['sid']]
+        if drop:   # the old address was given up: whoever used it is cut off
+            self.wisp_drop()
+        if url and url != was:
+            for port, sid in mine:
+                s = self.sessions.get(sid)
+                if s and s.alive:
+                    self.wisp_say(port, s, bool(was))
+
+    def wisp_drop(self):
+        with self.wlock:
+            links = list(self.links)
+        for k in links:
+            threading.Thread(target=k.close, daemon=True).start()
+
+    def wisp_list(self):
+        with self.wlock:
+            return [{'port': w['port'], 'sid': w['sid'], 'at': int(w['at'] * 1000)} for w in sorted(self.wisps.values(), key=lambda w: -w['at'])]
+
+    def wisp_tell(self):
+        self.send({'t': 'wisp', 'list': self.wisp_list()})
+
+    def wisp_dial(self, proto):
+        """A connection to the Wisp server started last, or None."""
+        with self.wlock:
+            wisps = sorted(self.wisps.values(), key=lambda w: -w['at'])
+        for w in wisps:
+            try:
+                return WebSocket.connect('ws://%s:%d%s' % ('[%s]' % w['host'] if ':' in w['host'] else w['host'], w['port'], w['path']),
+                                         {'Sec-WebSocket-Protocol': proto} if proto else None, timeout=5)
+            except (OSError, WSError):
+                self.wisp_gone(w)
+        return None
+
+    def wisp_gone(self, w):
+        with self.wlock:
+            if self.wisps.get(w['port']) is not w:
+                return
+            del self.wisps[w['port']]
+        log('the Wisp server on port %d has stopped' % w['port'])
+        s = self.sessions.get(w['sid'])
+        if s and s.detached_at:   # its terminal stayed open for it: from now on, only as long as any other
+            s.detached_at = time.time()
+        self.wisp_tell()
+
+    def wisp_in(self, s):
+        with self.wlock:
+            return any(w['sid'] == s.sid for w in self.wisps.values())
+
+    def wisp_state(self, args):
+        """What runs here (also one started outside the console), or how to start one."""
+        port, kind = int(args.get('port') or 0), str(args.get('kind') or '')
+        with self.wlock:
+            known = set(self.wisps)
+        for p in dict.fromkeys(([port] if port else []) + list(WISP_PORTS)):
+            if 0 < p < 65536 and p not in known and not port_free('127.0.0.1', p):
+                at = wisp_check(p, 2.0)
+                if at:
+                    self.wisp_found(p, at)
+        out = {'url': self.wisp_url, 'list': self.wisp_list()}
+        if args.get('start') and not out['list']:
+            out['cmd'] = wisp_start(kind, port)
+        return out
+
+    def wisp_stop(self):
+        with self.wlock:
+            wisps = list(self.wisps.values())
+        mine = [(w, self.sessions.get(w['sid'])) for w in wisps]
+        for w, s in mine:
+            if s and s.alive:
+                s.write('\x03')
+        until = time.time() + 5
+        while time.time() < until and any(s and s.alive and not port_free(w['host'], w['port']) for w, s in mine):
+            time.sleep(0.2)
+        for w, s in mine:
+            if s and s.alive and not port_free(w['host'], w['port']):
+                s.kill()   # (it doesn't listen to Ctrl+C, or runs in the background there)
+                time.sleep(1)
+            if port_free(w['host'], w['port']):
+                self.wisp_gone(w)
+        return {'stopped': [w['port'] for w in wisps if w['port'] not in self.wisps], 'left': [w['port'] for w in wisps if w['port'] in self.wisps]}
+
+    def wisp_watch(self):
+        beat = 0
+        while not self.stop:
+            time.sleep(3)
+            for w in list(self.wisps.values()):
+                if port_free(w['host'], w['port']):
+                    self.wisp_gone(w)
+            if time.time() - beat > 25:   # so nothing on the way forgets a connection that is quiet
+                beat = time.time()
+                for k in list(self.links):
+                    try:
+                        k.remote._send(0x9, b'', 1)
+                    except (OSError, WSError):
+                        k.close()
 
     # -- the cloud computer --
     def cloud_post(self, path, timeout=30):
@@ -2080,7 +2454,7 @@ class Agent:
             time.sleep(30)
             now = time.time()
             with self.slock:
-                old = [s for s in self.sessions.values() if s.detached_at and now - s.detached_at > KEEP_DETACHED_S]
+                old = [s for s in self.sessions.values() if s.detached_at and now - s.detached_at > KEEP_DETACHED_S and not self.wisp_in(s)]
             for s in old:
                 log('terminal %s closed: nobody looked at it for %d minutes' % (s.sid[:6], KEEP_DETACHED_S // 60))
                 s.kill()
@@ -2095,6 +2469,7 @@ class Agent:
             now = time.time()
             if now - self.last_heard > QUIET_S:
                 log('the connection went quiet; connecting again')
+                self.wisp_drop()   # (theirs went the same way)
                 ws.close()
                 return
             if now - asked >= 20:
@@ -2105,13 +2480,15 @@ class Agent:
         threading.Thread(target=self.reaper, daemon=True).start()
         if self.cloud:
             threading.Thread(target=self.cloud_keeper, daemon=True).start()
+        if not self.no_wisp:
+            threading.Thread(target=self.wisp_watch, daemon=True).start()
         server = self.cfg['server'].rstrip('/')
-        url = re.sub(r'^http', 'ws', server) + '/term/agent'
+        url = self.ws_url + '/term/agent'
         delay = 1
         first = True
         while not self.stop:
             try:
-                ws = WebSocket.connect(url, {'Authorization': 'Bearer %s.%s' % (self.cfg['id'], self.cfg['key'])})
+                ws = WebSocket.connect(url, self.auth)
             except WSError as e:
                 if e.status in (401, 403):
                     log('the Worker said no: %s' % (e.body or e))
@@ -2134,6 +2511,8 @@ class Agent:
                 threading.Thread(target=lambda: lan_blocked() and log(LAN_BLOCKED), daemon=True).start()
             first = False
             self.hello()
+            if self.wisps:
+                self.wisp_tell()
             threading.Thread(target=self.heartbeat, args=(ws,), daemon=True).start()
             # Terminals that were open come back to whoever opens them again.
             try:
@@ -2184,7 +2563,8 @@ def install(cfg_path):
         unit = os.path.join(unit_dir, 'saints-agent.service')
         with open(unit, 'w') as f:
             f.write('[Unit]\nDescription=Saints Service agent\nAfter=network-online.target\n\n[Service]\nExecStart=%s %s --config %s\nRestart=always\nRestartSec=10\n\n[Install]\nWantedBy=default.target\n' % (py, script, cfg_path))
-        ok = subprocess.run(['systemctl', '--user', 'daemon-reload']).returncode == 0 and subprocess.run(['systemctl', '--user', 'enable', '--now', 'saints-agent']).returncode == 0
+        ok = subprocess.run(['systemctl', '--user', 'daemon-reload']).returncode == 0 and subprocess.run(['systemctl', '--user', 'enable', 'saints-agent']).returncode == 0 \
+            and subprocess.run(['systemctl', '--user', 'restart', 'saints-agent']).returncode == 0   # (restart: an older one may be running)
         log('installed %s%s' % (unit, '' if ok else ' (systemctl didn’t start it: start it with  systemctl --user start saints-agent)'))
         log('to keep it running while you are logged out:  loginctl enable-linger %s' % getpass.getuser())
     elif MAC:
@@ -2268,6 +2648,7 @@ def main():
     ap.add_argument('--forget', action='store_true', help='delete this computer’s key from this computer')
     ap.add_argument('--no-shell', action='store_true', help='no terminals: only the network scan and requests to devices')
     ap.add_argument('--no-lan', action='store_true', help='no network scan and no requests to devices: only terminals')
+    ap.add_argument('--no-wisp', action='store_true', help='no wss:// address for a Wisp server started in a terminal here')
     ap.add_argument('--no-pty', action='store_true', help=argparse.SUPPRESS)
     ap.add_argument('--scan', action='store_true', help='scan the home network here and print what was found, then stop')
     ap.add_argument('--json', action='store_true', help='with --scan: print the result as JSON (for programs, and for Claude Code on this computer)')
@@ -2342,7 +2723,7 @@ def main():
     if a.install:
         install(a.config)
         return 0
-    agent = Agent(cfg, no_pty=a.no_pty, no_shell=a.no_shell, no_lan=a.no_lan)
+    agent = Agent(cfg, no_pty=a.no_pty, no_shell=a.no_shell, no_lan=a.no_lan, no_wisp=a.no_wisp)
     try:
         return agent.run()
     except KeyboardInterrupt:

@@ -11,6 +11,24 @@ list (rounds 1–3) was finished and pushed.
 ## 0. Read this first
 
 ### Status right now
+- **A Wisp server of one's own with a wss:// address; the file's Proxy without fullscreen (2026-12-29)**,
+  on branch `claude/wisp-wss-address`. README: "A Wisp server of your own" (#own-wisp), "Proxy".
+  - `web/wisp.js`: the address `/wisp/<agent id><secret>/` and `WispLink`, the relay. One
+    `TermHub` instance per connection (`w:<agent>:<id>`; the same class, so no migration, which
+    would break preview builds). The secrets are in the account's hub (storage key `wisp`).
+  - Agent 1.3.0: `Session.spot` (what a terminal prints) → `wisp_check` (the port's first
+    message) → `wisp_tell`; ops `wisp`, `wisp-stop`; `WispLink` in the agent connects out to
+    `/term/wisp?c=` when the hub says `wisp-open`. A terminal with a running server isn't
+    ended after 15 minutes. Needs the agent downloaded again on the computer.
+  - A Durable Object isn't told when what it sends isn't read, so the proxy counts what it
+    has received ("a<bytes>", text) and the agent keeps 8 MB on the way; other clients get
+    4 MB/s after the first 32 MB. The console adds the counting by wrapping `window.WebSocket`
+    for that one address (`wispSock`), only in the file: the engine (`web/proxy/`) is unchanged.
+  - Proxy tab: `pxNeedsFs` is false in the file; the setting is `.gpx-wisp` (`wispSheet`,
+    `wispUse`), moved into the about:blank window when that has the browser.
+  - Not tried: a real Mac, the real cloud computer, the deployed Worker.
+  - Tests: `tests/wisp.test.mjs`; `own-computer.mjs wisp`. Don't run `offline-proxy.mjs` beside
+    others: it puts a file in `proxy-dist/`, and Wrangler restarts every running test Worker.
 - **Terminal: typing that stopped, and select/copy/paste (2026-12-29)**,
   pushed to `main` when the owner said so. README: "Select, copy and paste" (#own-computer). The owner's words:
   on the Mac mini "after one command … it won't let me type anything".
