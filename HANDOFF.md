@@ -29,9 +29,9 @@ list (rounds 1–3) was finished and pushed.
   - Privacy: places are asked for only while the view is open, kept in memory only, never logged. Audit: `term_focus`, no names.
     Reading never marks as read; that is a button, and Mute says first when it would.
   - Tests: `tests/texts-more.test.mjs`, `own-computer.mjs places`, with `tests/fixtures/mac-screen.py` as the Mac's screen.
-    `tests/mac/real-mac.py` on GitHub's Macs (no Apple Account there). 26.7.3: muting and unmuting people and groups in the
-    Messages app (3-4 s each), Mark as read, giving the front back, the set-up, Focus on/off with a custom one, maps. 27.0.1: reading,
-    maps, Focus; muting there is still to be seen (GitHub had no such Mac free).
+    `tests/mac/real-mac.py` on GitHub's Macs (no Apple Account there) passes on 26.7.3 and 27.0.1: muting and unmuting
+    people and groups in the Messages app (3-4 s each), Mark as read, giving the front back, the set-up, Focus on/off with a
+    custom one, maps. (On 27 the set-up's sending step can't be allowed there.) It waits in GitHub's queue for some minutes.
     Only the owner's Mac can show: a signed-in Find My list and the shortcut's Add button.
 - **The owner's iMessage and SMS through their Mac (2026-12-29)**,
   pushed to `main` when the owner said so. README: "Your texts, through your Mac" (#texts). The owner's words: "access my messages
