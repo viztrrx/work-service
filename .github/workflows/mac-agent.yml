@@ -1,0 +1,21 @@
+name: Agent on a real Mac
+# The agent's Mac parts (web/term.js, "texts") on GitHub's macOS machines. No secrets, no
+# accounts: everything there is made up.
+on:
+  push:
+    branches: ['claude/**']
+    paths: ['agent/saints-agent.py', 'tests/mac/**', '.github/workflows/mac-agent.yml']
+permissions:
+  contents: read
+jobs:
+  mac:
+    strategy:
+      fail-fast: false
+      matrix: { os: [macos-26, macos-15] }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - name: Look
+        run: /usr/bin/python3 tests/mac/probe.py

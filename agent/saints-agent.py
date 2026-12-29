@@ -2324,6 +2324,215 @@ class TextsError(Exception):
         self.more = more
 
 
+# -- what another app shows, and pressing its buttons --
+class Seen:
+    """Something another app shows (a window, a list, a button), through macOS's Accessibility: the
+    way screen readers do it, with that permission. Plain functions of Apple's own libraries."""
+    ax = cf = None
+    words = {}
+
+    @classmethod
+    def load(cls):
+        global ctypes
+        import ctypes
+        if cls.ax:
+            return
+        cf = ctypes.CDLL('/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation')
+        ax = ctypes.CDLL('/System/Library/Frameworks/ApplicationServices.framework/ApplicationServices')
+        p, n = ctypes.c_void_p, ctypes.c_long
+        for lib, name, takes, gives in (
+                (cf, 'CFRetain', [p], p), (cf, 'CFRelease', [p], None), (cf, 'CFGetTypeID', [p], ctypes.c_ulong), (cf, 'CFEqual', [p, p], ctypes.c_ubyte), (cf, 'CFHash', [p], ctypes.c_ulong),
+                (cf, 'CFStringGetTypeID', [], ctypes.c_ulong), (cf, 'CFArrayGetTypeID', [], ctypes.c_ulong), (cf, 'CFBooleanGetTypeID', [], ctypes.c_ulong), (cf, 'CFNumberGetTypeID', [], ctypes.c_ulong),
+                (cf, 'CFStringCreateWithCString', [p, ctypes.c_char_p, ctypes.c_uint32], p), (cf, 'CFStringGetLength', [p], n), (cf, 'CFStringGetCString', [p, ctypes.c_char_p, n, ctypes.c_uint32], ctypes.c_ubyte),
+                (cf, 'CFArrayGetCount', [p], n), (cf, 'CFArrayGetValueAtIndex', [p, n], p), (cf, 'CFBooleanGetValue', [p], ctypes.c_ubyte), (cf, 'CFNumberGetValue', [p, n, p], ctypes.c_ubyte),
+                (cf, 'CFDictionaryCreate', [p, p, p, n, p, p], p),
+                (ax, 'AXUIElementGetTypeID', [], ctypes.c_ulong), (ax, 'AXIsProcessTrusted', [], ctypes.c_ubyte), (ax, 'AXIsProcessTrustedWithOptions', [p], ctypes.c_ubyte),
+                (ax, 'AXUIElementCreateApplication', [ctypes.c_int], p), (ax, 'AXUIElementCreateSystemWide', [], p), (ax, 'AXUIElementSetMessagingTimeout', [p, ctypes.c_float], ctypes.c_int),
+                (ax, 'AXUIElementCopyAttributeValue', [p, p, p], ctypes.c_int), (ax, 'AXUIElementSetAttributeValue', [p, p, p], ctypes.c_int), (ax, 'AXUIElementCopyActionNames', [p, p], ctypes.c_int),
+                (ax, 'AXUIElementPerformAction', [p, p], ctypes.c_int), (ax, 'AXUIElementGetPid', [p, p], ctypes.c_int)):
+            f = getattr(lib, name)
+            f.argtypes, f.restype = takes, gives
+        cls.cf, cls.ax = cf, ax
+
+    @classmethod
+    def text(cls, s):
+        """A word for Apple's functions. The few there are stay for as long as this runs."""
+        if s not in cls.words:
+            cls.words[s] = cls.cf.CFStringCreateWithCString(None, s.encode('utf-8'), 0x08000100)
+        return cls.words[s]
+
+    @classmethod
+    def allowed(cls, ask=False):
+        """May this program do this? With ask, macOS puts it in the list in System Settings and says so on the screen."""
+        cls.load()
+        if not ask:
+            return bool(cls.ax.AXIsProcessTrusted())
+        key = (ctypes.c_void_p * 1)(cls.text('AXTrustedCheckOptionPrompt'))
+        yes = (ctypes.c_void_p * 1)(ctypes.c_void_p.in_dll(cls.cf, 'kCFBooleanTrue').value)
+        how = [ctypes.byref(ctypes.c_char.in_dll(cls.cf, x)) for x in ('kCFTypeDictionaryKeyCallBacks', 'kCFTypeDictionaryValueCallBacks')]
+        return bool(cls.ax.AXIsProcessTrustedWithOptions(cls.cf.CFDictionaryCreate(None, key, yes, 1, *how)))
+
+    @classmethod
+    def app(cls, pid):
+        cls.load()
+        return cls(cls.ax.AXUIElementCreateApplication(pid), True)
+
+    @classmethod
+    def front(cls):
+        """The app in front, or None."""
+        cls.load()
+        a = cls(cls.ax.AXUIElementCreateSystemWide(), True).get('AXFocusedApplication')
+        return a if isinstance(a, cls) else None
+
+    def __init__(self, ref, mine=False):
+        self.ref = ref if mine else self.cf.CFRetain(ref)
+        self.ax.AXUIElementSetMessagingTimeout(self.ref, 2.0)
+
+    def __del__(self):
+        if self.ref:
+            self.cf.CFRelease(self.ref)
+            self.ref = None
+
+    def __eq__(self, other):
+        return isinstance(other, Seen) and bool(self.cf.CFEqual(self.ref, other.ref))
+
+    def __hash__(self):
+        return self.cf.CFHash(self.ref)
+
+    def pid(self):
+        n = ctypes.c_int(0)
+        return n.value if self.ax.AXUIElementGetPid(self.ref, ctypes.byref(n)) == 0 else 0
+
+    def value(self, v):
+        cf, kind = self.cf, self.cf.CFGetTypeID(v)
+        if kind == cf.CFStringGetTypeID():
+            size = cf.CFStringGetLength(v) * 4 + 1
+            b = ctypes.create_string_buffer(size)
+            return b.value.decode('utf-8', 'replace') if cf.CFStringGetCString(v, b, size, 0x08000100) else ''
+        if kind == cf.CFBooleanGetTypeID():
+            return bool(cf.CFBooleanGetValue(v))
+        if kind == cf.CFNumberGetTypeID():
+            d = ctypes.c_double(0)
+            return d.value if cf.CFNumberGetValue(v, 13, ctypes.byref(d)) else 0
+        if kind == cf.CFArrayGetTypeID():
+            return [self.value(cf.CFArrayGetValueAtIndex(v, i)) for i in range(cf.CFArrayGetCount(v))]
+        return type(self)(v) if kind == self.ax.AXUIElementGetTypeID() else None
+
+    def get(self, name):
+        v = ctypes.c_void_p()
+        if self.ax.AXUIElementCopyAttributeValue(self.ref, self.text(name), ctypes.byref(v)) != 0 or not v.value:
+            return None
+        try:
+            return self.value(v.value)
+        finally:
+            self.cf.CFRelease(v.value)
+
+    def set(self, name):
+        return self.ax.AXUIElementSetAttributeValue(self.ref, self.text(name), ctypes.c_void_p.in_dll(self.cf, 'kCFBooleanTrue').value) == 0
+
+    def actions(self):
+        v = ctypes.c_void_p()
+        if self.ax.AXUIElementCopyActionNames(self.ref, ctypes.byref(v)) != 0 or not v.value:
+            return []
+        try:
+            return self.value(v.value)
+        finally:
+            self.cf.CFRelease(v.value)
+
+    def do(self, action='AXPress'):
+        return self.ax.AXUIElementPerformAction(self.ref, self.text(action)) == 0
+
+    def kids(self):
+        return [k for k in self.get('AXChildren') or [] if isinstance(k, Seen)]
+
+    def walk(self, most=6000, deep=40):
+        """Everything in it, itself first."""
+        line = [(self, 0)]
+        while line and most > 0:
+            el, d = line.pop()
+            most -= 1
+            yield el
+            if d < deep:
+                line += [(k, d + 1) for k in reversed(el.kids())]
+
+    def label(self):
+        for name in ('AXDescription', 'AXTitle', 'AXValue'):
+            v = self.get(name)
+            if isinstance(v, str) and v:
+                return v
+        return ''
+
+
+# Finds addresses and draws maps with the Mac's own Maps. It reads one question
+# (JSON) and prints one answer. Compiled on the Mac, like the little app.
+MAPS_M = r'''#import <AppKit/AppKit.h>
+#import <CoreLocation/CoreLocation.h>
+#import <Foundation/Foundation.h>
+#import <MapKit/MapKit.h>
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+static BOOL until(double seconds, BOOL (^done)(void)) {
+  NSDate *end = [NSDate dateWithTimeIntervalSinceNow:seconds];
+  while (!done() && [end timeIntervalSinceNow] > 0)
+    [[NSRunLoop currentRunLoop] runMode:NSDefaultRunLoopMode beforeDate:[NSDate dateWithTimeIntervalSinceNow:0.05]];
+  return done();
+}
+static double num(id x) { return [x isKindOfClass:[NSNumber class]] ? [x doubleValue] : 0; }
+int main(void) {
+  @autoreleasepool {
+    NSData *in = [[NSFileHandle fileHandleWithStandardInput] readDataToEndOfFile];
+    NSDictionary *q = [NSJSONSerialization JSONObjectWithData:in options:0 error:nil];
+    if (![q isKindOfClass:[NSDictionary class]]) return 64;
+    NSMutableDictionary *out = [NSMutableDictionary dictionary];
+    [NSApplication sharedApplication];
+    if ([q[@"find"] isKindOfClass:[NSArray class]]) {
+      NSMutableArray *found = [NSMutableArray array];
+      for (NSString *where in q[@"find"]) {
+        __block BOOL done = NO;
+        __block CLPlacemark *at = nil;
+        __block NSError *bad = nil;
+        CLGeocoder *g = [CLGeocoder new];
+        [g geocodeAddressString:[where description] completionHandler:^(NSArray<CLPlacemark *> *marks, NSError *e) { at = marks.firstObject; bad = e; done = YES; }];
+        until(12, ^{ return done; });
+        if (at.location) [found addObject:@[@(at.location.coordinate.latitude), @(at.location.coordinate.longitude)]];
+        else { [found addObject:[NSNull null]]; if (bad) out[@"why"] = [NSString stringWithFormat:@"%@ %ld", bad.domain, (long)bad.code]; }
+      }
+      out[@"found"] = found;
+    }
+    if ([q[@"to"] isKindOfClass:[NSString class]]) {
+      CLLocationCoordinate2D mid = CLLocationCoordinate2DMake(num(q[@"lat"]), num(q[@"lon"]));
+      double w = num(q[@"w"]), h = num(q[@"h"]), span = num(q[@"span"]);
+      MKMapSnapshotOptions *o = [MKMapSnapshotOptions new];
+      o.size = NSMakeSize(w, h);
+      o.region = MKCoordinateRegionMakeWithDistance(mid, span * h / w, span);
+      o.appearance = [NSAppearance appearanceNamed:[q[@"dark"] boolValue] ? NSAppearanceNameDarkAqua : NSAppearanceNameAqua];
+      __block BOOL done = NO;
+      __block MKMapSnapshot *shot = nil;
+      __block NSError *bad = nil;
+      MKMapSnapshotter *s = [[MKMapSnapshotter alloc] initWithOptions:o];
+      [s startWithQueue:dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0) completionHandler:^(MKMapSnapshot *m, NSError *e) { shot = m; bad = e; done = YES; }];
+      until(25, ^{ return done; });
+      NSBitmapImageRep *rep = shot ? [NSBitmapImageRep imageRepWithData:[shot.image TIFFRepresentation]] : nil;
+      NSData *jpg = [rep representationUsingType:NSBitmapImageFileTypeJPEG properties:@{NSImageCompressionFactor: @0.72}];
+      if ([jpg writeToFile:q[@"to"] atomically:YES]) {
+        NSMutableArray *pins = [NSMutableArray array];
+        for (NSArray *c in q[@"pins"]) {
+          NSPoint a = [shot pointForCoordinate:CLLocationCoordinate2DMake(num(c[0]), num(c[1]))];
+          [pins addObject:@[@(a.x), @(a.y)]];
+        }
+        NSPoint m = [shot pointForCoordinate:mid], n = [shot pointForCoordinate:CLLocationCoordinate2DMake(mid.latitude + 0.0005, mid.longitude + 0.0005)];
+        out[@"pins"] = pins;
+        out[@"mid"] = @[@(m.x), @(m.y)];
+        out[@"per"] = @[@((n.x - m.x) / 0.0005), @((n.y - m.y) / 0.0005)];
+        out[@"size"] = @[@(rep.pixelsWide), @(rep.pixelsHigh)];
+      } else out[@"why"] = bad ? [NSString stringWithFormat:@"%@ %ld", bad.domain, (long)bad.code] : @"no picture";
+    }
+    [[NSFileHandle fileHandleWithStandardOutput] writeData:[NSJSONSerialization dataWithJSONObject:out options:0 error:nil]];
+  }
+  return 0;
+}
+'''
+
+
 def typed_text(blob):
     """The text in a message's attributedBody (Apple's typedstream), where newer Macs keep it."""
     b = bytes(blob or b'')
