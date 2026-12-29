@@ -20,7 +20,9 @@ or delete that file. Every terminal that opens is printed here.
 
 A Wisp server (what the console's Proxy connects through) that you start in one
 of those terminals, with Node or Python, gets a wss:// address on the Worker, so
-it can be used from anywhere; --no-wisp turns that off.
+it can be used from anywhere; --no-wisp turns that off. It runs until you shut it
+down: closing its terminal doesn't end it, and when it ends by itself (a crash,
+this computer restarted, a newer agent) it is started again.
 
 Needs Python 3.8 or newer and nothing else. Linux, macOS and Raspberry Pi OS
 have real terminals; on Windows install "pywinpty" (pip install pywinpty) for
@@ -58,7 +60,7 @@ import urllib.parse
 import urllib.request
 import zlib
 
-VERSION = '1.3.0'
+VERSION = '1.4.0'
 DEFAULT_SERVER = ''
 WINDOWS = os.name == 'nt'
 MAC = sys.platform == 'darwin'
@@ -71,6 +73,8 @@ SESSIONS_MAX = 8
 CLOUD_PING_S = 240              # the cloud computer tells its Worker it's in use this often
 CLOUD_IDLE_MIN = 30             # and saves itself and stops after this long with nothing happening
 WISP_PORTS = (5001, 6001)       # where Wisp servers listen unless told otherwise: Node's, Python's
+WISP_AGAIN_S = (3, 10, 30, 60, 120, 300)   # between tries to start one again that ended by itself
+WISP_STARTS_S = 120             # how long one may take to start (npx downloads it the first time)
 WISP_LINKS_MAX = 40             # connections to one at a time (a browser needs one or two)
 WISP_WINDOW = 8 * 1024 * 1024   # on its way to a proxy that says what it has received
 WISP_BURST, WISP_RATE = 32 * 1024 * 1024, 4 * 1024 * 1024   # to one that doesn't: this much at once, then this much a second
@@ -406,7 +410,8 @@ class Session:
     """One shell, in a pseudo-terminal: what programs such as claude, vim or
     htop need to draw, read keys one at a time and know the window's size."""
 
-    def __init__(self, agent, sid, client, cols, rows, cmd):
+    def __init__(self, agent, sid, client, cols, rows, cmd, again=0):
+        self.again = again   # not a shell: only runs cmd, a Wisp server started again (the how manieth try: wisp_again), and ends with it
         self.agent, self.sid, self.client = agent, sid, client
         self.cols, self.rows = max(2, min(500, int(cols or 80))), max(1, min(300, int(rows or 24)))
         self.cmd = cmd or ''
@@ -426,6 +431,9 @@ class Session:
         self.in_cond = threading.Condition()
         self.stuck = 0   # since when the program hasn't been reading
         self.tail = ''   # the line being printed, looked at for a Wisp server's (spot)
+        if again:
+            self.detached_at = time.time()
+            self.emit('\x1b[2mStarted again by the agent, because the server had ended by itself:\x1b[0m\r\n%s\r\n' % self.cmd)
         self.start()
 
     # -- starting --
@@ -446,19 +454,27 @@ class Session:
         elif self.agent.no_pty:
             self.start_pipes([shell, '-i'], env, home)
         else:
+            argv = ['-' + os.path.basename(shell)]
+            if self.again:
+                # With what your shell sets up when it starts (the PATH that has node). Every
+                # second try without the part for people: it may ask something, and nobody's there.
+                if os.path.basename(shell) in ('bash', 'zsh', 'fish', 'ksh'):
+                    argv = [shell, '-lic' if self.again % 2 else '-lc', self.cmd]
+                else:
+                    shell, argv = '/bin/sh', ['/bin/sh', '-c', self.cmd]
             pid, fd = pty.fork()
             if pid == 0:   # the child: becomes the shell
                 try:
                     fcntl.ioctl(0, termios.TIOCSWINSZ, struct.pack('HHHH', self.rows, self.cols, 0, 0))
                     os.chdir(home)
-                    os.execvpe(shell, ['-' + os.path.basename(shell)], env)
+                    os.execvpe(shell, argv, env)
                 finally:
                     os._exit(127)
             self.pid, self.fd = pid, fd
             os.set_blocking(fd, False)
         threading.Thread(target=self.pump, daemon=True).start()
         threading.Thread(target=self.feed, daemon=True).start()
-        if self.cmd:
+        if self.cmd and not (self.again and self.mode == 'pty'):
             threading.Thread(target=self.type_cmd, daemon=True).start()
 
     def type_cmd(self):
@@ -499,8 +515,11 @@ class Session:
     def pump(self):
         while True:
             with self.lock:
+                since = time.time()
                 while self.client and self.sent - self.acked > UNACKED_MAX and self.alive:
                     self.lock.wait(1)
+                    if time.time() - since > 10 and self.agent.wisp_in(self):
+                        self.detach()   # (a laptop that went to sleep: a Wisp server doesn't wait for it. It asks for the terminal again when it's back)
             if self.mode == 'pty':
                 try:
                     r, _, _ = select.select([self.fd], [], [], 1)
@@ -599,6 +618,8 @@ class Session:
         Ctrl+C with them."""
         if not self.alive or not text:
             return
+        if '\x03' in text or '\x1c' in text:
+            self.agent.wisp_halt(self)
         with self.in_cond:
             stop = text in ('\x03', '\x1c') and self.stuck and time.time() - self.stuck > 0.3
             if stop:   # as a terminal does it: what waits is thrown away, the program is told
@@ -1940,14 +1961,19 @@ def wisp_check(port, timeout=3.0):
 
 def port_free(host, port):
     """Nothing listens there any more. Found out without connecting, which the server would print."""
-    with socket.socket(socket.AF_INET6 if ':' in host else socket.AF_INET, socket.SOCK_STREAM) as k:
-        if sys.platform.startswith('linux'):   # (else a connection it just closed looks like a server; on a Mac this would hide one)
-            k.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    def taken(at, again):
         try:
-            k.bind((host, port))
-            return True
-        except OSError:
-            return False
+            with socket.socket(socket.AF_INET6 if ':' in at else socket.AF_INET, socket.SOCK_STREAM) as k:
+                if again:
+                    k.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+                k.bind((at, port))
+        except OSError as e:
+            return at == host or e.errno == errno.EADDRINUSE
+    if WINDOWS or sys.platform.startswith('linux'):
+        return not taken(host, not WINDOWS)
+    # A Mac: connections that a server closed hold its port for a while after it ended. SO_REUSEADDR
+    # looks past those, but also past a server that listens on all addresses, so these are asked too.
+    return not taken(host, False) or not any(taken(at, True) for at in (host, '0.0.0.0', '::'))
 
 
 def wisp_start(kind='', port=0):
@@ -1975,6 +2001,78 @@ def wisp_start(kind='', port=0):
             return '%s -m venv ~/.saints-wisp && ~/.saints-wisp/bin/pip install -q wisp-python && %s' % (c, run)
     raise ValueError(('Python’s Wisp server needs Python 3.11 or newer, and this computer has %s. ' % platform.python_version() if kind == 'python'
                       else 'A Wisp server needs Node, or Python 3.11 or newer. ') + 'Get Node: get node')
+
+
+def listeners(port):
+    """The processes that listen on this port here (of those this user may see)."""
+    if WINDOWS:
+        return []
+    if not sys.platform.startswith('linux'):
+        said = run_quiet([shutil.which('lsof') or '/usr/sbin/lsof', '-nP', '-t', '-iTCP:%d' % port, '-sTCP:LISTEN'], 10)
+        return [int(p) for p in said.split() if p.isdigit()]
+    want = set()
+    for f in ('/proc/net/tcp', '/proc/net/tcp6'):
+        try:
+            with open(f) as h:
+                for r in (line.split() for line in h.read().splitlines()[1:]):
+                    if r[3] == '0A' and int(r[1].rsplit(':', 1)[1], 16) == port:
+                        want.add('socket:[%s]' % r[9])
+        except (OSError, ValueError, IndexError):
+            pass
+    pids = []
+    for d in glob.glob('/proc/[0-9]*/fd') if want else []:
+        try:
+            if any(os.readlink(os.path.join(d, n)) in want for n in os.listdir(d)):
+                pids.append(int(d.split('/')[2]))
+        except OSError:
+            continue
+    return pids
+
+
+def mac_args(raw):
+    """The arguments in what macOS answers to KERN_PROCARGS2: how many, the
+    program's path, zeros, then each of them (and after them the environment)."""
+    n = struct.unpack('i', raw[:4])[0]
+    rest = raw[4:].split(b'\0', 1)[1].lstrip(b'\0')
+    return [a.decode('utf-8', 'surrogateescape') for a in rest.split(b'\0')[:n]]
+
+
+def program_of(pid):
+    """What this process was started with, and in which folder: (args, folder)."""
+    if sys.platform.startswith('linux'):
+        try:
+            with open('/proc/%d/cmdline' % pid, 'rb') as f:
+                args = [os.fsdecode(a) for a in f.read().split(b'\0')[:-1]]
+            return args, os.readlink('/proc/%d/cwd' % pid)
+        except OSError:
+            return [], ''
+    args = []
+    try:
+        import ctypes
+        libc, mib, size = ctypes.CDLL(None), (ctypes.c_int * 3)(1, 49, pid), ctypes.c_size_t(0)   # CTL_KERN, KERN_PROCARGS2
+        if libc.sysctl(mib, 3, None, ctypes.byref(size), None, 0) == 0 and size.value > 4:
+            buf = ctypes.create_string_buffer(size.value)
+            if libc.sysctl(mib, 3, buf, ctypes.byref(size), None, 0) == 0:
+                args = mac_args(buf.raw[:size.value])
+    except (OSError, AttributeError, ImportError, IndexError, struct.error):
+        pass
+    if not args:
+        args = run_quiet(['ps', '-ww', '-o', 'args=', '-p', str(pid)]).split()
+    cwd = re.findall(r'^n(/.*)$', run_quiet([shutil.which('lsof') or '/usr/sbin/lsof', '-a', '-p', str(pid), '-d', 'cwd', '-Fn'], 10), re.M)
+    return args, cwd[0] if cwd else ''
+
+
+def wisp_kind(args):
+    """Node's or Python's; and is it started with nothing but where it listens?
+    (Then the usual command does the same, should this one stop working.)"""
+    kind = 'python' if any(a == 'wisp.server' or a.endswith('wisp/server/__main__.py') for a in args) else 'node'
+    rest = args[args.index('wisp.server') + 1:] if 'wisp.server' in args else args[2:] if os.path.basename((args or [''])[0]) == 'node' else args[1:]
+    plain, i = True, 0
+    while i < len(rest):
+        a = rest[i].split('=', 1)
+        plain = plain and a[0] in ('--port', '-p', '--host', '-H')
+        i += 1 if len(a) > 1 else 2
+    return kind, plain
 
 
 class WispLink:
@@ -2082,6 +2180,13 @@ class Agent:
         self.links = set()
         self.wlock = threading.RLock()
         self.trying, self.not_wisp, self.told = set(), {}, {}
+        # Those to keep running until they're shut down: port → {port, kind, cmd, cwd, plain,
+        # sid, tries, next}. Kept on disk, or by the cloud Worker for the cloud computer.
+        self.keeps = {}
+        self.keep_file = ''
+        self.tell = threading.Lock()
+        self.met = False         # has it been connected yet?
+        self.coffee = None       # keeps a Mac awake while one runs (caffeinate)
 
     def send(self, obj, wait=-1):
         ws = self.ws
@@ -2198,7 +2303,10 @@ class Agent:
         elif t == 'ack':
             s.ack(m.get('n'))
         elif t == 'close':
-            s.kill()
+            if self.wisp_in(s):   # (its Wisp server is shut down with wisp stop)
+                s.detach()
+            else:
+                s.kill()
 
     def here(self, args):
         """Where the console asking is on this computer's networks; refused when it isn't on them."""
@@ -2280,12 +2388,16 @@ class Agent:
     def wisp_found(self, port, at, s=None):
         with self.wlock:
             was = self.wisps.get(port) or {}
-            self.wisps[port] = dict(at, port=port, sid=s.sid if s else was.get('sid', ''), at=time.time() if s or not was else was['at'])
+            if s and was.get('sid') == s.sid and not was.get('halt'):
+                return   # (it only printed its port again)
+            sid = s.sid if s else was.get('sid') or (self.keeps.get(port) or {}).get('sid') or ''
+            self.wisps[port] = dict(at, port=port, sid=sid if sid in self.sessions else '', at=time.time() if s or not was else was['at'])
         if not was:
             log('a Wisp server is running here on port %d' % port)
         self.wisp_tell()
         if s:
             self.wisp_say(port, s)
+            self.wisp_keep(port, s)
 
     def wisp_say(self, port, s, new=False):
         # In the terminal it was started in, under what it printed itself.
@@ -2295,7 +2407,7 @@ class Agent:
                 return
             self.told[(port, s.sid)] = time.time()
         s.say('\r\n\x1b[1;32m● %s\x1b[0m Use this address in the Proxy instead of 127.0.0.1:%d:\r\n\r\n\x1b[1m%s\x1b[0m\r\n\r\n'
-              '\x1b[2mIt works while this server runs. Whoever has the address can browse through this computer’s internet.\x1b[0m\r\n\r\n'
+              '\x1b[2mIt runs until you shut it down, also with this terminal closed. Whoever has the address can browse through this computer’s internet.\x1b[0m\r\n\r\n'
               % ('Your Wisp server has a new address.' if new else 'Your Wisp server is online.', port, url))
 
     def wisp_named(self, url, drop):
@@ -2332,7 +2444,8 @@ class Agent:
                 return WebSocket.connect('ws://%s:%d%s' % ('[%s]' % w['host'] if ':' in w['host'] else w['host'], w['port'], w['path']),
                                          {'Sec-WebSocket-Protocol': proto} if proto else None, timeout=5)
             except (OSError, WSError):
-                self.wisp_gone(w)
+                if port_free(w['host'], w['port']) or wisp_check(w['port']) == {}:   # (or it was only busy)
+                    self.wisp_gone(w)
         return None
 
     def wisp_gone(self, w):
@@ -2344,7 +2457,144 @@ class Agent:
         s = self.sessions.get(w['sid'])
         if s and s.detached_at:   # its terminal stayed open for it: from now on, only as long as any other
             s.detached_at = time.time()
+        if time.time() - w.get('halt', 0) < 30:
+            self.wisp_unkeep([w['port']])   # Ctrl+C in its terminal: you ended it
+        elif w['port'] in self.keeps and not self.stopping:
+            log('…by itself: starting it again')
+            if s and not s.again:
+                s.say('\r\n\x1b[2mThe Wisp server ended by itself, so it’s started again, in the background. “wisp stop” in the shell shuts it down.\x1b[0m\r\n')
         self.wisp_tell()
+
+    # -- …kept running until it's shut down --
+    def wisp_halt(self, s):
+        with self.wlock:
+            for w in self.wisps.values():
+                if w['sid'] == s.sid:
+                    w['halt'] = time.time()
+
+    def wisp_keep(self, port, s):
+        """From now on it runs until it's shut down (wisp stop, or Ctrl+C in its terminal)."""
+        with self.wlock:
+            k = self.keeps.get(port)
+            if k and s.again:
+                k['sid'] = s.sid
+                return
+            k = self.keeps[port] = {'port': port, 'kind': 'python' if 'wisp.server' in s.cmd else 'node', 'cmd': '', 'cwd': '', 'plain': True, 'sid': s.sid}
+        self.keep_save()
+
+        def look():   # with what was it started? (asking takes a moment)
+            args, cwd = [], ''
+            for pid in listeners(port)[:1]:
+                args, cwd = program_of(pid)
+            kind, plain = wisp_kind(args) if args else (k['kind'], True)
+            cmd = s.cmd if 'wisp' in s.cmd and str(port) in s.cmd else ' '.join(shlex.quote(a) for a in args)
+            if not cmd or len(cmd) > 2000:
+                return
+            with self.wlock:
+                if self.keeps.get(port) is not k:   # shut down in the meantime
+                    return
+                k.update(kind=kind, plain=plain, cmd=cmd, cwd=cwd)
+            self.keep_save()
+        threading.Thread(target=look, daemon=True).start()
+
+    def wisp_unkeep(self, ports=None):
+        with self.wlock:
+            gone = [self.keeps.pop(p) for p in list(self.keeps) if ports is None or p in ports]
+        if gone:
+            self.keep_save()
+        for k in gone:   # one on its way up
+            s = self.sessions.get(k.get('sid') or '')
+            if s and s.again and k['port'] not in self.wisps:
+                s.kill()
+        return gone
+
+    def keep_list(self):
+        with self.wlock:
+            return [{x: k[x] for x in ('port', 'kind', 'cmd', 'cwd', 'plain')} for k in self.keeps.values()]
+
+    def keep_save(self):
+        if self.cloud:
+            threading.Thread(target=self.cloud_tell, daemon=True).start()
+        elif self.keep_file:
+            with self.tell:
+                try:
+                    save_config(self.keep_file, {'wisp': self.keep_list()})
+                except OSError as e:
+                    log('couldn’t write %s: %s' % (self.keep_file, e))
+
+    def keep_load(self, keep):
+        for k in keep if isinstance(keep, list) else []:
+            try:
+                port = int(k['port'])
+                if 0 < port < 65536 and len(self.keeps) < 8:
+                    self.keeps[port] = {'port': port, 'kind': 'python' if k.get('kind') == 'python' else 'node', 'cmd': str(k.get('cmd') or '')[:2000],
+                                        'cwd': str(k.get('cwd') or '')[:1000], 'plain': bool(k.get('plain', True)), 'sid': ''}
+            except (KeyError, TypeError, ValueError, AttributeError):
+                continue
+
+    def wisp_again(self, k):
+        """Starts one again that ended without being shut down."""
+        port, now = k['port'], time.time()
+        w = self.wisps.get(port)
+        if w:
+            if k.get('tries') and now - w['at'] > 60:
+                k['tries'] = 0
+            return
+        if self.stopping or self.no_shell or now < k.get('next', 0):
+            return
+        s = self.sessions.get(k.get('sid') or '')
+        trying = s and s.again and s.alive
+        if trying and now - s.started < 10:
+            return
+        if not port_free('127.0.0.1', port):
+            at = wisp_check(port, 2.0)
+            if at:
+                self.wisp_found(port, at)
+            else:
+                k['next'] = now + 10   # (something else has the port, or it isn't ready)
+            return
+        if trying:
+            if now - s.started > WISP_STARTS_S:
+                s.kill()
+            return
+        n = k['tries'] = k.get('tries', 0) + 1
+        k['next'] = now + WISP_AGAIN_S[min(n, len(WISP_AGAIN_S)) - 1]
+        wide_path()
+        try:
+            cmd = k['cmd']
+            if not cmd or (k['plain'] and n % 2 == 0):   # as it was, then the usual way
+                cmd = wisp_start(k['kind'], port)
+            elif k['cwd'] and os.path.isdir(k['cwd']) and k['cwd'] != os.path.expanduser('~'):
+                cmd = 'cd %s && %s' % (shlex.quote(k['cwd']), cmd)
+            s = Session(self, os.urandom(12).hex(), None, 100, 30, cmd, again=n)
+        except (ValueError, OSError) as e:
+            log('the Wisp server on port %d can’t be started again: %s' % (port, e))
+            return
+        with self.wlock:
+            if self.keeps.get(port) is not k:
+                s.kill()
+                return
+            k['sid'] = s.sid
+        with self.slock:
+            self.sessions[s.sid] = s
+        log('starting the Wisp server on port %d again (try %d)' % (port, n))
+
+    def stay_awake(self):
+        # A Mac that goes to sleep is off the internet, and the server with it.
+        if not MAC or self.coffee is False:
+            return
+        want = bool(self.wisps or any(k.get('tries', 0) < 10 for k in self.keeps.values()))
+        if want and (not self.coffee or self.coffee.poll() is not None):
+            try:
+                self.coffee = subprocess.Popen([shutil.which('caffeinate') or '/usr/bin/caffeinate', '-i', '-s', '-w', str(os.getpid())],
+                                               stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                log('this Mac stays awake while a Wisp server runs')
+            except OSError:
+                self.coffee = False
+        elif not want and self.coffee:
+            self.coffee.terminate()
+            self.coffee.wait()
+            self.coffee = None
 
     def wisp_in(self, s):
         with self.wlock:
@@ -2362,34 +2612,60 @@ class Agent:
                     self.wisp_found(p, at)
         out = {'url': self.wisp_url, 'list': self.wisp_list()}
         if args.get('start') and not out['list']:
+            self.wisp_unkeep()   # (one that isn't up: the new one takes its place)
+            wide_path()          # (started at login, it wouldn't find Homebrew's npx)
             out['cmd'] = wisp_start(kind, port)
         return out
 
     def wisp_stop(self):
+        """Shuts them all down: the ones started in a terminal here, and any other that was found."""
         with self.wlock:
             wisps = list(self.wisps.values())
-        mine = [(w, self.sessions.get(w['sid'])) for w in wisps]
+        down = {k['port'] for k in self.wisp_unkeep()} - {w['port'] for w in wisps}
+
+        def up(w):
+            return not port_free(w['host'], w['port'])
+
+        def wait(s, some):
+            until = time.time() + s
+            while time.time() < until and any(up(w) for w in some):
+                time.sleep(0.2)
+        mine = [(w, s) for w, s in ((w, self.sessions.get(w['sid'])) for w in wisps) if s and s.alive]
         for w, s in mine:
-            if s and s.alive:
-                s.write('\x03')
-        until = time.time() + 5
-        while time.time() < until and any(s and s.alive and not port_free(w['host'], w['port']) for w, s in mine):
-            time.sleep(0.2)
+            s.write('\x03')
+        wait(5, [w for w, s in mine])
         for w, s in mine:
-            if s and s.alive and not port_free(w['host'], w['port']):
-                s.kill()   # (it doesn't listen to Ctrl+C, or runs in the background there)
-                time.sleep(1)
-            if port_free(w['host'], w['port']):
+            if up(w) and s.alive and (s.again or WINDOWS):
+                s.kill()
+        wait(2, [w for w, s in mine])
+        for sig in () if WINDOWS else (signal.SIGINT, signal.SIGTERM, signal.SIGKILL):   # in the background there, without a terminal, or started elsewhere
+            rest = [w for w in wisps if up(w) and wisp_check(w['port'], 1.5)]
+            for w in rest:
+                for pid in listeners(w['port']):
+                    try:
+                        os.kill(pid, sig)
+                    except OSError:
+                        pass   # (not this user's)
+            wait(3, rest)
+        for w in wisps:
+            if not up(w):
                 self.wisp_gone(w)
-        return {'stopped': [w['port'] for w in wisps if w['port'] not in self.wisps], 'left': [w['port'] for w in wisps if w['port'] in self.wisps]}
+        self.wisp_unkeep()
+        return {'stopped': [w['port'] for w in wisps if w['port'] not in self.wisps] + sorted(down), 'left': [w['port'] for w in wisps if w['port'] in self.wisps]}
 
     def wisp_watch(self):
         beat = 0
         while not self.stop:
             time.sleep(3)
-            for w in list(self.wisps.values()):
-                if port_free(w['host'], w['port']):
-                    self.wisp_gone(w)
+            try:
+                for w in list(self.wisps.values()):
+                    if port_free(w['host'], w['port']):
+                        self.wisp_gone(w)
+                for k in list(self.keeps.values()) if self.met else []:
+                    self.wisp_again(k)
+                self.stay_awake()
+            except Exception as e:  # noqa: BLE001 (this goes on whatever happens: servers depend on it)
+                log('looking after the Wisp servers: %s' % why(e))
             if time.time() - beat > 25:   # so nothing on the way forgets a connection that is quiet
                 beat = time.time()
                 for k in list(self.links):
@@ -2399,9 +2675,20 @@ class Agent:
                         k.close()
 
     # -- the cloud computer --
-    def cloud_post(self, path, timeout=30):
+    def cloud_post(self, path, timeout=30, **more):
         c = self.cloud
-        return post_json(c['url'] + path, {'box': c['box'], 'token': c['token']}, timeout=timeout)
+        return post_json(c['url'] + path, dict(more, box=c['box'], token=c['token']), timeout=timeout)
+
+    def cloud_tell(self):
+        # "In use", and the Wisp servers to keep running: with any, the cloud Worker
+        # starts this computer again when it stopped without being told to.
+        try:
+            with self.tell:
+                self.cloud_post('/ping', wisp=self.keep_list())
+            return True
+        except Exception as e:  # noqa: BLE001 (it is told again in a few minutes)
+            log('the cloud Worker didn’t answer: %s' % e)
+            return False
 
     def cloud_save(self):
         log('saving the files (a snapshot of the disk)…')
@@ -2411,11 +2698,14 @@ class Agent:
         log('saved (%s bytes)' % d.get('size', '?'))
         return {'size': d.get('size'), 'at': int(time.time() * 1000)}
 
-    def cloud_stop(self, save, why):
+    def cloud_stop(self, save, why, back=False):
+        """back: it isn't meant to stop, so the cloud Worker starts it again when a Wisp server ran."""
         if self.stopping:
             return
         self.stopping = True
         log('stopping: %s' % why)
+        if not back:
+            self.cloud_let_go()
         with self.slock:
             live = list(self.sessions.values())
         for s in live:
@@ -2433,21 +2723,30 @@ class Agent:
             except (OSError, WSError):
                 pass
 
+    def cloud_let_go(self):
+        with self.wlock:
+            self.keeps.clear()
+        for _ in range(3):   # (it has to know, or it starts this computer again)
+            if self.cloud_tell():
+                return
+            time.sleep(2)
+
     def cloud_keeper(self):
         # The cloud Worker stops a computer nobody uses; this says it's in use,
-        # until nothing has happened for a while: then it saves and stops.
+        # until nothing has happened for a while: then it saves and stops. With a
+        # Wisp server running it doesn't stop.
         c = self.cloud
+        self.cloud_tell()
         while not self.stop:
             time.sleep(c['ping'])
             if self.stop:
                 return
+            if self.wisps:
+                self.last_active = time.time()
             if time.time() - self.last_active > c['idle']:
                 self.cloud_stop(True, 'nothing happened for %d minutes' % round(c['idle'] / 60))
                 return
-            try:
-                self.cloud_post('/ping')
-            except Exception as e:  # noqa: BLE001 (try again next time)
-                log('the cloud Worker didn’t answer: %s' % e)
+            self.cloud_tell()
 
     def reaper(self):
         while not self.stop:
@@ -2493,6 +2792,7 @@ class Agent:
                 if e.status in (401, 403):
                     log('the Worker said no: %s' % (e.body or e))
                     if self.cloud:
+                        self.cloud_let_go()
                         return 2
                     log('pair this computer again: python3 %s --pair CODE   (the code comes from “agent add” in the shell)' % os.path.basename(sys.argv[0]))
                     return 2
@@ -2505,7 +2805,7 @@ class Agent:
                 time.sleep(delay + random.random())
                 delay = min(60, delay * 2)
                 continue
-            self.ws, self.last_heard, delay = ws, time.time(), 1
+            self.ws, self.last_heard, delay, self.met = ws, time.time(), 1, True
             log(('connected to %s as “%s”. Open the shell in the console and type: ssh' if first else 'connected again to %s (“%s”)') % (server, self.cfg.get('name', '')))
             if first and not self.no_lan:
                 threading.Thread(target=lambda: lan_blocked() and log(LAN_BLOCKED), daemon=True).start()
@@ -2537,6 +2837,10 @@ class Agent:
                     s.detach()
             if code == 4001:
                 log('this computer was removed in the console (agent remove). Pair it again to use it.')
+                if self.cloud:
+                    self.cloud_let_go()
+                else:
+                    self.wisp_unkeep()
                 return 3
             if code == 4000:
                 # Two copies would take the connection from each other every second,
@@ -2632,6 +2936,12 @@ def run_cloud():
              'idle': max(30, idle), 'ping': max(5, ping)}
     agent = Agent(cfg, no_lan=True, cloud=cloud)
     try:
+        agent.keep_load(json.loads(env.pop('SAINTS_WISP', '') or '[]'))
+    except ValueError:
+        pass
+    # Cloudflare restarts its machines now and then, and says so some minutes before.
+    signal.signal(signal.SIGTERM, lambda *a: threading.Thread(target=agent.cloud_stop, args=(True, 'Cloudflare is stopping this machine', True), daemon=True).start())
+    try:
         return agent.run()
     except KeyboardInterrupt:
         return 0
@@ -2692,8 +3002,9 @@ def main():
         uninstall()
         return 0
     if a.forget:
-        if os.path.exists(a.config):
-            os.remove(a.config)
+        for f in (a.config, os.path.splitext(os.path.abspath(a.config))[0] + '-wisp.json'):
+            if os.path.exists(f):
+                os.remove(f)
         log('forgot the key (%s). Also remove the computer in the console: agent remove' % a.config)
         return 0
 
@@ -2724,6 +3035,8 @@ def main():
         install(a.config)
         return 0
     agent = Agent(cfg, no_pty=a.no_pty, no_shell=a.no_shell, no_lan=a.no_lan, no_wisp=a.no_wisp)
+    agent.keep_file = os.path.splitext(os.path.abspath(a.config))[0] + '-wisp.json'
+    agent.keep_load(load_config(agent.keep_file).get('wisp'))
     try:
         return agent.run()
     except KeyboardInterrupt:

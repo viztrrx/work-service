@@ -66,7 +66,7 @@ async function ticketKey(env) {
   }
   return keyMemo.key;
 }
-// p: what else the ticket is for ('cloud-start', 'cloud-reset'); a terminal's ticket has none.
+// p: what else the ticket is for ('cloud-start', 'cloud-stop', 'cloud-reset'); a terminal's ticket has none.
 export async function makeTicket(env, user, agent, now = Date.now(), p) {
   const k = await ticketKey(env); if (!k) return null;
   const body = b64u(enc.encode(JSON.stringify({ u: userKey(user), a: agent, n: randHex(12), e: now + TERM_TICKET_MS, ...(p ? { p } : {}) })));
@@ -188,13 +188,13 @@ export async function termPublic(req, env, url, o) {
     let b = {}; try { b = await req.json(); } catch (e) { /* empty */ }
     const purpose = String(b.purpose || '');
     const tk = await readTicket(env, b.ticket);
-    if (!tk || !['start', 'reset'].includes(purpose) || tk.p !== 'cloud-' + purpose) return json({ ok: false, error: 'The ticket is wrong or older than a minute. Type cloud again.' }, 401);
+    if (!tk || !['start', 'stop', 'reset'].includes(purpose) || tk.p !== 'cloud-' + purpose) return json({ ok: false, error: 'The ticket is wrong or older than a minute. Type cloud again.' }, 401);
     if (!(await o.mayUse(tk.u))) return json({ ok: false, error: 'This account may not use the terminal.' }, 403);
     const h = hub(env, tk.u);
     const used = await h.fetch('https://hub/nonce', { method: 'POST', body: JSON.stringify({ n: tk.n, e: tk.e }) });
     if (!used.ok) return json({ ok: false, error: 'This ticket was used already.' }, 409);
     await o.audit({ route: path, action: 'term_cloud_' + purpose, actor: tk.u, admin: tk.u, target: 'cloud', meta: { agent: tk.a } });
-    if (purpose === 'reset') return json({ ok: true, box: tk.a, user: tk.u });
+    if (purpose !== 'start') return json({ ok: true, box: tk.a, user: tk.u });
     // A new key each start: the one an older container had stops working.
     const key = b64u(crypto.getRandomValues(new Uint8Array(32)));
     await h.fetch('https://hub/cloud-set', { method: 'POST', body: JSON.stringify({ id: tk.a, keyHash: await sha256('agent|' + key) }) });
@@ -361,7 +361,11 @@ export async function termApi(req, env, url, o) {
       const on = rec ? (((await status()).agents || []).find((a) => a.id === rec.id) || null) : null;
       if (op === 'status') return json({ ok: true, url: where, agent: rec ? publicAgent(rec, on) : null });
       if (op === 'stop') {
-        if (!on) return json({ ok: true, stopped: true });
+        if (!on) {
+          // Nothing here to tell. But with a Wisp server on it, the cloud Worker may be about to start it again: the console tells that one.
+          const ticket = rec && where ? await makeTicket(env, me, rec.id, Date.now(), 'cloud-stop') : '';
+          return json({ ok: true, stopped: true, ...(ticket ? { url: where, ticket } : {}) });
+        }
         await hub(env, me).fetch('https://hub/shutdown', { method: 'POST', body: JSON.stringify({ agent: rec.id, save: b.save !== false }) });
         await audit('term_cloud_stop', 'cloud', { agent: rec.id, save: b.save !== false });
         return json({ ok: true, stopping: true });

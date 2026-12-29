@@ -6,7 +6,7 @@
 // tests/browser/own-computer.mjs, part "cloud".)
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import cloud, { CloudBox, KEEP_MS } from '../cloud/worker.js';
+import cloud, { CloudBox, KEEP_MS, LOOK_MS } from '../cloud/worker.js';
 
 class FakeContainer {
   constructor() { this.running = false; this.images = { box: 'saints-cloud-box:v1' }; this.starts = []; this.snaps = 0; this.timeout = 0; this.destroyed = 0; this.failRestore = false; }
@@ -20,6 +20,9 @@ class Storage {
   async get(k) { return structuredClone(this.m.get(k)); }
   async put(k, v) { this.m.set(k, structuredClone(v)); }
   async delete(k) { return this.m.delete(k); }
+  async getAlarm() { return this.at || null; }
+  async setAlarm(t) { this.at = t; }
+  async deleteAlarm() { this.at = 0; }
 }
 function world({ container = true } = {}) {
   const boxes = new Map();
@@ -136,6 +139,47 @@ test('reset: with its own ticket; throws the save away and stops it', async () =
   assert.equal(r.ok, true); assert.equal(redeemed.at(-1).purpose, 'reset');
   assert.equal(c.running, false); assert.equal(await boxes.get(BOX).ctx.storage.get('snapshot'), undefined);
   assert.equal((await call(env, '/start', { ticket: 'ok-12' })).restored, false);
+});
+
+test('with a Wisp server on it: started again when it stopped without being told to', async () => {
+  const { env, boxes } = world();
+  await call(env, '/start', { ticket: 'ok-20' });
+  const { ctx, obj } = boxes.get(BOX), c = ctx.container, st = ctx.storage, key = c.starts[0].env.SAINTS_KEY;
+  const tok = () => c.starts.at(-1).env.SAINTS_CLOUD_TOKEN, ping = (wisp, token = tok()) => call(env, '/ping', { box: BOX, token, ...(wisp ? { wisp } : {}) });
+  const ring = async () => { const at = st.at; st.at = 0; await obj.alarm(); return at; };   // what Cloudflare does at that time
+  await ping(); assert.equal(st.at || 0, 0, 'an older agent says nothing of them: no looking');
+  await ping([]); assert.equal(st.at, 0, 'none runs: neither');
+  const w = { port: 5001, kind: 'node', cmd: 'npx -y @mercuryworkshop/wisp-js --port 5001', cwd: '/root', plain: true };
+  await ping([{ ...w, more: 'x' }, { port: 'x' }]);
+  assert.ok(st.at > Date.now() + LOOK_MS - 5000 && st.at <= Date.now() + LOOK_MS);
+  await ring(); assert.equal(c.starts.length, 1, 'it runs: nothing to do'); assert.ok(st.at, '…but looks again');
+  await call(env, '/save', { box: BOX, token: tok() });
+  const old = tok(); c.running = false;   // Cloudflare restarted the machine
+  await ring();
+  assert.equal(c.starts.length, 2); assert.equal(c.running, true); assert.equal(c.timeout, KEEP_MS);
+  assert.deepEqual(c.starts[1].containerSnapshot, { id: 'snap-1' }, 'with its files');
+  assert.deepEqual(JSON.parse(c.starts[1].env.SAINTS_WISP), [w], 'and what to start in it');
+  assert.equal(c.starts[1].env.SAINTS_KEY, key); assert.equal(c.starts[1].env.SAINTS_CLOUD, 'https://saints-cloud.example.workers.dev'); assert.notEqual(tok(), old);
+  // One that keeps ending: less and less often, until it says it's there.
+  const waits = []; for (let i = 0; i < 8; i++) { c.running = false; await ring(); waits.push(Math.round((st.at - Date.now()) / 60000)); }
+  assert.deepEqual(waits, [2, 4, 8, 16, 30, 30, 30, 30]);
+  await ping([w]); c.running = false; await ring(); assert.equal(Math.round((st.at - Date.now()) / 60000), 1);
+  // Shut down (or cloud stop, or stopped when idle): it isn't started again.
+  await ping([]); assert.equal(st.at, 0); c.running = false; const n = c.starts.length; await obj.alarm(); assert.equal(c.starts.length, n);
+  await call(env, '/start', { ticket: 'ok-21' }); assert.equal(c.starts.at(-1).env.SAINTS_WISP, undefined);
+});
+
+test('stop: with its own ticket; for a computer that is about to be started again', async () => {
+  const { env, boxes } = world();
+  await call(env, '/start', { ticket: 'ok-22' });
+  const { ctx, obj } = boxes.get(BOX), c = ctx.container;
+  await call(env, '/ping', { box: BOX, token: c.starts[0].env.SAINTS_CLOUD_TOKEN, wisp: [{ port: 6001 }] });
+  await call(env, '/save', { box: BOX, token: c.starts[0].env.SAINTS_CLOUD_TOKEN });
+  c.running = false;
+  assert.equal((await call(env, '/stop', { ticket: 'forged' })).status, 401);
+  assert.equal((await call(env, '/stop', { ticket: 'ok-23' })).ok, true); assert.equal(redeemed.at(-1).purpose, 'stop');
+  await obj.alarm(); assert.equal(c.starts.length, 1, 'it stays stopped');
+  assert.equal((await call(env, '/start', { ticket: 'ok-24' })).restored, true, 'its files are still saved');
 });
 
 test('without containers (no Workers Paid plan, or deployed without Docker): it says so', async () => {

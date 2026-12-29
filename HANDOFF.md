@@ -11,6 +11,23 @@ list (rounds 1–3) was finished and pushed.
 ## 0. Read this first
 
 ### Status right now
+- **Wisp servers run until they're shut down (2026-12-29)**, on branch `claude/wisp-keep-running`;
+  not in `main` until the owner says so. README: "A Wisp server of your own" (#own-wisp). The owner's
+  words: "keep the servers up and running until i press a button that shut down the wisp servers".
+  - Agent 1.4.0: `keeps` (which servers should run; `<config>-wisp.json`, or in the cloud computer
+    `/ping` to `cloud/worker.js`, which hands it back as `SAINTS_WISP`). `wisp_watch` starts one
+    again (`wisp_again`, `Session(again=n)`) unless it was shut down: `wisp-stop`, or Ctrl+C in its
+    terminal (`wisp_halt`). `stay_awake`: `caffeinate` on a Mac while one runs.
+  - `port_free` on a Mac: closed connections hold a port for a while, so a plain bind says
+    "taken" after the server ended. Tested on Linux with `AGENT_MAC=1` only.
+  - `cloud/worker.js`: `CloudBox.alarm()` looks every minute while there is a list, and starts the
+    container again if it ended without `cloud stop`; `/stop` empties the list when the agent can't.
+    So a cloud computer with a server is on, and billed, all the time (about $1 a day).
+  - Console: Shut down in `.gtm-wisp`, in the Proxy's setting (`shellOff`), after leaving; `wispEnd`.
+  - Not tried: a real Mac, the real cloud computer (Cloudflare's restarts), the deployed Worker.
+  - Tests: `own-computer.mjs keep` (minutes are three seconds there), `tests/wisp.test.mjs`,
+    `tests/cloud.test.mjs`. In a network of its own (`unshare -n`) the `app` part fails its 8 scan
+    checks: it needs a real network interface.
 - **A Wisp server of one's own with a wss:// address; the file's Proxy without fullscreen (2026-12-29)**,
   pushed to `main` when the owner said so. README: "A Wisp server of your own" (#own-wisp), "Proxy".
   - `web/wisp.js`: the address `/wisp/<agent id><secret>/` and `WispLink`, the relay. One
@@ -28,7 +45,8 @@ list (rounds 1–3) was finished and pushed.
     `wispUse`), moved into the about:blank window when that has the browser.
   - Not tried: a real Mac, the real cloud computer, the deployed Worker.
   - Tests: `tests/wisp.test.mjs`; `own-computer.mjs wisp`. Don't run `offline-proxy.mjs` beside
-    others: it puts a file in `proxy-dist/`, and Wrangler restarts every running test Worker.
+    others: it puts a file in `proxy-dist/`, and Wrangler restarts every running test Worker
+    (also those started from another copy of the repository: "Could not connect to server").
 - **Terminal: typing that stopped, and select/copy/paste (2026-12-29)**,
   pushed to `main` when the owner said so. README: "Select, copy and paste" (#own-computer). The owner's words:
   on the Mac mini "after one command … it won't let me type anything".

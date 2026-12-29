@@ -16,6 +16,7 @@
     // How big: lite, basic, standard-1 (½ CPU, 4 GB memory, 8 GB disk), standard-2 …
     "INSTANCE": "standard-1",
     // With nothing typed and nothing printed for this long, it saves its files and stops.
+    // (Not while a Wisp server runs on it: that one runs until it's shut down.)
     "IDLE_MINUTES": "30"
   },
   "containers": [

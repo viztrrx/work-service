@@ -1001,7 +1001,10 @@ function modelSupportsReasoning(id) { return /^(gpt-[5-9]|o\d)/i.test((id || '')
       admin: ['fix', 'Owner and admins: pairing a Mac no longer stops with CERTIFICATE_VERIFY_FAILED when its Python came from python.org, and a problem while pairing is now one plain sentence. On a Mac, tools and get find Homebrew, node and claude when the agent starts at login, get says what to do when Homebrew or Apple’s developer tools are missing, and scan says when the Mac keeps the agent from its network. Leaving vim quickly no longer swallows the next command. Run the command from pair again on a computer to get the new agent.'] } },
     { at: '2026-12-28T22:30:00-05:00', commit: '', title: 'Your own Wisp server, with a wss:// address', parts: {
       browser: ['feature', 'In the downloaded file the proxy opens right in the tab: no fullscreen needed any more (its bar has a Fullscreen button if you want it). And its Wisp server is easy to change: Wisp server → Change on the launcher, or the plug button in the proxy’s bar. Put in any wss:// address; it says at once whether it works, and an open page goes on through the new one'],
-      admin: ['feature', 'Owner and admins: a Wisp server you start in a terminal on your Mac, another computer or the cloud computer, with Node or Python, now gets a wss:// address of its own instead of only 127.0.0.1, so the Proxy can use it from anywhere. wisp mac or wisp cloud starts one for you; wisp shows the address again, wisp stop stops it, wisp new gives it another. The address stays the same for each computer. (Computers paired before need the agent downloaded again: wisp says how.)'] } }
+      admin: ['feature', 'Owner and admins: a Wisp server you start in a terminal on your Mac, another computer or the cloud computer, with Node or Python, now gets a wss:// address of its own instead of only 127.0.0.1, so the Proxy can use it from anywhere. wisp mac or wisp cloud starts one for you; wisp shows the address again, wisp stop stops it, wisp new gives it another. The address stays the same for each computer. (Computers paired before need the agent downloaded again: wisp says how.)'] } },
+    { at: '2026-12-28T23:00:00-05:00', commit: '', title: 'Wisp servers run until you shut them down', parts: {
+      browser: ['feature', 'In the downloaded file, the Proxy’s Wisp server setting has Shut down next to each of your computers where one runs'],
+      admin: ['feature', 'Owner and admins: a Wisp server you start on your Mac, another computer or the cloud computer keeps running when you close its terminal, the shell (✕) or the page, until you press Shut down (above the terminal, in the Proxy’s Wisp server setting, or wisp stop). If it ends by itself, or that computer restarts, it’s started again at the same address. A Mac stays awake while one runs. The cloud computer stays on with it instead of stopping after 30 minutes, and comes back by itself if Cloudflare restarts its machine; Cloudflare bills it while it runs. (Get the agent again on computers paired before, and cloud stop, then cloud: wisp says how.)'] } }
   ];
   const PART_NAMES = {
     console: 'Console shell', selection: 'Selection assistant', welcome: 'Welcome', scan: 'Page Insights', ask: 'Ask AI', chat: 'Chat',
@@ -1738,9 +1741,9 @@ function modelSupportsReasoning(id) { return /^(gpt-[5-9]|o\d)/i.test((id || '')
       .gpx-wisp-mine { display: flex; flex-direction: column; gap: 8px; }
       .gpx-wisp-mine[hidden] { display: none; }
       .gpx-wisp-pcs { display: flex; flex-direction: column; border: 1px solid var(--gpa-border); border-radius: var(--gps-r3); background: var(--gpa-field); }
-      .gpx-wisp-pc { display: flex; align-items: center; gap: 12px; padding: 10px 14px; }
+      .gpx-wisp-pc { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 14px; }
       .gpx-wisp-pc + .gpx-wisp-pc { border-top: 1px solid var(--gpa-border); }
-      .gpx-wisp-pc > div { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; font-size: 13px; }
+      .gpx-wisp-pc > div { flex: 1 1 130px; min-width: 0; display: flex; flex-direction: column; gap: 2px; font-size: 13px; }
       .gpx-wisp-pc span { font-size: 11.5px; color: var(--gpa-sub); }
       .gpx-wisp-pc span[data-on="1"] { color: var(--gpa-success, #3fcf8e); }
       .gpx-pl-note { margin: 0; display: flex; align-items: flex-start; justify-content: center; gap: 6px; text-align: center; font-size: 11px; line-height: 1.45; color: var(--gpa-sub); }
@@ -3177,6 +3180,8 @@ function modelSupportsReasoning(id) { return /^(gpt-[5-9]|o\d)/i.test((id || '')
       .gtm-wisp { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; padding: 6px 10px; font-size: 12.5px; border-bottom: 1px solid var(--gpa-border); background: color-mix(in srgb, var(--gpa-success, #3fcf8e) 14%, var(--gpa-bg)); }
       .gtm-wisp[hidden] { display: none; }
       .gtm-wisp span { flex: 1 1 auto; min-width: 0; }
+      .gtm-wisp i { font-style: normal; }
+      @media (max-width: 480px) { .gtm-wisp i { display: none; } }
       .gtm-wisp button { flex: none; min-height: 28px; padding: 0 11px; border-radius: 8px; border: 1px solid var(--gpa-border); background: var(--gps-soft); color: var(--gpa-text); font-size: 12.5px; font-weight: 600; cursor: pointer; }
       .gtm-wisp button:hover { background: color-mix(in srgb, var(--gpa-accent) 26%, transparent); }
       .gtm-wisp button[data-w="x"] { display: grid; place-items: center; width: 28px; padding: 0; border: 0; background: none; color: var(--gpa-sub); }
@@ -6404,7 +6409,7 @@ function modelSupportsReasoning(id) { return /^(gpt-[5-9]|o\d)/i.test((id || '')
       <div class="gsh-chips"></div>
       <form class="gsh-f" autocomplete="off"><span class="gsh-ps" aria-hidden="true">$</span><input class="gsh-i" type="text" name="gsh" aria-label="Command" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="go" /></form>
       <div class="gtm" hidden>
-        <div class="gtm-wisp" role="status" hidden><span>Wisp server online</span><button type="button" data-w="copy">Copy its wss:// address</button>${LOCAL_PX ? '<button type="button" data-w="use">Use in the Proxy</button>' : ''}<button type="button" data-w="x" aria-label="Hide this" title="Hide">${GPS_ICONS.x}</button></div>
+        <div class="gtm-wisp" role="status" hidden><span>Wisp server<i> online</i></span><button type="button" data-w="copy" aria-label="Copy its wss:// address">Copy <i>its wss:// </i>address</button>${LOCAL_PX ? '<button type="button" data-w="use">Use in the Proxy</button>' : ''}<button type="button" data-w="stop">Shut down</button><button type="button" data-w="x" aria-label="Hide this" title="Hide">${GPS_ICONS.x}</button></div>
         <div class="gtm-view" role="application" aria-roledescription="terminal" aria-label="Terminal">
           <div class="gtm-lines"><span class="gtm-probe" aria-hidden="true">MMMMMMMMMMMMMMMMMMMM</span><div class="gtm-cur" aria-hidden="true"></div></div>
           <textarea class="gtm-in" aria-label="Type into the terminal" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" writingsuggestions="false" rows="1" enterkeyhint="send"></textarea>
@@ -17746,7 +17751,7 @@ let refreshReasoning = () => {};
   let px = null;
   let wispSheet = null;   // the downloaded file's Wisp server setting (below)
   // The shell's (further down): the person's computers, and running a line in it.
-  let shellPcs = null, shellRun = () => {};
+  let shellPcs = null, shellRun = () => {}, shellOff = async () => '';   // (shellOff: shuts down the Wisp servers on one)
   // The site the frame is on now, as the frontend reports it ('' = start page),
   // and the words the user typed when it was a search (not an address).
   let proxyCurrentSite = '';
@@ -17916,7 +17921,7 @@ let refreshReasoning = () => {};
     const sheet = panel.querySelector('#gpa-proxy-wisp-sheet'), sq = (s) => sheet.querySelector(s);
     const input = sq('#gpa-proxy-wisp'), note = sq('#gpa-proxy-wisp-note'), mine = sq('.gpx-wisp-mine'), pcs = sq('.gpx-wisp-pcs');
     const now = panel.querySelector('#gpa-proxy-wisp-now');
-    let turn = 0, list = [], poll = 0;
+    let turn = 0, list = [], poll = 0; const ending = new Set();
     const isDefault = () => LOCAL_PX.wispUrl === LOCAL_PX.defaultWispUrl;
     // A short name for the address in use: its computer's, or its host.
     const nameOf = (url) => { const a = list.find((x) => x.wisp && x.wisp.url === url); if (a) return a.cloud ? 'Your cloud computer' : 'Your computer ' + a.name; try { const h = new URL(url).host; return RELAY_WISP.test(url) ? 'Your own, through ' + h : h; } catch (e) { return url; } };
@@ -17955,6 +17960,13 @@ let refreshReasoning = () => {};
         if (w) what.dataset.on = '1';
         row.append(text);
         const button = (label, cls, fn) => { const b = spEl('button', 'gpa-btn' + cls, label); b.type = 'button'; b.addEventListener('click', fn); row.append(b); return b; };
+        if (w) button(ending.has(a.id) ? 'Shutting down…' : 'Shut down', '', async () => {
+          ending.add(a.id); rows();
+          let said, ok = true; try { said = await shellOff(a); } catch (e) { said = e.message; ok = false; }
+          ending.delete(a.id); await computers(9);
+          if (sheet.hidden) return;
+          if (ok && w.url === LOCAL_PX.wispUrl) check(said + ' '); else { turn++; say(said, ok); }
+        }).disabled = ending.has(a.id);
         if (w && w.url === LOCAL_PX.wispUrl) button('In use', '', () => {}).disabled = true;
         else if (w) button('Use it', ' primary', () => set(w.url)).setAttribute('aria-label', 'Use the Wisp server on ' + (a.cloud ? 'the cloud computer' : a.name));
         else if (a.cloud || (a.online && a.wisp)) button('Start one', '', () => { close(); shellRun('wisp ' + (a.cloud ? 'cloud' : a.name)); }).setAttribute('aria-label', 'Start a Wisp server on ' + (a.cloud ? 'the cloud computer' : a.name));
@@ -35539,11 +35551,19 @@ let refreshReasoning = () => {};
     }
     tm.wispBar.addEventListener('click', (e) => {
       const b = e.target.closest('button'), w = tm.wisp; if (!b || !w) return;
-      if (b.dataset.w === 'x') { tm.wispHid = tm.wispKey; tm.wispBar.hidden = true; } else if (b.dataset.w === 'use') wispUseIt(w.url); else wispCopy(w.url);
+      if (b.dataset.w === 'x') { tm.wispHid = tm.wispKey; tm.wispBar.hidden = true; } else if (b.dataset.w === 'use') wispUseIt(w.url); else if (b.dataset.w === 'stop') { b.disabled = true; wispOff(tm.agent).finally(() => { b.disabled = false; }); } else wispCopy(w.url);
       if (tm.on && !matchMedia('(pointer: coarse)').matches) tm.ta.focus({ preventScroll: true });
     });
     const wispCopy = (url) => tmCopy(url).then((ok) => showToast(ok ? 'Copied the address. Put it in Proxy → Wisp server.' : 'The browser didn’t allow copying: ' + url));
     const wispUseIt = (url) => { try { wispUse(url); showToast('The Proxy connects through it now.'); } catch (e) { showToast(e.message, { type: 'danger' }); } };
+    // It runs until it's shut down here (or with Ctrl+C in its terminal). Says how that went, and resolves with it.
+    async function wispEnd(a) {
+      const r = (await api('/term/ask', { agent: a.id, op: 'wisp-stop', args: {} }, 30000)).result || {};
+      st.computers = null;
+      if ((r.left || []).length) no('The one on port ' + r.left.join(', ') + ' didn’t stop. Stop it on ' + a.name + ' itself (Ctrl+C where it runs).');
+      return (r.stopped || []).length ? 'The Wisp server on ' + wispWhere(a) + ' is shut down.' + (a.cloud ? ' The cloud computer stops by itself after 30 minutes with nothing happening, or now with cloud stop.' : '') : 'No Wisp server is running on ' + wispWhere(a) + '.';
+    }
+    const wispOff = (a) => wispEnd(a).then((s) => showToast(s, { duration: a.cloud ? 8000 : 4200 }), (e) => showToast(e.message, { type: 'danger' }));
     // The computer went away: when it's back, the same terminal (or a new one, if it ended with it).
     function tmAway() { tmWisp(null); if (tm.opened) { tm.opened = false; tm.resume = true; } tmHead('offline — waiting for it'); }
     // The connection dropped (Wi-Fi, a phone going to sleep, a deploy): a new ticket, then the same terminal.
@@ -35573,9 +35593,11 @@ let refreshReasoning = () => {};
       tm.term = null; tm.title = ''; tm.state = '';
       sbBox.textContent = ''; tm.rowsEl.forEach((r) => r.remove()); tm.rowsEl = []; tm.rowsSeen = [];
       tmShow(false);
-      if (text) line(wisp ? text.replace(/It keeps running there.*$/, 'Its Wisp server keeps running there: wisp shows the address, wisp stop stops it.') : text, cls);
+      if (text) line(wisp ? text.replace(/It keeps running there.*$/, wispStays(a)) : text, cls);
+      if (text && wisp) acts([['Shut the server down', () => shellRun('wisp stop ' + (a.cloud ? 'cloud' : a.name))]]);
       if (st.who) whoEl.textContent = currentUser + ' · ' + st.who.role;
     }
+    const wispStays = (a) => 'Its Wisp server keeps running there until you shut it down' + (a.cloud ? ', and the cloud computer with it (Cloudflare bills it while it runs)' : '') + ': wisp shows its address, wisp stop shuts it down.';
     const tmLeave = () => tmEnd('Left the terminal on ' + tmName() + '. It keeps running there for 15 minutes: ssh' + (tm.agent ? ' ' + tm.agent.name : '') + ' brings it back.', 'dim');
     function tmShow(on) {
       tm.el.hidden = !on; tm.acts.hidden = !on; box.classList.toggle('term', on);
@@ -35994,12 +36016,12 @@ let refreshReasoning = () => {};
         const d = await cloudCall('status'), a = d.agent;
         if (!d.url) { io.line(CLOUD_SETUP, 'dim'); return; }
         io.table([['State', a && a.online ? ['running', 'good'] : ['stopped', 'dim']], ['Since', a && a.online ? ago(a.since) : a && a.seen ? 'used ' + ago(a.seen) : 'never started'], ['System', (a && a.info && a.info.os) || (a && a.os) || 'Debian Linux'], ['Worker', d.url]]);
-        io.line('It stops by itself after 30 minutes with nothing happening, and saves its files first. cloud stop does that now.', 'dim');
+        io.line(a && a.online && a.wisp && a.wisp.list.length ? 'A Wisp server runs on it, so it stays on (Cloudflare bills it while it runs). cloud stop saves its files and stops both; wisp stop cloud shuts down only the server.' : 'It stops by itself after 30 minutes with nothing happening, and saves its files first. cloud stop does that now.', 'dim');
         return;
       }
       if (op === 'stop') {
         const d = await cloudCall('stop', { save: true });
-        if (d.stopped) { io.line('It isn’t running.', 'dim'); return; }
+        if (d.stopped) { if (d.ticket) await cloudPost(d.url, '/stop', d.ticket, 15000).catch(() => {}); io.line('It isn’t running.', 'dim'); return; }
         io.line('Saving its files, then it stops (it can take a minute). cloud starts it again, with them.');
         st.computers = null; return;
       }
@@ -36084,13 +36106,17 @@ let refreshReasoning = () => {};
     // ---- A Wisp server on one of your computers, for the Proxy (web/wisp.js) ----
     // "wisp", "wisp mac", "wisp cloud python", "wisp stop", "wisp new", "wisp use wss://…"
     const wispWhere = (a) => (a.cloud ? 'your cloud computer' : a.name);
-    const wispOld = (a) => (a.cloud ? 'Your cloud computer was started before it could do this. cloud stop, a minute later cloud, and it can.'
-      : 'The agent on ' + a.name + ' is older and can’t do this. On ' + a.name + ' itself, in its own Terminal: curl -fsSLo saints-agent.py ' + telemetryEndpoint() + '/term/agent.py && python3 saints-agent.py --install');
+    const wispGet = (a) => (a.cloud ? 'cloud stop, a minute later cloud, gets the new one.' : 'On ' + a.name + ' itself, in its own Terminal: curl -fsSLo saints-agent.py ' + telemetryEndpoint() + '/term/agent.py && python3 saints-agent.py --install');
+    const wispOld = (a) => (a.cloud ? 'Your cloud computer was started before it could do this. ' : 'The agent on ' + a.name + ' is older and can’t do this. ') + wispGet(a);
+    // (1.3.x gives an address, but doesn't start the server again.)
+    const wispAge = (a) => (/^1\.3\./.test((a.info && a.info.v) || '') ? 'The agent there is an older one, with which the server also ends when that computer ' + (a.cloud ? 'has had nothing to do for 30 minutes. ' : 'restarts, and can’t be reached while it sleeps. ') + wispGet(a) : '');
     function wispShow(a, w, io) {
       io.line('A Wisp server is running on ' + wispWhere(a) + ' (port ' + w.list.map((x) => x.port).join(', ') + '). Its address, for Proxy → Wisp server:', 'good');
       io.line(w.url, 'code');
       const at = w.list.find((x) => x.sid);
-      io.acts([['Copy the address', () => wispCopy(w.url)], ...(wispUse ? [['Use in the Proxy', () => wispUseIt(w.url)]] : []), ...(at ? [['Show its terminal', () => { if (tm.on) { tmShow(true); return; } tmOpen(a.id, '', { line }, at.sid).catch((e) => line(e.message, 'bad')); }]] : [])]);
+      io.line('It runs until you shut it down, also with its terminal and this page closed.' + (a.cloud ? ' The cloud computer stays on with it, and Cloudflare bills that.' : ''), 'dim');
+      if (wispAge(a)) io.line(wispAge(a), 'dim');
+      io.acts([['Copy the address', () => wispCopy(w.url)], ...(wispUse ? [['Use in the Proxy', () => wispUseIt(w.url)]] : []), ...(at ? [['Show its terminal', () => { if (tm.on) { tmShow(true); return; } tmOpen(a.id, '', { line }, at.sid).catch((e) => line(e.message, 'bad')); }]] : []), ['Shut it down', () => shellRun('wisp stop ' + (a.cloud ? 'cloud' : a.name))]]);
     }
     async function wisp(args, io) {
       const words = bare(args).split(/\s+/).filter(Boolean);
@@ -36110,7 +36136,14 @@ let refreshReasoning = () => {};
       const ask = async (a, o, extra) => { if (a.online && !a.wisp) no(wispOld(a)); return (await api('/term/ask', { agent: a.id, op: o, args: extra || {} }, 30000)).result || {}; };
       const list = await computers(io, true), running = list.filter((a) => a.wisp && a.wisp.list.length);
       if (op === 'stop' || op === 'new') {
-        const a = name ? pcPick(list, name) : running.length === 1 ? running[0] : op === 'stop' && !running.length ? no('No Wisp server is running on your computers.') : await onPc('', io);
+        if (op === 'stop') {
+          // One computer's, or all of them (also one started outside the console: the agent looks).
+          const of = name && !/^all$/i.test(name) ? [pcPick(list, name)] : running.length ? running : list.filter((a) => a.online && a.wisp);
+          if (!of.some((a) => a.online)) { io.line(of.length === 1 ? wispWhere(of[0]) + ' isn’t connected.' : 'None of your computers is connected.'); return; }
+          for (const a of of) if (a.online) { if (!a.wisp) no(wispOld(a)); if (!a.wisp.list.length) await ask(a, 'wisp'); io.line(await wispEnd(a)); }
+          return;
+        }
+        const a = name ? pcPick(list, name) : running.length === 1 ? running[0] : await onPc('', io);
         if (op === 'new') {
           if (!(await io.ask('Give the Wisp server on ' + wispWhere(a) + ' a new address? Whoever uses the old one is cut off.'))) { io.line('Nothing was changed.', 'dim'); return; }
           const was = a.wisp && a.wisp.url, d = await api('/term/wisp-new', { agent: a.id });
@@ -36118,9 +36151,6 @@ let refreshReasoning = () => {};
           if (wispUse && was && LOCAL_PX.wispUrl === was) { wispUse(d.url); io.line('The Proxy here uses it already.', 'dim'); } else io.acts([['Copy the address', () => wispCopy(d.url)], ...(wispUse ? [['Use in the Proxy', () => wispUseIt(d.url)]] : [])]);
           return;
         }
-        const r = await ask(a, 'wisp-stop');
-        if ((r.left || []).length) no('The one on port ' + r.left.join(', ') + ' wasn’t started from here: stop it on ' + a.name + ' itself (Ctrl+C).');
-        io.line((r.stopped || []).length ? 'The Wisp server on ' + wispWhere(a) + ' is stopped.' : 'No Wisp server is running on ' + wispWhere(a) + '.'); return;
       }
       if (!name && !kind && !port && op !== 'start') {
         // What runs where (also one started outside the console: the agent looks).
@@ -36143,7 +36173,7 @@ let refreshReasoning = () => {};
         if (tm.agent && tm.agent.id === a.id) { tmShow(true); tmIn(r.cmd + '\r'); return; }
         no('Leave the terminal on ' + tmName() + ' first, then try again.');
       }
-      io.line('It runs in a terminal there. Its wss:// address shows up when it’s ready; then you can leave the terminal and it keeps running.', 'dim');
+      io.line('It runs in a terminal there. Its wss:// address shows up when it’s ready; then you can close the terminal and it keeps running, until you shut it down.', 'dim');
       await tmOpen(a.id, r.cmd, io);
     }
     const kindOf = (d) => d.kind || (d.gateway ? 'Router' : '');
@@ -36618,6 +36648,7 @@ let refreshReasoning = () => {};
     }
     // For the Proxy's Wisp server setting: your computers (none, for who may not use the shell), and running a line here.
     shellPcs = async () => (mayUse() ? (await api('/term/agents')).agents || [] : []);
+    shellOff = (a) => wispEnd(a);
     shellRun = (text) => {
       show(true);
       if (box.hidden) return;
@@ -36634,7 +36665,10 @@ let refreshReasoning = () => {};
     // Pressing something in the shell doesn't take the keyboard away from the terminal.
     box.addEventListener('mousedown', (e) => { if (tm.on && !(e.target.matches && e.target.matches('textarea, input'))) e.preventDefault(); });
     openBtn.addEventListener('click', () => show(box.hidden));
-    $('.gsh-x').addEventListener('click', () => show(false));
+    $('.gsh-x').addEventListener('click', () => {
+      show(false);
+      if (tm.on && tm.wisp) showToast('The Wisp server on ' + wispWhere(tm.agent) + ' keeps running until you shut it down' + (LOCAL_PX ? ' (Proxy → Wisp server, or wisp stop in the shell).' : ' (wisp stop in the shell).'), { duration: 6500 });
+    });
     $('.gsh-big').addEventListener('click', () => { const big = box.classList.toggle('big'); $('.gsh-big').setAttribute('aria-pressed', String(big)); $('.gsh-big').innerHTML = GPS_ICONS[big ? 'minimize' : 'maximize']; out.scrollTop = out.scrollHeight; });
     $('form').addEventListener('submit', (e) => { e.preventDefault(); enter(); });
     out.addEventListener('click', () => { if (!String(root.getSelection ? root.getSelection() : window.getSelection())) inp.focus({ preventScroll: true }); });

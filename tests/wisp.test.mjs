@@ -1,14 +1,17 @@
 // A Wisp server of the person's own, as a wss:// address: the address and the
 // relay (web/wisp.js), and how the agent finds a server and starts one.
 // The whole way, with real servers and the Proxy: tests/browser/own-computer.mjs wisp.
-import test from 'node:test';
+import test, { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import http from 'node:http';
 import crypto from 'node:crypto';
+import os from 'node:os';
+import fs from 'node:fs/promises';
 import { execFile } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { wispPath, wispAddress, wispSecret, wispProtocol, cleanWisps, WispLink, WISP_AGENT, WISP_EARLY_MAX } from '../web/wisp.js';
+import { atLeast } from '../web/term.js';
 
 const AGENT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../agent/saints-agent.py');
 const py = (code) => new Promise((done, no) => execFile('python3', ['-I', '-c', `import importlib.util, json, sys, os, types\nspec = importlib.util.spec_from_file_location('agent', ${JSON.stringify(AGENT)})\nA = importlib.util.module_from_spec(spec)\nspec.loader.exec_module(A)\n${code}`], { encoding: 'utf8', timeout: 30000 }, (e, out, err) => (e ? no(new Error(err || e)) : done(JSON.parse(out)))));
@@ -135,6 +138,173 @@ print(json.dumps([start(['npx', 'python3']), start(['npx'], busy=(5001, 5002)), 
   assert.match(r[8], /^no: A Wisp server needs Node, or Python 3\.11/);
 });
 
-test('the agent that does this is the one the Worker asks for', async () => {
-  assert.equal((await py('print(json.dumps(A.VERSION))')), WISP_AGENT);
+// A small Wisp server for these: says where it listens, and sends Wisp's first message.
+const TINY = `import base64, hashlib, socket, sys
+port = int(sys.argv[sys.argv.index('--port') + 1])
+s = socket.socket(); s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1); s.bind(('127.0.0.1', port)); s.listen(8)
+print('wisp server listening on 127.0.0.1:%d' % port, flush=True)
+while True:
+    c, _ = s.accept(); d = b''
+    try:
+        while b'\\r\\n\\r\\n' not in d:
+            d += c.recv(4096)
+        key = [l.split(b':', 1)[1].strip() for l in d.split(b'\\r\\n') if l.lower().startswith(b'sec-websocket-key')][0]
+        c.sendall(b'HTTP/1.1 101 Switching Protocols\\r\\nUpgrade: websocket\\r\\nConnection: Upgrade\\r\\nSec-WebSocket-Accept: ' + base64.b64encode(hashlib.sha1(key + b'258EAFA5-E914-47DA-95CA-C5AB0DC85B11').digest()) + b'\\r\\n\\r\\n' + bytes([0x82, 9, 3, 0, 0, 0, 0, 128, 0, 0, 0]))
+        c.recv(100)
+    except Exception:
+        pass
+    c.close()
+`;
+const freePort = () => new Promise((done) => { const s = http.createServer(); s.listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => done(p)); }); });
+// The agent without a Worker: what it does with a terminal in which that server is started.
+const LIFE = (dir, port, body) => `
+import signal, threading, time, tempfile
+home = ${JSON.stringify(dir)}; os.environ.update(HOME=home, SHELL='/bin/bash'); os.environ.pop('PROMPT_COMMAND', None)
+A.log = lambda *a: None
+A.WISP_AGAIN_S = (0, 0, 0)
+A.wisp_start = lambda kind='', port=0: 'python3 ' + home + '/usual.py --port %d' % port
+P = ${port}
+def agent():
+    a = A.Agent({'server': 'http://127.0.0.1:9', 'id': 'x', 'key': 'y'})
+    a.keep_file = home + '/keep.json'; a.met = True
+    a.keep_load(A.load_config(a.keep_file).get('wisp'))
+    threading.Thread(target=a.wisp_watch, daemon=True).start()
+    return a
+def shell(a, cmd):
+    s = A.Session(a, 'mine', 'me', 80, 24, cmd); a.sessions['mine'] = s; return s
+def until(f, s=15):
+    end = time.time() + s
+    while time.time() < end:
+        r = f()
+        if r: return r
+        time.sleep(0.05)
+    return False
+up = lambda a: until(lambda: P in a.wisps and P in a.keeps and a.keeps[P]['cmd'] and A.listeners(P))
+kept = lambda: [k['port'] for k in A.load_config(home + '/keep.json').get('wisp', [])]
+out = {}
+${body}
+print(json.dumps(out)); sys.stdout.flush()
+for x in list(a.sessions.values()): x.kill()
+os._exit(0)
+`;
+async function life(body, usual = true) {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'saints-wisp-'));
+  try {
+    await fs.writeFile(path.join(dir, 'tiny wisp.py'), TINY); if (usual) await fs.writeFile(path.join(dir, 'usual.py'), TINY);
+    await fs.writeFile(path.join(dir, '.bash_profile'), "PS1='$ '\n");
+    return await py(LIFE(dir, await freePort(), body));
+  } finally { await fs.rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); }
+}
+const linux = { skip: process.platform !== 'linux' && 'needs /proc' };
+
+test('on a Mac: a port that only closed connections still hold is free, one a server listens on isn’t', linux, async () => {
+  const r = await py(`
+import socket
+def server(at):
+    s = socket.socket(); s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1); s.bind((at, 0)); s.listen(); return s, s.getsockname()[1]   # (as Node and Python’s servers do)
+sys.platform = 'darwin'; out = []
+for at in ('127.0.0.1', '0.0.0.0'):
+    s, p = server(at); c = socket.create_connection(('127.0.0.1', p)); k = s.accept()[0]
+    up = A.port_free('127.0.0.1', p); k.close(); c.recv(1); c.close(); s.close()   # (the server closes first: its side keeps the port)
+    try:
+        with socket.socket() as b: b.bind(('127.0.0.1', p)); held = False
+    except OSError: held = True
+    out.append([up, held, A.port_free('127.0.0.1', p)])
+print(json.dumps(out))`);
+  assert.deepEqual(r, [[false, true, true], [false, true, true]]);
+});
+
+describe('Wisp servers run until they’re shut down', { concurrency: true }, () => {
+it('a server that ends by itself is started again as it was, without its terminal; closing the terminal leaves it', linux, async () => {
+  const r = await life(`
+a = agent(); s = shell(a, "python3 '" + home + "/tiny wisp.py' --port %d --name 'a b'" % P)
+first = up(a); out['up'] = bool(first); out['file'] = kept()
+out['how'] = [a.keeps[P]['cmd'].split(' ', 1)[1].replace(home, '~'), a.keeps[P]['plain'], a.keeps[P]['cwd'] == home]
+a.handle({'t': 'close', 'c': 'me', 'sid': 'mine'}); time.sleep(0.5)
+out['closed'] = [s.alive, s.client, A.listeners(P) == first]
+s.detached_at = time.time() - 3600; out['reaped'] = not a.wisp_in(s)
+os.kill(first[0], signal.SIGKILL)
+again = until(lambda: A.listeners(P) not in ([], first) and P in a.wisps and A.listeners(P)); out['again'] = bool(again)
+sid = a.wisps[P]['sid']; out['other'] = sid != 'mine' and a.sessions[sid].again == 1 and 'Started again by the agent' in ''.join(a.sessions[sid].ring)
+out['args'] = A.program_of(again[0])[0][-1]
+s.kill(); until(lambda: not s.alive); time.sleep(4); out['terminal gone'] = A.listeners(P) == again
+out['stop'] = a.wisp_stop(); time.sleep(4)
+out['after'] = [A.listeners(P), a.wisps, a.keeps, kept()]
+out['stop'] = out['stop'] == {'stopped': [P], 'left': []}; out['file'] = out['file'] == [P]
+`);
+  assert.deepEqual(r, { up: true, file: true, how: ["'~/tiny wisp.py' --port " + r.how[0].match(/--port (\d+)/)[1] + " --name 'a b'", false, true], closed: [true, null, true], reaped: false, again: true, other: true, args: 'a b', 'terminal gone': true, stop: true, after: [[], {}, {}, []] });
+});
+
+it('Ctrl+C in its terminal ends it for good, also in the terminal it was started again in', linux, async () => {
+  const r = await life(`
+a = agent(); s = shell(a, 'python3 %s/usual.py --port %d' % (home, P)); first = up(a)
+os.kill(first[0], signal.SIGKILL)
+until(lambda: A.listeners(P) not in ([], first) and P in a.wisps and a.wisps[P]['sid'] != 'mine')
+t = a.sessions[a.wisps[P]['sid']]; t.attach('me'); t.write('\\x03')
+out['ended'] = bool(until(lambda: P not in a.wisps)); time.sleep(4); out['stays ended'] = [A.listeners(P), kept()]
+s.write('python3 %s/usual.py --port %d\\r' % (home, P)); out['mine again'] = bool(up(a)); s.write('\\x03')
+out['ended too'] = bool(until(lambda: P not in a.wisps)); time.sleep(4); out['and stays'] = [A.listeners(P), kept(), s.alive]
+`);
+  assert.deepEqual(r, { ended: true, 'stays ended': [[], []], 'mine again': true, 'ended too': true, 'and stays': [[], [], true] });
+});
+
+it('the agent started again (the computer restarted, a newer agent) starts it again; one shut down before stays down', linux, async () => {
+  const r = await life(`
+a = agent(); s = shell(a, 'python3 %s/usual.py --port %d' % (home, P)); first = up(a)
+a.stop = True; s.kill(); until(lambda: not A.listeners(P)); time.sleep(3.2)
+a = agent(); again = up(a); out['again'] = bool(again) and again != first; out['stop'] = a.wisp_stop()['left']; a.stop = True; time.sleep(3.2)
+a = agent(); time.sleep(4); out['down'] = A.listeners(P)
+`);
+  assert.deepEqual(r, { again: true, stop: [], down: [] });
+});
+
+it('one that can’t start as it was gets the usual command; one started elsewhere or in the background is shut down too', linux, async () => {
+  const r = await life(`
+a = agent(); a.keeps[P] = {'port': P, 'kind': 'node', 'cmd': home + '/not-there --port %d' % P, 'cwd': home + '/gone', 'plain': True, 'sid': ''}
+got = until(lambda: P in a.wisps and A.listeners(P)); out['usual'] = bool(got) and A.program_of(got[0])[0][1].endswith('/usual.py'); a.wisp_stop()
+import subprocess
+o = subprocess.Popen(['python3', home + '/usual.py', '--port', str(P)], stdout=subprocess.DEVNULL); until(lambda: not A.port_free('127.0.0.1', P))
+out['elsewhere'] = [len(a.wisp_state({'port': P})['list']), a.keeps]; out['shut'] = a.wisp_stop()['left']; out['ended'] = o.wait(5) is not None
+s = shell(a, 'python3 %s/usual.py --port %d &' % (home, P)); up(a); a.wisp_stop(); out['background'] = [A.listeners(P), s.alive]
+`);
+  assert.deepEqual(r, { usual: true, elsewhere: [1, {}], shut: [], ended: true, background: [[], true] });
+});
+});
+
+test('started again with a shell that asks something at its start: the next try goes without', linux, async () => {
+  const r = await life(`
+open(home + '/.bash_profile', 'a').write('case $- in *i*) read -p "Update now? [Y/n] " x ;; esac\\n')
+A.WISP_STARTS_S = 11
+a = agent(); a.keeps[P] = {'port': P, 'kind': 'node', 'cmd': 'python3 %s/usual.py --port %d' % (home, P), 'cwd': home, 'plain': False, 'sid': ''}
+time.sleep(5); s = list(a.sessions.values())[0]; out['asks'] = 'Update now?' in ''.join(s.ring) and not A.listeners(P)
+out['up'] = bool(until(lambda: P in a.wisps, 25)); out['try'] = a.keeps[P]['tries']; a.wisp_stop()
+`);
+  assert.deepEqual(r, { asks: true, up: true, try: 2 });
+});
+
+test('what a server was started with: Node’s, Python’s, macOS’s answer', async () => {
+  const r = await py(`
+raw = A.struct.pack('i', 4) + b'/usr/local/bin/node' + b'\\0' * 5 + b'node\\0/Users/me/a b/wisp-js\\0--port\\x005001\\x00HOME=/Users/me\\0'
+kinds = [A.wisp_kind(x.split()) for x in ('node /x/wisp-js-server --port 5001', 'node /x/wisp-js-server --port=5001 -H 127.0.0.1', 'node /x/wisp-js-server --port 5001 -c file.json', '/v/bin/python -m wisp.server --port 6001', 'python3 -m wisp.server --port 6001 --allow-loopback --threads 1', 'npx')]
+print(json.dumps([A.mac_args(raw), kinds]))`);
+  assert.deepEqual(r, [['node', '/Users/me/a b/wisp-js', '--port', '5001'], [['node', true], ['node', true], ['node', false], ['python', true], ['python', false], ['node', true]]]);
+});
+
+test('a Mac is kept awake while one runs', linux, async () => {
+  const r = await py(`
+import tempfile, time
+d = tempfile.mkdtemp(); f = d + '/caffeinate'
+open(f, 'w').write('#!/bin/sh\\necho "$@" > ' + d + '/args\\nexec sleep 60\\n'); os.chmod(f, 0o755)
+os.environ['PATH'] = d + ':' + os.environ['PATH']; A.MAC = True; A.log = lambda *a: None
+a = A.Agent({'server': 'http://x'}); a.stay_awake(); none = a.coffee
+a.keeps[5001] = {'port': 5001}; a.stay_awake(); p = a.coffee; a.stay_awake(); same = a.coffee is p; time.sleep(0.3)
+p.kill(); p.wait(); a.stay_awake(); back = a.coffee is not p and a.coffee.poll() is None
+a.keeps.clear(); q = a.coffee; a.stay_awake()
+print(json.dumps([none, open(d + '/args').read().split()[:3], same, back, a.coffee, q.poll() is not None]))`);
+  assert.deepEqual(r, [null, ['-i', '-s', '-w'], true, true, null, true]);
+});
+
+test('the agent the Worker asks for can do this, and the newest one keeps servers running', async () => {
+  const v = await py('print(json.dumps(A.VERSION))');
+  assert.ok(atLeast(v, WISP_AGENT)); assert.ok(atLeast(v, '1.4.0'));
 });
