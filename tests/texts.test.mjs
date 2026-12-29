@@ -172,6 +172,11 @@ test('the Worker: the owner’s questions go to the Mac; nothing said in them is
 test('the Worker: an older agent, another kind of computer, one that’s off, and what the Mac answers when it isn’t set up', async () => {
   let r = await worker({ owner: true, info: { os: 'macOS 15.6', v: '1.4.0' } }).ask({ do: 'look' });
   assert.equal(r.old, true); assert.ok(r.error.includes(textsSetup('https://w.example')));
+  // One from before places, muting and Focus: the texts go on, only these ask for the set-up again.
+  const mid = worker({ owner: true, info: { os: 'macOS 15.6', v: '1.5.1' } });
+  assert.equal((await mid.ask({ do: 'look' })).ok, true);
+  for (const what of [{ do: 'people' }, { do: 'mute', chat: 1, on: true }, { do: 'seen', chat: 1 }, { do: 'map' }, { do: 'where', who: '0123456789ab' }, { do: 'focus' }]) { r = await mid.ask(what); assert.equal(r.old, true, what.do); assert.ok(r.error.includes(textsSetup('https://w.example'))); }
+  assert.equal(mid.asked.length, 1);
   const linux = worker({ owner: true, info: { os: 'Ubuntu 26.04', v: TEXTS_AGENT } });
   assert.match((await linux.ask({ do: 'look' })).error, /only through a Mac/); assert.deepEqual(linux.asked, []);
   assert.equal((await worker({ owner: true, online: false }).ask({ do: 'look' })).offline, true);

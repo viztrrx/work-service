@@ -1297,10 +1297,12 @@ try {
       // The downloaded file, and an iPhone.
       const file = path.join(OUT, 'places-console.html');
       fs.writeFileSync(file, await (await fetch(W + '/download/saints-service.html')).text());
-      const f = await open(pathToFileURL(file).href, 'ivan', DESK);
+      const f = await open(pathToFileURL(file).href, 'ivan', DESK, () => { try { localStorage.setItem('gpa_theme', 'white'); localStorage.setItem('gpa_theme_user_set', '1'); } catch (e) { /* ignore */ } });
       await R(f, (r) => r.querySelector('#gpa-shell').click()); await ready(f);
       await cmd(f, 'texts mom');
       check('The downloaded file: the place, the map', await mapped(f, '.gtx-mini') && /Boston, MA/.test(await at(f)), await at(f));
+      check('…in a light theme with a light map', await R(f, (r) => { const i = r.querySelector('.gtx-mini img'), c = document.createElement('canvas'); c.width = i.naturalWidth; c.height = i.naturalHeight; const x = c.getContext('2d'); x.drawImage(i, 0, 0); const d = x.getImageData(4, 4, 1, 1).data; return d[0] > 150; }));
+      await f.waitForTimeout(400); await shot(f, 'light'); await f.click(sr('.gtx-tabs [role="tab"]:text-is("Locations")')); await mapped(f, '.gtx-atlas'); await f.click(sr('.gtx-fo')); await waitFor(f, (r) => r.querySelectorAll('.gtx-mode').length === 6); await f.waitForTimeout(500); await shot(f, 'light-places');
       await f.context().close();
       const ph = await open(W + '/console/', 'ivan', { ...PHONES['iPhone 13'] });
       await R(ph, (r) => r.querySelector('#gpa-shell').click()); await ready(ph);
@@ -1310,7 +1312,7 @@ try {
       check('…the place beside the name, and the map', await mapped(ph, '.gtx-mini') && /Boston, MA/.test(await at(ph)) && !(await fits(ph)).length, (await fits(ph)).join());
       await ph.waitForTimeout(500); await shot(ph, 'phone-chat', '20-texts-phone-place');
       await ph.tap(sr('.gtx-back')); await ph.tap(sr('.gtx-tabs [role="tab"]:text-is("Locations")'));
-      check('…Locations: the map above the people', await mapped(ph, '.gtx-atlas') && await R(ph, (r) => r.querySelector('.gtx-atlas').getBoundingClientRect().bottom <= r.querySelector('.gtx-people').getBoundingClientRect().top + 1) && !(await fits(ph)).length, (await fits(ph)).join());
+      check('…Locations: the map above the people', await mapped(ph, '.gtx-atlas') && await R(ph, (r) => r.querySelector('.gtx-atlas').getBoundingClientRect().bottom <= r.querySelector('.gtx-people').getBoundingClientRect().top + 1) && await waitFor(ph, (r) => { const z = r.querySelector('.gtx-zoom').getBoundingClientRect(), all = [...r.querySelectorAll('.gtx-atlas .gtx-pin')]; return all.length === 3 && all.every((e) => { const b = e.getBoundingClientRect(); return b.right < z.left || b.top > z.bottom; }); }, null, 20000) && !(await fits(ph)).length, (await fits(ph)).join());
       await ph.waitForTimeout(500); await shot(ph, 'phone-places');
       await ph.tap(sr('.gtx-people .gtx-c:has(b:text-is("Jay Kim"))')); await waitFor(ph, (r) => !!r.querySelector('.gtx-card')); await mapped(ph, '.gtx-atlas'); await ph.waitForTimeout(500); await shot(ph, 'phone-person');
       check('…and one of them with what you can do', !(await fits(ph)).length && await R(ph, (r) => { const c = r.querySelector('.gtx-card').getBoundingClientRect(), a = r.querySelector('.gtx-atlas').getBoundingClientRect(); return c.bottom <= a.bottom + 1 && c.top > a.top + 40; }), (await fits(ph)).join());

@@ -36785,7 +36785,7 @@ let refreshReasoning = () => {};
     // One picture of a map, drawn by the Mac, with a pin for each of them.
     async function txMap(el, some, o, more) {
       const w = Math.round(Math.max(80, Math.min(900, el.clientWidth || 320))), h = Math.round(Math.max(60, Math.min(700, el.clientHeight || 130)));
-      const dark = !/light/.test(getComputedStyle(panel).colorScheme || '') , key = JSON.stringify([some.map((p) => p.id + txPlaceOf(p)), Math.round(w / 24), Math.round(h / 24), o.span || 0, dark]);
+      const dark = !/light/.test(getComputedStyle(el).getPropertyValue('--gpa-scheme')), key = JSON.stringify([some.map((p) => p.id + txPlaceOf(p)), Math.round(w / 24), Math.round(h / 24), o.span || 0, dark]);
       let pic = el.querySelector('.gtx-map');
       if (!pic) { pic = spEl('div', 'gtx-map'); el.replaceChildren(pic); }
       [...el.children].forEach((k) => { if (k !== pic) k.remove(); }); el.append(...(more || []));

@@ -1,10 +1,10 @@
 name: Agent on a real Mac
-# The agent's Mac parts (web/term.js, "texts") on GitHub's macOS machines. No secrets, no
-# accounts: everything there is made up.
+# The agent's Mac parts (texts, muting, Focus, maps) on GitHub's macOS machines: tests/mac/real-mac.py.
+# No secrets and no accounts: everything there is made up.
 on:
   push:
     branches: ['claude/**']
-    paths: ['agent/saints-agent.py', 'tests/mac/**', '.github/workflows/mac-agent.yml']
+    paths: ['agent/saints-agent.py', 'tests/mac/**', 'tests/fixtures/mac-messages.py', '.github/workflows/mac-agent.yml']
 concurrency: { group: 'mac-${{ github.ref }}', cancel-in-progress: true }
 permissions:
   contents: read
@@ -12,11 +12,11 @@ jobs:
   mac:
     strategy:
       fail-fast: false
-      matrix: { os: [macos-26, xcode-27] }
+      matrix: { os: [macos-26, xcode-27] }   # (xcode-27 is macOS 27)
     runs-on: ${{ matrix.os }}
     timeout-minutes: 12
     steps:
       - uses: actions/checkout@v4
         with: { persist-credentials: false }
-      - name: Look
-        run: /usr/bin/python3 tests/mac/probe.py system muting front asked maps
+      - run: /usr/bin/python3 tests/mac/real-mac.py
+        env: { SHOW: '1' }

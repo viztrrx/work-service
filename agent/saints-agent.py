@@ -3368,7 +3368,7 @@ class Texts:
             mid = [(min(lat) + max(lat)) / 2, (min(lon) + max(lon)) / 2]
         if not span:   # (metres from side to side)
             wide = (max(lon) - min(lon)) * 111320 * max(0.05, math.cos(math.radians(mid[0])))
-            span = max(1500 if all(p['exact'] for p in pins) else 16000, wide * 1.5, (max(lat) - min(lat)) * 111320 * 1.8 * w / h)
+            span = max(1500 if all(p['exact'] for p in pins) else 16000, wide * 1.8, (max(lat) - min(lat)) * 111320 * 2 * w / h)   # (room at the edges)
         span = max(200, min(12000000, float(span)))
         with tempfile.TemporaryDirectory(prefix='saints-') as tmp:
             to = os.path.join(tmp, 'map.jpg')
@@ -5056,7 +5056,7 @@ def main():
     ap.add_argument('--json', action='store_true', help='with --scan: print the result as JSON (for programs, and for Claude Code on this computer)')
     ap.add_argument('--tools', action='store_true', help='list the command-line tools installed here, then stop (with --json: as JSON)')
     ap.add_argument('--plan', metavar='NAME', help='print how “get NAME” would install it here, then stop')
-    ap.add_argument('--messages', metavar='…', nargs='*', help='on a Mac: read and send its texts from the owner’s console. Alone: sets it up. Then: list, read WHO, send WHO TEXT, status, off (with --json: as JSON)')
+    ap.add_argument('--messages', metavar='…', nargs='*', help='on a Mac: read and send its texts from the owner’s console. Alone: sets it up. Then: list, read WHO, send WHO TEXT, people, mute WHO, unmute WHO, focus [NAME | off], status, off (with --json: as JSON)')
     ap.add_argument('--messages-serve', action='store_true', help=argparse.SUPPRESS)   # started by the app “Saints Messages”
     ap.add_argument('--messages-screen', action='store_true', help=argparse.SUPPRESS)  # and by that one, for one look at another app
     ap.add_argument('--cloud', action='store_true', help=argparse.SUPPRESS)   # inside the cloud computer: the key comes from the environment

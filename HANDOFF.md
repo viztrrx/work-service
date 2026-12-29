@@ -11,6 +11,26 @@ list (rounds 1–3) was finished and pushed.
 ## 0. Read this first
 
 ### Status right now
+- **Read receipts, locations, Mute and Focus in the owner's texts (2026-12-29)**, branch `claude/texts-findmy`,
+  pushed to `main` when the owner says so. README: "Your texts, through your Mac" (#texts). The owner's words: "add message read
+  recipents … a separate tab where you can see the users location on find my … say their location right next to their
+  name … mute them, control my do not disturb statuses such as my multiple custom focuses … a little mini preview map".
+  - Agent 1.6.0 (`TEXTS_MORE` in `web/term.js`; older ones keep working, the view then shows the set-up command).
+    `Seen` reads other apps through macOS's Accessibility (ctypes, no compiling); each look is its own process
+    (`--messages-screen`, `screen_child`), one at a time. "Saints Messages" needs that third switch; the app itself isn't rebuilt.
+  - Locations: Apple has no API for people. `FindMy` reads the People list of the Find My app (macOS 26 and both
+    27 layouts; how it's laid out comes from nixfred/blip, MIT, and is credited there) and opens one person's entry for the
+    address. It presses nothing but the People tab, a row, Open Details/More Info, Close. Coordinates and the picture
+    come from Apple's Maps through a small Objective-C program (`MAPS_M`, compiled by `texts_refresh`).
+  - Mute is Hide Alerts in Messages' own menu (`messages_press`): it opens the conversation by its link and presses only when
+    Messages itself says that this one is chosen. Read back from `chat.properties` (26) or `CKDNDList` (27). It's per device.
+  - Focus: which ones there are and which is on come from `~/Library/DoNotDisturb/DB`; switching goes through one shortcut,
+    "Saints Focus" (`focus_shortcut`), signed on the Mac and added by the owner with one press.
+  - Privacy: places are asked for only while the view is open, kept in memory only, never logged. Audit: `term_focus`, no names.
+    Reading never marks as read; that is a button, and Mute says first when it would.
+  - Tests: `tests/texts-more.test.mjs`, `own-computer.mjs places`, with `tests/fixtures/mac-screen.py` as the Mac's screen.
+    `tests/mac/real-mac.py` on GitHub's Macs (26.7.3 and 27.0.1; no Apple Account there) showed: MACRESULT.
+    Only the owner's Mac can show: a signed-in Find My list, the shortcut's Add button, muting a real conversation.
 - **The owner's iMessage and SMS through their Mac (2026-12-29)**,
   pushed to `main` when the owner said so. README: "Your texts, through your Mac" (#texts). The owner's words: "access my messages
   send and recieve without apples developer plan … make it owner only since its my personal messages".

@@ -925,7 +925,12 @@ On the computer itself, `python3 saints-agent.py --tools` lists the same, and `-
    It makes a small app on that Mac, **Saints Messages** (compiled and signed there, with Apple's free Command Line Tools), and updates the agent.
 3. System Settings opens at **Full Disk Access**: turn on *Saints Messages*. This is for reading. If it isn't in the list, press **+** or drag it in from the Finder window that opens too.
 4. The Mac asks whether *Saints Messages* may control *Messages*: press **Allow**. This is for sending.
-5. For green (SMS) texts to people without iMessage, on your iPhone: Settings → Apps → Messages → Text Message Forwarding, turn this Mac on.
+5. Two extras follow, each optional: **Ctrl+C** leaves one out, and running the command again asks for it again.
+   - **Accessibility** for *Saints Messages*: for locations, muting and *Mark as read*.
+   - The Shortcuts app opens with one shortcut, *Saints Focus*: press **Add Shortcut**. It's for switching Focus.
+6. For green (SMS) texts to people without iMessage, on your iPhone: Settings → Apps → Messages → Text Message Forwarding, turn this Mac on.
+
+Set up before these extras came? Run the same command once more. The first two switches stay as they are.
 
 **Then:**
 
@@ -935,7 +940,7 @@ On the computer itself, `python3 saints-agent.py --tools` lists the same, and `-
 | `texts mom` | That conversation |
 | `text mom on my way` | Sends it without opening anything. It asks first unless the name is exactly one person's; `text "Ada Byron" thanks` for a name with a space |
 
-**What it shows:** names from the Mac's Contacts, groups, photos, replies, reactions, edited and unsent messages, and Sent, Delivered or Read under your last one. A message that isn't delivered says why. If the answer gets lost on the way, it says that the message may have been sent and never sends it again by itself; **Try again** is safe then, because the Mac remembers what it was already asked to send.
+**What it shows:** names from the Mac's Contacts, groups, photos, replies, reactions, edited and unsent messages, and under your own messages when they were delivered and read (*Read 3:42 PM*, for people who send read receipts). Click a message for all its times. A message that isn't delivered says why. If the answer gets lost on the way, it says that the message may have been sent and never sends it again by itself; **Try again** is safe then, because the Mac remembers what it was already asked to send.
 
 **Texts to Android phones (green).** A number that isn't on iMessage gets the message as a text message by itself, like on an iPhone, and so do the next ones. A Mac has no phone line: your iPhone sends these for it, so your carrier's prices apply. If one says **Not delivered: your iPhone didn't send this text for the Mac**, press **How to fix it**. It asks the Mac what's wrong and lists what to check:
 
@@ -945,12 +950,30 @@ On the computer itself, `python3 saints-agent.py --tools` lists the same, and `-
 
 `python3 saints-agent.py --messages check` says the same in the Mac's Terminal: only counts and settings, no names or texts. If a green text sent in the Mac's own Messages app fails too, it's one of these three and not this console.
 
-**What it can't do:** send photos or reactions, delete, or mark messages as read on your devices. Videos and files are named, not shown. A photo that is only in iCloud comes after you open that conversation on the Mac.
+**Read receipts the other way.** Reading here tells nobody: a message stays new on your Mac and iPhone until you press **Mark as read** under it. That opens the conversation in Messages on the Mac for a moment, and the other person sees *Read* if you have read receipts on.
 
-**Who can see them.** Only the owner's account: the Worker refuses everyone else, admins included, before the Mac hears of it, and an admin's shell doesn't list the commands. The texts pass through the Worker to your page and are stored nowhere on the way; the Audit log says that they were opened, not with whom or what was said. In the page they are in memory only, gone when you leave `texts` or sign out. Two things to know:
+**Locations.** Whoever shares their location with you in Find My:
+
+- in their conversation, the place stands next to their name, with a small map under it. A click on the place hides or shows the map, and a click on the address opens it large. In a group it's everyone there who shares with you.
+- the **Locations** tab has everybody, with the address, how far from the Mac, how long ago, and one map. **Refresh** brings Find My to the front on the Mac for a few seconds, so that it asks for newer places; it doesn't while someone is typing there.
+
+![The Locations tab](docs/screenshots/20-terminal/18-texts-places.png)
+
+Apple has no other way in, so the Mac reads what its own **Find My app** shows in the People list, and draws the map with Apple's Maps. It needs that app signed in, and the Mac logged in with its screen unlocked. People are matched by their name in your Contacts; if two contacts have the same name, neither gets a place in a conversation. A place without an address (only a town) gets a pin with a wide ring: it's somewhere around there.
+
+**Mute.** The bell in a conversation is **Hide Alerts** in the Mac's Messages, for people and groups. It mutes them on that Mac; your iPhone has its own Hide Alerts. To press it, the Mac brings that conversation to the front for a moment. If there's something new in it, the console says first that the other person may see *Read*.
+
+**Focus and Do Not Disturb.** The moon at the top lists your Focuses, the ones you made too, shows which one is on, and switches them. With *Share Across Devices* on (Settings → Focus), your iPhone follows. Macs let only the Shortcuts app switch a Focus, so that one shortcut does it. New Focuses appear by themselves.
+
+![Focus](docs/screenshots/20-terminal/19-texts-focus.png)
+
+**What it can't do:** send photos or reactions, or delete. Videos and files are named, not shown. A photo that is only in iCloud comes after you open that conversation on the Mac.
+
+**Who can see them.** Only the owner's account: the Worker refuses everyone else, admins included, before the Mac hears of it, and an admin's shell doesn't list the commands. The texts pass through the Worker to your page and are stored nowhere on the way; the Audit log says that they were opened and that a Focus was switched, not with whom, what was said or where anyone is. In the page they are in memory only, gone when you leave `texts` or sign out. The same goes for locations: the Mac looks them up only while `texts` is open and writes them down nowhere. The addresses go to Apple's Maps for the map; **Google Maps** gets one only if you press that button. Three things to know:
 
 - Whoever is signed in as the owner sees them, so sign out on a shared computer.
-- Full Disk Access is a strong permission. *Saints Messages* runs a script in your own user's folder, so other programs that already run as you on that Mac could use it too. Turn it off when you don't want it: `python3 saints-agent.py --messages off` removes the app and what it runs, and the two switches can go in System Settings.
+- Full Disk Access is a strong permission. *Saints Messages* runs a script in your own user's folder, so other programs that already run as you on that Mac could use it too. Turn it off when you don't want it: `python3 saints-agent.py --messages off` removes the app and what it runs, and the switches can go in System Settings.
+- Accessibility is another strong one: a program with it can see and press anything on that Mac's screen. *Saints Messages* only reads Find My's People list, and presses *Hide Alerts*, *Mark as Read*, and in Find My a person's entry and its Close button. Texts, sending and Focus work without it.
 
 **In the Mac's Terminal,** and for Claude Code running there, the same works as commands (add `--json` for programs):
 
@@ -963,8 +986,21 @@ python3 saints-agent.py --messages read mom
 ```bash
 python3 saints-agent.py --messages send mom "on my way"
 ```
+```bash
+python3 saints-agent.py --messages people
+```
+```bash
+python3 saints-agent.py --messages mute mom
+```
+```bash
+python3 saints-agent.py --messages focus "Do Not Disturb"
+```
 
-<img src="docs/screenshots/20-terminal/16-texts-phone.png" alt="The same conversation on a phone" width="300">
+(`unmute mom` and `focus off` are the other way.)
+
+<img src="docs/screenshots/20-terminal/16-texts-phone.png" alt="A conversation on a phone" width="300"> <img src="docs/screenshots/20-terminal/20-texts-phone-place.png" alt="A conversation with someone who shares their location, on a phone" width="300">
+
+(The people, numbers and places in these pictures are made up, and so are the maps in them: on a real Mac they are Apple's.)
 
 #### A Wisp server of your own, with a `wss://` address {#own-wisp}
 
@@ -999,7 +1035,7 @@ How it works ([`web/wisp.js`](web/wisp.js)): the agent notices what a server pri
 
 **On Windows** the agent opens the Command Prompt in a simple mode, where line-by-line commands work but full-screen programs don't; `pip install pywinpty` gives it a real terminal.
 
-**Tests:** `node --test tests/vt.test.mjs tests/term.test.mjs tests/wisp.test.mjs tests/cloud.test.mjs`, and `node tests/browser/own-computer.mjs` (the web app with a real agent, vim and claude, tools and get; the downloaded file and its update banner; a phone; typing, selecting, copying and pasting with a mouse and with a finger, also after connections that died without a word; the cloud computer; `wisp`: real Wisp servers on both, and the file's Proxy browsing through them; `keep`: those servers with their terminal closed, killed, the agent restarted and the cloud computer's machine gone, and the buttons that shut them down; both need `npm i --no-save @mercuryworkshop/wisp-js@0.4.1`, and `WISP_VENV` for Python's; and `wifi`: two homes with the same addresses, on Linux as root with pyroute2).
+**Tests:** `node --test tests/vt.test.mjs tests/term.test.mjs tests/wisp.test.mjs tests/cloud.test.mjs tests/texts.test.mjs tests/texts-more.test.mjs`, and `node tests/browser/own-computer.mjs` (the web app with a real agent, vim and claude, tools and get; the downloaded file and its update banner; a phone; typing, selecting, copying and pasting with a mouse and with a finger, also after connections that died without a word; the cloud computer; `wisp`: real Wisp servers on both, and the file's Proxy browsing through them; `keep`: those servers with their terminal closed, killed, the agent restarted and the cloud computer's machine gone, and the buttons that shut them down; both need `npm i --no-save @mercuryworkshop/wisp-js@0.4.1`, and `WISP_VENV` for Python's; `texts` and `places`: a Mac with made-up messages, Find My, Focus and maps; and `wifi`: two homes with the same addresses, on Linux as root with pyroute2). `tests/mac/real-mac.py` runs the Mac parts on GitHub's macOS machines, with made-up messages (`.github/workflows/mac-agent.yml`).
 
 ### A cloud computer {#cloud-computer}
 
