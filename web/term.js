@@ -417,17 +417,22 @@ export class TermHub {
     return true;
   }
   att(ws) { try { return ws.deserializeAttachment() || {}; } catch (e) { return {}; } }
-  agentSocket(id) { return this.sockets('a:' + id)[0] || null; }
+  // The computer's connection: its newest. One that died without a word (the
+  // computer slept, its Wi-Fi changed) stays in the list for a long time after
+  // it's closed here, and whatever is sent to it is lost.
+  agentSockets(tag) { return this.sockets(tag).filter((ws) => !this.att(ws).gone && !(ws.readyState > 1)); }
+  agentSocket(id) { return this.agentSockets('a:' + id).reduce((best, ws) => (!best || this.att(ws).since >= this.att(best).since ? ws : best), null); }
+  replace(ws, code, why) { try { ws.serializeAttachment({ ...this.att(ws), gone: true }); } catch (e) { /* closed */ } try { ws.close(code, why); } catch (e) { /* gone */ } }
   send(ws, m) { try { ws.send(typeof m === 'string' ? m : JSON.stringify(m)); return true; } catch (e) { return false; } }
   toClients(agent, m) { for (const ws of this.sockets('ca:' + agent)) this.send(ws, m); }
   async fetch(req) {
     const u = new URL(req.url), role = req.headers.get('X-Term-Role');
     if (u.pathname === '/status') {
-      return Response.json({ agents: this.sockets('agent').map((ws) => { const a = this.att(ws); return { id: a.id, since: a.since, info: a.info || null }; }) });
+      return Response.json({ agents: this.agentSockets('agent').map((ws) => { const a = this.att(ws); return { id: a.id, since: a.since, info: a.info || null }; }) });
     }
     if (u.pathname === '/kick') {
       const { agent } = await req.json().catch(() => ({}));
-      for (const ws of this.sockets('a:' + agent)) { try { ws.close(4001, 'removed'); } catch (e) { /* gone */ } }
+      for (const ws of this.sockets('a:' + agent)) this.replace(ws, 4001, 'removed');
       this.toClients(agent, { t: 'agent', online: false, removed: true });
       return Response.json({ ok: true });
     }
@@ -440,7 +445,7 @@ export class TermHub {
       if (id && !AGENT_ID_RE.test(id)) return Response.json({ ok: false }, { status: 400 });
       await this.ctx.storage.put('cloud', { id: id || '', keyHash: keyHash || '', at: Date.now() });
       // An older container still connected has the old key: it goes.
-      if (id) for (const ws of this.sockets('a:' + id)) { try { ws.close(4000, 'replaced'); } catch (e) { /* gone */ } }
+      if (id) for (const ws of this.sockets('a:' + id)) this.replace(ws, 4000, 'replaced');
       return Response.json({ ok: true });
     }
     if (u.pathname === '/cloud-auth') {
@@ -471,7 +476,7 @@ export class TermHub {
     const pair = new WebSocketPair(), [client, server] = Object.values(pair);
     if (role === 'agent') {
       // A new connection from the same computer replaces the old one.
-      for (const old of this.sockets('a:' + agent)) { try { old.close(4000, 'replaced'); } catch (e) { /* gone */ } }
+      for (const old of this.sockets('a:' + agent)) this.replace(old, 4000, 'replaced');
       this.ctx.acceptWebSocket(server, ['a:' + agent, 'agent']);
       server.serializeAttachment({ k: 'a', id: agent, name: decodeURIComponent(req.headers.get('X-Term-Name') || ''), since: Date.now(), info: null });
       this.toClients(agent, { t: 'agent', online: true });
@@ -491,7 +496,8 @@ export class TermHub {
     if (typeof msg !== 'string') return;   // text only
     const a = this.att(ws);
     let m; try { m = JSON.parse(msg); } catch (e) { return; }
-    if (!m || typeof m !== 'object') return;
+    if (!m || typeof m !== 'object' || a.gone) return;
+    if (m.t === 'ping') { this.send(ws, { t: 'pong' }); return; }   // (normally answered without waking the hub)
     if (a.k === 'a') {
       if (m.t === 'hello') {
         const info = { host: cleanName(m.host, ''), os: cleanName(m.os, ''), user: cleanName(m.user, ''), shell: cleanName(m.shell, ''), pty: !!m.pty, v: String(m.v || '').slice(0, 20), ips: (Array.isArray(m.ips) ? m.ips : []).slice(0, 8).map((x) => String(x).slice(0, 45)), ...(m.cloud ? { cloud: true } : {}) };
@@ -515,7 +521,7 @@ export class TermHub {
   async webSocketClose(ws, code) {
     const a = this.att(ws);
     try { ws.close(code === 1005 || code === 1006 ? 1000 : code, 'bye'); } catch (e) { /* already closed */ }
-    if (a.k === 'a') { if (!this.agentSocket(a.id) || this.agentSocket(a.id) === ws) this.toClients(a.id, { t: 'agent', online: false }); }
+    if (a.k === 'a') { const now = this.agentSocket(a.id); if (!now || now === ws) this.toClients(a.id, { t: 'agent', online: false }); }
     else if (a.k === 'c') { const ag = this.agentSocket(a.agent); if (ag) this.send(ag, { t: 'detach', c: a.id }); }
   }
   async webSocketError(ws) { return this.webSocketClose(ws, 1011); }

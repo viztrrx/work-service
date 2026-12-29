@@ -107,6 +107,52 @@ test('what a device is guessed to be', () => {
   cases.forEach(([d, want], i) => assert.match(r[i], want, JSON.stringify(d)));
 });
 
+test('a program that reads nothing: a big paste doesn’t hold the agent up, Ctrl+C still stops it, and the shell gets none of the rest', { skip: process.platform === 'win32' }, () => {
+  const r = py(`
+import os, tempfile, time
+class Agent:
+    ws, sessions, no_pty = None, {}, False
+    def send(self, obj, wait=-1):
+        return True
+    def __getattr__(self, name):
+        return lambda *a, **k: None
+os.environ['SHELL'] = '/bin/sh'; os.environ['HOME'] = tempfile.mkdtemp()
+os.chdir(os.environ['HOME'])
+a = Agent()
+s = A.Session(a, 'test-1', 'c1', 80, 24, '')
+def until(f, n=8):
+    t = time.time()
+    while time.time() - t < n and not f():
+        time.sleep(0.02)
+    return bool(f())
+s.write('stty -icanon -echo; touch ready; sleep 60\\r')
+started = until(lambda: os.path.exists('ready')); time.sleep(0.3)
+t = time.time(); s.write('touch leaked\\r' * 40000); took = time.time() - t
+time.sleep(0.8); stuck = bool(s.stuck)
+t = time.time(); s.write('\\x03'); stop = time.time() - t
+s.write('stty sane; touch after\\r')
+after = until(lambda: os.path.exists('after')); time.sleep(0.3)
+print(json.dumps({'started': started, 'took': took, 'stuck': stuck, 'stop': stop, 'after': after, 'leaked': os.path.exists('leaked')}))
+s.alive = False
+os.killpg(s.pid, 9)`);
+  assert.ok(r.started && r.stuck, JSON.stringify(r));
+  assert.ok(r.took < 0.5 && r.stop < 1, JSON.stringify(r));
+  assert.ok(r.after, 'the shell takes what’s typed next: ' + JSON.stringify(r));
+  assert.equal(r.leaked, false, 'what the program never read was run by the shell');
+});
+
+test('closing a connection that is stuck sending doesn’t wait for it', () => {
+  const r = py(`
+import socket, threading, time
+a, b = socket.socketpair()
+ws = A.WebSocket.__new__(A.WebSocket)
+ws.sock, ws.closed, ws.lock = a, False, threading.Lock()
+threading.Thread(target=lambda: ws.send('x' * 50000000), daemon=True).start()
+time.sleep(0.3); t = time.time(); ws.close()
+print(json.dumps(time.time() - t))`);
+  assert.ok(r < 3, 'took ' + r + ' s');
+});
+
 test('a request to a device goes only to home addresses, follows no redirect', () => {
   const r = py(`
 import threading, http.server

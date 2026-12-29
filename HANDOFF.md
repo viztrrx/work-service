@@ -11,6 +11,32 @@ list (rounds 1–3) was finished and pushed.
 ## 0. Read this first
 
 ### Status right now
+- **Terminal: typing that stopped, and select/copy/paste (2026-12-29)**, on
+  branch `claude/terminal-typing-copy-paste`; not in `main` until the owner
+  says so. README: "Select, copy and paste" (#own-computer). The owner's words:
+  on the Mac mini "after one command … it won't let me type anything".
+  Commands themselves never caused it (tried with zsh, npx, a server). Four
+  causes were reproduced on the old code and fixed; which one the owner met
+  isn't known (the second fits an iPhone best). Not tried on a real iPhone or Mac.
+  - The keyboard was lost to a selection, A+, Bigger or the header: the shell
+    box's `mousedown` is prevented while a terminal is open, and its `keydown`
+    hands stray keys to `tmKey`.
+  - A connection that died without a close: `tmAsk` (ping to the hub + `list`
+    to the agent, which old agents answer too), on coming back to the app,
+    every 25 s, and when typing gets no answer in 1.5 s (`tmTypedNow`). No
+    pong → `tmDrop`, a new socket at once. Typing waits in `tm.queue` while it
+    asks (`tm.hold`); what was already sent is never sent again.
+  - `TermHub` kept talking to the computer's old half-open socket after it had
+    connected again: `replace()` marks it `gone`, `agentSocket()` takes the newest.
+  - Agent 1.2.2: input goes through a queue and a thread per terminal
+    (`Session.write`/`feed`/`put`), so a program that doesn't read can't block
+    every terminal; ^C on such a program empties the queue and signals it
+    (`interrupt`). A second copy (close code 4000) ends the first instead of the
+    two replacing each other. Needs the agent downloaded again on the computer.
+  - Selecting is the terminal's own (`tm.sel`, absolute lines from `sbTotal`,
+    drawn in `.gtm-sel`), not the browser's: `tmUnit` (word/line), `tmSelText`,
+    `tmSelKeep`, handles `.gtm-grip`, buttons `.gtm-pop`, paste box `.gtm-pb`.
+  - Tests: `tests/browser/own-computer.mjs` parts `typing` and `touch`.
 - **Command-line tools and the cloud computer (2026-12-26)**, on branch
   `claude/jolly-cerf-rht3fv`; not in `main` until the owner says so. README:
   "Installing tools" (#get-tools), "A cloud computer" (#cloud-computer).

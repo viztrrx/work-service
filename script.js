@@ -3104,6 +3104,7 @@ function modelSupportsReasoning(id) { return /^(gpt-[5-9]|o\d)/i.test((id || '')
       .gsh[hidden] { display: none; }
       .gsh.big, .gsh.term { height: calc(100% - 52px); }
       .gpa-panel:has(> .gsh:not([hidden])) .gpa-toast-wrap.gpa-toast-wrap.gpa-toast-wrap { bottom: auto; top: 62px; }   /* (messages would cover the command) */
+      .gpa-panel:has(> .gsh:not([hidden])) .gpa-toast.gpa-toast.gpa-toast { pointer-events: none; }   /* (and catch the finger or the mouse meant for the terminal's first lines) */
       .gsh::before { content: ''; position: absolute; left: 0; right: 0; top: -1px; height: 2px; background: linear-gradient(90deg, transparent, var(--gpa-accent) 22%, color-mix(in srgb, var(--gpa-accent2) 70%, var(--gpa-text)) 50%, var(--gpa-accent) 78%, transparent); }
       .gsh[data-busy="true"]::before { background-size: 50% 100%; background-repeat: no-repeat; background-color: color-mix(in srgb, var(--gpa-accent) 24%, transparent); animation: gsh-busy 1.1s linear infinite; }
       .gsh :is(.gsh-out, .gsh-chips, .gsh-f, .gsh-who), .gsh :is(.gsh-out, .gsh-chips, .gsh-f) * { font-family: 'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
@@ -3145,15 +3146,15 @@ function modelSupportsReasoning(id) { return /^(gpt-[5-9]|o\d)/i.test((id || '')
       /* The terminal (ssh): a grid of cells drawn from web/vt.js. */
       .gsh.term :is(.gsh-out, .gsh-chips, .gsh-f) { display: none; }
       .gtm[hidden], .gtm-acts[hidden] { display: none; }
-      .gtm { flex: 1; min-height: 0; display: flex; flex-direction: column; --tm-fs: 13px; --tm-ch: 17px; --tm-cw: 8px; }
+      .gtm { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; --tm-fs: 13px; --tm-ch: 17px; --tm-cw: 8px; }
       .gtm-acts { display: flex; gap: 2px; }
       .gsh-h .gtm-acts button { width: auto; min-width: 32px; padding: 0 6px; font: 600 12px/1 'Geist Mono', ui-monospace, monospace; }
-      .gtm-view { position: relative; flex: 1; min-height: 0; overflow-y: auto; scrollbar-gutter: stable; overflow-x: hidden; overscroll-behavior: contain; padding: 4px 10px 6px; cursor: text;
+      .gtm-view { position: relative; flex: 1; min-height: 0; overflow-y: auto; scrollbar-gutter: stable; overflow-x: hidden; overscroll-behavior: contain; padding: 4px 10px 6px; cursor: text; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
         background: color-mix(in srgb, var(--gpa-bg) 88%, #000); color: var(--gpa-text); scrollbar-width: thin; scrollbar-color: var(--gpa-border) transparent; }
       .gtm.alt .gtm-view { overflow-y: hidden; }
       .gtm-lines, .gtm-lines * { font-family: 'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', monospace; }
       .gtm-lines { position: relative; font-size: var(--tm-fs);
-        line-height: var(--tm-ch); font-variant-ligatures: none; font-feature-settings: 'liga' 0, 'calt' 0; -webkit-font-smoothing: antialiased; user-select: text; -webkit-user-select: text; }
+        line-height: var(--tm-ch); font-variant-ligatures: none; font-feature-settings: 'liga' 0, 'calt' 0; -webkit-font-smoothing: antialiased; }
       .gtm-r { height: var(--tm-ch); white-space: pre; overflow: hidden; }
       .gtm.alt .gtm-sbk { display: none; }
       .gtm-scr { position: relative; }
@@ -3169,12 +3170,31 @@ function modelSupportsReasoning(id) { return /^(gpt-[5-9]|o\d)/i.test((id || '')
       @media (prefers-reduced-motion: no-preference) { .gtm.focus.blink .gtm-cur { animation: gtm-blink 1.06s steps(1) infinite; } }
       @keyframes gtm-blink { 50% { opacity: 0; } }
       .gtm-in { position: absolute; left: 0; top: 0; width: 2px; height: var(--tm-ch); padding: 0; border: 0; margin: 0; opacity: 0; resize: none; overflow: hidden; color: transparent; background: transparent; caret-color: transparent; font-size: 16px; z-index: -1; }
+      .gtm-in { user-select: text; -webkit-user-select: text; }
+      .gtm-in.menu { width: 20px; height: 20px; z-index: 3; }   /* under the mouse, so its menu has Copy and Paste */
+      /* What's selected: the terminal's own (the browser's goes when a row is drawn again, and takes the keyboard with it). */
+      .gtm-sel { position: absolute; left: 0; top: 0; pointer-events: none; }
+      .gtm-sel i { position: absolute; background: color-mix(in srgb, var(--gpa-accent) 42%, transparent); }
+      .gtm-grip { position: absolute; left: 0; top: 0; width: 44px; height: 44px; margin-left: -22px; z-index: 4; touch-action: none; cursor: grab; }
+      .gtm-grip::before { content: ''; position: absolute; left: 14px; top: 0; width: 16px; height: 16px; border-radius: 50%; background: var(--gpa-accent); box-shadow: 0 1px 4px rgba(0, 0, 0, 0.45); }
+      .gtm-grip.a::before { left: 6px; border-top-right-radius: 0; }
+      .gtm-grip.b::before { left: 22px; border-top-left-radius: 0; }
+      .gtm-pop { position: absolute; left: 0; top: 0; z-index: 5; display: flex; overflow: hidden; border-radius: 12px; border: 1px solid color-mix(in srgb, var(--gpa-accent) 45%, var(--gpa-border)); background: var(--gpa-panel, #1b1b2b); box-shadow: 0 8px 28px rgba(0, 0, 0, 0.45); }
+      .gtm-pop button { min-height: 44px; padding: 0 15px; border: 0; background: none; color: var(--gpa-text); font-size: 14px; font-weight: 600; white-space: nowrap; cursor: pointer; touch-action: manipulation; }
+      .gtm-pop button + button { border-left: 1px solid var(--gpa-border); }
+      .gtm-pop button:active { background: color-mix(in srgb, var(--gpa-accent) 30%, transparent); }
+      .gtm-pb { position: absolute; left: 10px; right: 10px; bottom: 10px; z-index: 6; display: flex; flex-wrap: wrap; gap: 8px; padding: 12px; border-radius: 14px; border: 1px solid color-mix(in srgb, var(--gpa-accent) 45%, var(--gpa-border)); background: var(--gpa-panel, #1b1b2b); box-shadow: 0 8px 28px rgba(0, 0, 0, 0.45); }
+      .gtm-pb textarea { flex: 1 1 100%; min-height: 64px; resize: none; padding: 10px; border-radius: 10px; border: 1px solid var(--gpa-border); background: var(--gpa-field, transparent); color: var(--gpa-text); font-size: 16px; font-family: 'Geist Mono', ui-monospace, monospace; user-select: text; -webkit-user-select: text; }
+      .gtm-pb button { flex: 1; min-height: 44px; border-radius: 10px; border: 1px solid var(--gpa-border); background: var(--gps-soft); color: var(--gpa-text); font-size: 14px; font-weight: 600; cursor: pointer; }
+      .gtm-pb button.go { border-color: var(--gpa-accent); background: color-mix(in srgb, var(--gpa-accent) 32%, transparent); }
+      :is(.gtm-grip, .gtm-pop, .gtm-pb, .gtm-pop button)[hidden] { display: none; }
       .gtm-keys { flex: none; display: none; gap: 5px; padding: 6px 10px calc(6px + env(safe-area-inset-bottom)); overflow-x: auto; scrollbar-width: none; border-top: 1px solid var(--gpa-border); }
       .gtm-keys::-webkit-scrollbar { display: none; }
       .gtm-keys button { flex: none; min-width: 40px; height: 36px; padding: 0 10px; border-radius: 9px; border: 1px solid var(--gpa-border); background: var(--gps-soft); color: var(--gpa-text);
         font: 600 13px/1 'Geist Mono', ui-monospace, monospace; touch-action: manipulation; cursor: pointer; }
       .gtm-keys button[aria-pressed="true"] { background: color-mix(in srgb, var(--gpa-accent) 40%, transparent); border-color: var(--gpa-accent); }
       @media (pointer: coarse) { .gtm-keys { display: flex; } }
+      @media (pointer: coarse) and (max-width: 480px) { .gtm-keys { gap: 4px; padding-left: 8px; padding-right: 8px; } .gtm-keys button { min-width: 38px; padding: 0 8px; } }
       .gsh-out .gsh-acts { display: flex; flex-wrap: wrap; gap: 8px; margin: 6px 0 2px; }
       .gsh-out .gsh-acts button { min-height: 30px; padding: 0 12px; border-radius: 9px; border: 1px solid color-mix(in srgb, var(--gpa-accent) 40%, var(--gpa-border)); background: color-mix(in srgb, var(--gpa-accent) 12%, transparent); color: var(--gpa-text); font-size: 12.5px; cursor: pointer; touch-action: manipulation; }
       .gsh-out .gsh-acts button:hover { background: color-mix(in srgb, var(--gpa-accent) 26%, transparent); }
@@ -6336,12 +6356,15 @@ function modelSupportsReasoning(id) { return /^(gpt-[5-9]|o\d)/i.test((id || '')
       <div class="gtm" hidden>
         <div class="gtm-view" role="application" aria-roledescription="terminal" aria-label="Terminal">
           <div class="gtm-lines"><span class="gtm-probe" aria-hidden="true">MMMMMMMMMMMMMMMMMMMM</span><div class="gtm-cur" aria-hidden="true"></div></div>
-          <textarea class="gtm-in" aria-label="Type into the terminal" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" rows="1" enterkeyhint="send"></textarea>
+          <textarea class="gtm-in" aria-label="Type into the terminal" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" writingsuggestions="false" rows="1" enterkeyhint="send"></textarea>
         </div>
+        <div class="gtm-grip a" aria-hidden="true" hidden></div><div class="gtm-grip b" aria-hidden="true" hidden></div>
+        <div class="gtm-pop" role="toolbar" aria-label="Selected text" hidden><button type="button" data-x="copy">Copy</button><button type="button" data-x="paste">Paste</button><button type="button" data-x="all">Select all</button></div>
+        <div class="gtm-pb" role="group" aria-label="Paste into the terminal" hidden><textarea aria-label="Paste here" placeholder="Hold here, then tap Paste" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false"></textarea><button type="button" data-x="cancel">Cancel</button><button type="button" class="go" data-x="send">Put it in the terminal</button></div>
         <div class="gtm-keys" role="toolbar" aria-label="Keys a phone keyboard doesn’t have">
-          <button type="button" data-k="Escape">Esc</button><button type="button" data-k="Tab">Tab</button><button type="button" data-m="ctrl" aria-pressed="false">Ctrl</button><button type="button" data-m="alt" aria-pressed="false">Alt</button>
-          <button type="button" data-k="ArrowLeft" aria-label="Left">←</button><button type="button" data-k="ArrowUp" aria-label="Up">↑</button><button type="button" data-k="ArrowDown" aria-label="Down">↓</button><button type="button" data-k="ArrowRight" aria-label="Right">→</button>
-          <button type="button" data-t="~">~</button><button type="button" data-t="|">|</button><button type="button" data-t="/">/</button><button type="button" data-t="-">-</button><button type="button" data-k="c" data-ctrl="1" aria-label="Control C: stop">^C</button><button type="button" data-paste="1">Paste</button>
+          <button type="button" data-paste="1">Paste</button><button type="button" data-select="1">Select</button><button type="button" data-k="c" data-ctrl="1" aria-label="Control C: stop">^C</button><button type="button" data-k="Escape">Esc</button><button type="button" data-k="Tab">Tab</button><button type="button" data-m="ctrl" aria-pressed="false">Ctrl</button>
+          <button type="button" data-k="ArrowUp" aria-label="Up">↑</button><button type="button" data-k="ArrowDown" aria-label="Down">↓</button><button type="button" data-k="ArrowLeft" aria-label="Left">←</button><button type="button" data-k="ArrowRight" aria-label="Right">→</button><button type="button" data-m="alt" aria-pressed="false">Alt</button>
+          <button type="button" data-t="~">~</button><button type="button" data-t="|">|</button><button type="button" data-t="/">/</button><button type="button" data-t="-">-</button>
         </div>
       </div>
     </section>
@@ -35019,12 +35042,14 @@ let refreshReasoning = () => {};
     // keeps it running for 15 minutes, and ssh brings it back.
     const tm = {
       el: $('.gtm'), view: $('.gtm-view'), lines: $('.gtm-lines'), cur: $('.gtm-cur'), ta: $('.gtm-in'), probe: $('.gtm-probe'), acts: $('.gtm-acts'), keys: $('.gtm-keys'),
+      pop: $('.gtm-pop'), grips: [$('.gtm-grip.a'), $('.gtm-grip.b')], box: $('.gtm-pb'), sel: null, from: null, touch: false, asked: null, hold: false, heard: 0, typed: 0,
       on: false, term: null, ws: null, sid: '', agent: null, run: '', opened: false, replaying: false, recv: 0, acked: 0, tries: 0, gen: 0,
       rowsEl: [], rowsSeen: [], sbSeen: 0, sbEpoch: -1, raf: 0, syncAt: 0, pinned: true, cw: 8, ch: 17, fs: 13, mods: {}, last: null, title: '', state: '',
       css: new Map(), theme: null, ping: 0, fitT: 0, devices: null, pairWait: null
     };
-    const sbBox = spEl('div', 'gtm-sbk'), scrBox = spEl('div', 'gtm-scr');
-    tm.lines.append(sbBox, scrBox); scrBox.appendChild(tm.cur);
+    const sbBox = spEl('div', 'gtm-sbk'), scrBox = spEl('div', 'gtm-scr'), selBox = spEl('div', 'gtm-sel');
+    selBox.setAttribute('aria-hidden', 'true');
+    tm.lines.append(sbBox, scrBox, selBox); scrBox.appendChild(tm.cur);
     try { tm.fs = Math.max(9, Math.min(24, Number(localStorage.getItem('gpa_term_font')) || (matchMedia('(pointer: coarse)').matches ? 12 : 13))); } catch (e) { /* storage off */ }
     const TM_DARK = ['#1e1e1e', '#f14c4c', '#23d18b', '#e5e510', '#3b8eea', '#d670d6', '#29b8db', '#cccccc', '#808080', '#ff6b6b', '#5af78e', '#f4f99d', '#6cb6ff', '#ff92df', '#9aedfe', '#ffffff'];
     const TM_LIGHT = ['#000000', '#c91b00', '#00852b', '#8f7600', '#0451a5', '#b000b0', '#0b7f9e', '#5e5e5e', '#666666', '#d93025', '#14a83a', '#a08b00', '#1a73e8', '#c93ccc', '#0598bc', '#3a3a3a'];
@@ -35136,8 +35161,11 @@ let refreshReasoning = () => {};
       tm.el.classList.toggle('blink', cs === 1 || cs === 3 || cs === 5);
       tm.cur.style.transform = 'translate(' + c.x * tm.cw + 'px,' + c.y * tm.ch + 'px)';
       tm.cur.style.width = cs >= 5 ? '' : (under && under.w === 2 ? 2 * tm.cw : tm.cw) + 'px';
-      tm.ta.style.transform = 'translate(' + (c.x * tm.cw + 10) + 'px,' + (sbBox.offsetHeight * (alt ? 0 : 1) + c.y * tm.ch + 4) + 'px)';
-      if (tm.pinned) tm.view.scrollTop = tm.view.scrollHeight;
+      if (!tm.ta.classList.contains('menu')) tm.ta.style.transform = 'translate(' + (c.x * tm.cw + 10) + 'px,' + (sbBox.offsetHeight * (alt ? 0 : 1) + c.y * tm.ch + 4) + 'px)';
+      if (tm.sel) tmSelKeep(alt);
+      // (New output doesn't scroll away what you're selecting.)
+      if (tm.pinned && !(tm.sel && (tmDrag || tm.touch))) tm.view.scrollTop = tm.view.scrollHeight;
+      tmSelDraw();
     }
     const tmPaint = () => { if (!tm.raf) tm.raf = requestAnimationFrame(tmDraw); };
 
@@ -35157,7 +35185,11 @@ let refreshReasoning = () => {};
       if (w < 40 || h < 20) return;
       const cols = Math.max(20, Math.min(400, Math.floor(w / tm.cw))), rows = Math.max(4, Math.min(200, Math.floor(h / tm.ch)));
       if (cols === t.cols && rows === t.rows) { tmPaint(); return; }
-      t.resize(cols, rows); tm.rowsSeen = []; tmPaint();
+      const lines = t.sb.length, total = t.sbTotal;
+      t.resize(cols, rows); tm.rowsSeen = [];
+      // Lines that came back down from above: what's selected goes with them.
+      if (tm.sel && t.sbTotal === total && t.sb.length < lines) for (const u of [tm.sel.a, tm.sel.h]) { u.s = { ...u.s, l: u.s.l + lines - t.sb.length }; u.e = { ...u.e, l: u.e.l + lines - t.sb.length }; }
+      tmPaint();
       if (tm.opened) tmSend({ t: 'size', sid: tm.sid, cols, rows });
     }
     if (window.ResizeObserver) { const ro = new ResizeObserver(() => { if (tm.on) tmFit(); }); ro.observe(tm.view); gpaCleanups.push(() => ro.disconnect()); }
@@ -35169,12 +35201,70 @@ let refreshReasoning = () => {};
 
     // ---- The connection ----
     const tmSend = (m) => { const ws = tm.ws; if (ws && ws.readyState === 1) { ws.send(JSON.stringify(m)); return true; } return false; };
-    // What you type while it reconnects waits (up to 16 KB) and goes when it's back.
+    // What you type while it reconnects waits and goes when it's back (a minute at most: later it would come as a surprise).
     const tmIn = (d) => {
       if (!d || !tm.on) return;
-      if (!tm.opened || !tmSend({ t: 'in', sid: tm.sid, d })) { tm.queue = ((tm.queue || '') + d).slice(-16384); return; }
+      if (tm.hold || !tm.opened || !tm.ws || tm.ws.readyState !== 1) {
+        if (!tm.queue) tm.queueAt = Date.now();
+        if ((tm.queue || '').length + d.length <= 1048576) tm.queue = (tm.queue || '') + d;
+        return;
+      }
+      // (In pieces, never through the middle of an emoji: one message can only be so long.)
+      for (let i = 0; i < d.length;) { let n = Math.min(d.length, i + 16384); if (n < d.length && /[\ud800-\udbff]/.test(d[n - 1])) n--; tmSend({ t: 'in', sid: tm.sid, d: d.slice(i, n) }); i = n; }
       if (!tm.pinned) { tm.pinned = true; tmPaint(); }
     };
+    function tmFlush() {
+      if (tm.hold || !tm.opened || !tm.queue) return;
+      const q = tm.queue, late = Date.now() - tm.queueAt > 60000; tm.queue = '';
+      if (late) showToast('What you typed while the terminal was away wasn’t sent.'); else tmIn(q);
+    }
+    // Is anyone still there? An iPhone that put the app away, or a change of
+    // Wi-Fi, can leave a connection that looks open and is dead: nothing says
+    // so, and what's typed goes nowhere. So the Worker is asked (ping) and the
+    // computer too (list): every 25 seconds, on coming back to the app, and when
+    // typing gets no answer. No pong in time: a new connection, same terminal.
+    function tmAsk(ms, hold) {
+      const ws = tm.ws;
+      if (!tm.on || !ws || ws.readyState !== 1) return;
+      const by = Date.now() + ms;
+      if (hold) tm.hold = true;   // what's typed now waits for the answer instead of getting lost
+      if (tm.asked) { if (!hold || by >= tm.askedBy) return; clearTimeout(tm.asked); }   // (asked already: only ever sooner, however long you go on typing)
+      tm.askedBy = by;
+      tmSend({ t: 'ping' });
+      if (tm.opened) {
+        tmSend({ t: 'list' });
+        if (!tm.quietT) tm.quietT = setTimeout(() => { tm.quietT = 0; if (tm.ws === ws && tm.opened) { tm.quiet = true; tmHead('isn’t answering (is it asleep?)'); tmAsk(8000); } }, 9000);
+      }
+      tm.asked = setTimeout(() => { tm.asked = null; if (tm.ws === ws) tmDrop(); }, ms);
+    }
+    function tmAlive() { clearTimeout(tm.asked); tm.asked = null; if (tm.hold) { tm.hold = false; tmFlush(); } }
+    function tmAnswered() { clearTimeout(tm.quietT); tm.quietT = 0; if (tm.quiet) { tm.quiet = false; tmHead(''); } }
+    function tmStill() { [tm.asked, tm.quietT, tm.expect, tm.retry && tm.retry.t].forEach((x) => clearTimeout(x)); tm.asked = tm.retry = null; tm.quietT = tm.expect = 0; tm.quiet = tm.hold = false; clearInterval(tm.ping); }
+    function tmDrop() {
+      const ws = tm.ws; tm.ws = null;
+      if (ws) { ws.onmessage = ws.onclose = null; try { ws.close(); } catch (e) { /* dead */ } }
+      tmLost(0, true);
+    }
+    // Something was typed: a terminal always answers that (an echo, or at least to "list").
+    function tmTypedNow() {
+      if (!tm.opened) return;
+      if (tm.heard >= tm.typed) tm.typed = Date.now();   // the first that has had no answer yet
+      if (tm.expect) return;
+      const look = () => {
+        tm.expect = 0;
+        if (!tm.on || tm.heard >= tm.typed) return;
+        const left = tm.typed + 1500 - Date.now();
+        if (left > 0) tm.expect = setTimeout(look, left); else tmAsk(3000, true);
+      };
+      tm.expect = setTimeout(look, 1500);
+    }
+    // Back in the app, or online again
+    const tmBack = () => {
+      if (!tm.on || document.visibilityState === 'hidden') return;
+      if (tm.retry) { const r = tm.retry; clearTimeout(r.t); r.go(); } else tmAsk(3000, true);
+    };
+    document.addEventListener('visibilitychange', tmBack); gpaCleanups.push(() => document.removeEventListener('visibilitychange', tmBack));
+    onWin('pageshow', tmBack); onWin('online', tmBack); onWin('focus', tmBack);
     const tmName = () => (tm.agent ? (tm.agent.info && tm.agent.info.user ? tm.agent.info.user + '@' : '') + (tm.agent.cloud ? 'cloud' : tm.agent.host || tm.agent.name) : 'computer');
     function tmHead(state) {
       if (state != null) tm.state = state;
@@ -35185,7 +35275,7 @@ let refreshReasoning = () => {};
       tmTheme(); tmMeasure();
       return vtTerm({
         cols: 80, rows: 24, scrollback: 3000,
-        reply: (s) => { if (!tm.replaying) tmIn(s); },
+        reply: (s) => { if (!tm.replaying && tm.opened) tmIn(s); },
         bell: () => { if (!matchMedia('(prefers-reduced-motion: reduce)').matches) { tm.view.animate([{ filter: 'brightness(1.6)' }, { filter: 'none' }], { duration: 160 }); } },
         title: (s) => { tm.title = String(s || '').slice(0, 80); tmHead(); },
         notify: (s) => { if (!tm.replaying) showToast(tmName() + ': ' + String(s).slice(0, 200)); },
@@ -35209,19 +35299,22 @@ let refreshReasoning = () => {};
       const gen = tm.gen;
       let ws;
       try { ws = new WebSocket(url); } catch (e) { tmEnd('The terminal couldn’t connect: ' + e.message, 'bad'); return; }
-      tm.ws = ws; tmHead(tm.opened ? 'reconnecting…' : 'connecting…');
+      tm.ws = ws; tmHead(tm.resume && tm.tries ? 'reconnecting…' : 'connecting…');
       ws.onmessage = (ev) => { if (tm.gen === gen && tm.ws === ws) tmMsg(ev.data); };
-      ws.onclose = (ev) => { if (tm.gen !== gen || tm.ws !== ws) return; tm.ws = null; clearInterval(tm.ping); tmLost(ev.code); };
+      ws.onclose = (ev) => { if (tm.gen !== gen || tm.ws !== ws) return; tm.ws = null; tmLost(ev.code); };
       clearInterval(tm.ping);
-      tm.ping = setInterval(() => tmSend({ t: 'ping' }), 25000);
+      tm.ping = setInterval(() => tmAsk(8000), 25000);
     }
     function tmMsg(raw) {
       let m; try { m = JSON.parse(raw); } catch (e) { return; }
       const t = tm.term;
       if (!t) return;
+      tm.heard = Date.now();
+      if (m.t === 'pong') { tmAlive(); return; }
+      if (m.t !== 'hello') tmAnswered();
       if (m.t === 'hello' || m.t === 'agent') {
         if (m.info) tm.agent = { ...tm.agent, info: m.info };
-        if (!m.online) { tmHead('offline — waiting for it'); return; }
+        if (!m.online) { tmAway(); return; }
         tm.tries = 0;
         const size = { cols: t.cols, rows: t.rows };
         if (tm.opened || tm.resume) tmSend({ t: 'attach', sid: tm.sid, ...size });
@@ -35229,10 +35322,15 @@ let refreshReasoning = () => {};
         tmHead('connecting…');
       } else if (m.sid && m.sid !== tm.sid) {
         return;
+      } else if (m.t === 'sessions') {
+        // The computer is there, but not showing this terminal here (it connected again in between): it's asked to.
+        const me = (m.list || []).find((x) => x.sid === tm.sid);
+        if (tm.opened && !(me && me.attached)) { tm.opened = false; tm.resume = true; tmSend({ t: 'attach', sid: tm.sid, cols: t.cols, rows: t.rows }); }
       } else if (m.t === 'opened') {
+        tmSelClear();
         if (m.replay) { t.reset(); tm.rowsSeen = []; tm.recv = tm.acked = 0; }
         tm.opened = true; tm.resume = false; tmHead(m.mode === 'pipes' ? 'no pty: some programs won’t work' : ''); tmFit(true);
-        if (tm.queue) { const q = tm.queue; tm.queue = ''; tmSend({ t: 'in', sid: tm.sid, d: q }); }
+        tmFlush();
       } else if (m.t === 'out') {
         tm.replaying = !!m.replay; t.write(m.d || ''); tm.replaying = false;
         tm.recv += (m.d || '').length;
@@ -35242,32 +35340,38 @@ let refreshReasoning = () => {};
         tmEnd('Connection to ' + tmName() + ' closed.' + (m.code ? ' (exit code ' + m.code + ')' : ''), 'dim', true);
       } else if (m.t === 'gone') {
         // What you left ended in the meantime: a new one.
-        tm.resume = false; tm.opened = false; tm.sid = sid(); t.reset(); tm.rowsSeen = [];
+        tm.resume = false; tm.opened = false; tm.queue = ''; tm.sid = sid(); t.reset(); tm.rowsSeen = []; tmSelClear();
         tmSend({ t: 'open', sid: tm.sid, cmd: tm.run, cols: t.cols, rows: t.rows });
       } else if (m.t === 'err') {
-        if (m.offline) { tmHead('offline — waiting for it'); return; }
+        if (m.offline) { tmAway(); return; }
         if (!tm.opened) tmEnd(m.error || 'The computer said no.', 'bad', true); else showToast(String(m.error || ''), { type: 'danger' });
       }
     }
+    // The computer went away: when it's back, the same terminal (or a new one, if it ended with it).
+    function tmAway() { if (tm.opened) { tm.opened = false; tm.resume = true; } tmHead('offline — waiting for it'); }
     // The connection dropped (Wi-Fi, a phone going to sleep, a deploy): a new ticket, then the same terminal.
-    function tmLost(code) {
+    function tmLost(code, now) {
       if (!tm.on) return;
+      tmStill();
+      if (tm.opened) { tm.opened = false; tm.resume = true; }
       if (code === 4001) { tmEnd('That computer was removed.', 'bad', true); return; }
       if (tm.tries >= 6) { tmEnd('Lost the connection to ' + tmName() + '. It keeps running there for 15 minutes: ssh ' + (tm.agent ? tm.agent.name : '') + ' brings it back.', 'bad'); return; }
-      const gen = tm.gen, wait = [800, 2000, 4000, 8000, 15000, 30000][tm.tries++];
+      const gen = tm.gen, wait = now && !tm.tries ? 0 : [800, 2000, 4000, 8000, 15000, 30000][tm.tries]; tm.tries++;
       tmHead('reconnecting…');
-      setTimeout(() => {
-        if (tm.gen !== gen || !tm.on) return;
-        tm.resume = true;
-        api('/term/ticket', { agent: tm.agent.id }).then((d) => { if (tm.gen === gen && tm.on) tmSocket(d.ws); }, (e) => { if (tm.gen !== gen) return; if (e.status === 401 || e.status === 403 || e.status === 404) tmEnd(e.message, 'bad'); else tmLost(); });
-      }, wait);
+      const go = () => {
+        tm.retry = null;
+        if (tm.gen !== gen || !tm.on || tm.ws) return;
+        api('/term/ticket', { agent: tm.agent.id }).then((d) => { if (tm.gen === gen && tm.on && !tm.ws) tmSocket(d.ws); }, (e) => { if (tm.gen !== gen) return; if (e.status === 401 || e.status === 403 || e.status === 404) tmEnd(e.message, 'bad'); else tmLost(); });
+      };
+      tm.retry = { go, t: setTimeout(go, wait) };
     }
     // Leaving: the program keeps running on the computer (15 minutes), unless it ended.
     function tmEnd(text, cls, ended) {
       if (!tm.on) return;
       const a = tm.agent;
       tm.last = ended || !a ? null : { agent: a.id, sid: tm.sid, at: Date.now() };
-      tm.gen++; tm.on = false; tm.opened = false; clearInterval(tm.ping); clearTimeout(tm.fitT);
+      tmSelClear(); tm.box.hidden = true; tmMenuOff();
+      tm.gen++; tm.on = false; tm.opened = false; tm.queue = ''; tmStill(); clearTimeout(tm.fitT);
       const ws = tm.ws; tm.ws = null; if (ws) try { ws.close(1000, 'leave'); } catch (e) { /* closed */ }
       tm.term = null; tm.title = ''; tm.state = '';
       sbBox.textContent = ''; tm.rowsEl.forEach((r) => r.remove()); tm.rowsEl = []; tm.rowsSeen = [];
@@ -35281,25 +35385,212 @@ let refreshReasoning = () => {};
       if (!on) { if (!box.hidden) inp.focus({ preventScroll: true }); return; }
       if (box.hidden) show(true);
       tmTheme(); tmMeasure(); tmFit(true); tmHead(); tmPaint();
+      if (tm.opened) tmAsk(3000, true);
       if (!matchMedia('(pointer: coarse)').matches) tm.ta.focus({ preventScroll: true });
     }
 
     // ---- Typing ----
-    const tmSel = () => { try { const s = root.getSelection ? root.getSelection() : window.getSelection(); return s && !s.isCollapsed && tm.lines.contains(s.anchorNode) ? String(s).replace(/\u00a0/g, ' ') : ''; } catch (e) { return ''; } };
-    const tmCopy = (text) => { if (navigator.clipboard) navigator.clipboard.writeText(text).catch(() => {}); };
+    // ---- Selecting, copying and pasting ----
+    // The terminal keeps its own selection, as terminal apps do. The browser's
+    // was lost each time a line was drawn again, took the keyboard away from the
+    // terminal, and can't be read inside this panel in Safari. Places are lines
+    // counted from the first one ever printed (so they move up with the text)
+    // and columns. With a mouse: drag, double-click a word, triple-click a line,
+    // Shift+click to extend. With a finger: hold on a word, then drag its ends.
+    let tmDrag = null;   // what's being dragged: { timer, grip, dx, dy }
+    const tmTop = () => tm.term.sbTotal - (tm.term.modes.alt ? 0 : tm.term.sb.length), tmEndLine = () => tm.term.sbTotal + tm.term.rows - 1;
+    const tmLineAt = (l) => { const t = tm.term; return l < t.sbTotal ? t.sb[l - t.sbTotal + t.sb.length] : t.buf[l - t.sbTotal]; };
+    const tmLe = (p, q) => p.l < q.l || (p.l === q.l && p.c <= q.c);
+    // The place under the pointer; edge: the nearest gap between letters, not the letter.
+    function tmAt(x, y, edge) {
+      const r = tm.lines.getBoundingClientRect(), t = tm.term, c = (x - r.left) / tm.cw;
+      return { l: Math.max(tmTop(), Math.min(tmEndLine(), tmTop() + Math.floor((y - r.top) / tm.ch))), c: Math.max(0, Math.min(edge ? t.cols : t.cols - 1, edge ? Math.round(c) : Math.floor(c))) };
+    }
+    const TM_ENDS = ' \u00a0()[]{}<>\'",;`';   // what a word stops at (a path or a web address is one word, also over two lines)
+    const tmBreak = (p) => { const k = tmLineAt(p.l).cells[p.c], n = k ? k.c.charCodeAt(0) : 32; return !k || (k.w > 0 && (TM_ENDS.includes(k.c) || (n >= 0x2500 && n < 0x2580))); };
+    function tmUnit(p, mode) {
+      if (mode === 'char') return { s: p, e: p };
+      const cols = tm.term.cols, top = tmTop(), end = tmEndLine();
+      if (mode === 'line') { let a = p.l, b = p.l; while (a > top && tmLineAt(a - 1).wrap) a--; while (b < end && tmLineAt(b).wrap) b++; return { s: { l: a, c: 0 }, e: { l: b, c: cols } }; }
+      const prev = (q) => (q.c > 0 ? { l: q.l, c: q.c - 1 } : q.l > top && tmLineAt(q.l - 1).wrap ? { l: q.l - 1, c: cols - 1 } : null);
+      const next = (q) => (q.c < cols - 1 ? { l: q.l, c: q.c + 1 } : q.l < end && tmLineAt(q.l).wrap ? { l: q.l + 1, c: 0 } : null);
+      let a = { l: p.l, c: Math.min(p.c, cols - 1) }, b = a;
+      if (!tmBreak(a)) { for (let q; (q = prev(a)) && !tmBreak(q);) a = q; for (let q; (q = next(b)) && !tmBreak(q);) b = q; }
+      return { s: a, e: { l: b.l, c: b.c + 1 } };
+    }
+    const tmRange = () => { const q = tm.sel; return q && { s: tmLe(q.a.s, q.h.s) ? q.a.s : q.h.s, e: tmLe(q.a.e, q.h.e) ? q.h.e : q.a.e }; };
+    // As text: a line the terminal only wrapped stays one line, and the blanks after a line's end go.
+    function tmSelText() {
+      const r = tmRange(); let text = '';
+      if (!r) return text;
+      for (let l = Math.max(r.s.l, tmTop()); l <= Math.min(r.e.l, tmEndLine()); l++) {
+        const row = tmLineAt(l), k = row.cells, on = l < r.e.l;
+        let a = l === r.s.l ? r.s.c : 0, b = on ? k.length : r.e.c;
+        if (a && k[a] && k[a].w === 0) a--;
+        if (k[b] && k[b].w === 0) b++;
+        let s = k.slice(a, b).map((x) => x.c).join('');
+        if (!(on && row.wrap) && !k.slice(b).some((x) => x.c.trim())) s = s.replace(/\s+$/, '');
+        text += s + (on && !row.wrap ? '\n' : '');
+      }
+      return text.replace(/\u00a0/g, ' ');
+    }
+    function tmSelSet(a, h, mode, touch) { tm.sel = { a, h: h || a, mode, text: '', alt: !!tm.term.modes.alt }; tm.sel.text = tmSelText(); tm.touch = !!touch; tmSelDraw(); }
+    function tmSelClear() { tm.from = null; if (tmDrag) clearInterval(tmDrag.timer); tmDrag = null; if (!tm.sel && !tm.touch) return; tm.sel = null; tm.touch = false; tm.popAt = null; tmSelDraw(); if (tm.pinned) tmPaint(); }
+    function tmSelMove(x, y) { const q = tm.sel; if (!q || !tm.term) return; q.h = tmUnit(tmAt(x, y, q.mode === 'char'), q.mode); q.text = tmSelText(); tmSelDraw(); }
+    // Something was drawn: is what's selected still there?
+    function tmSelKeep(alt) {
+      const r = tmRange();
+      if (r.s.l < tmTop() || r.e.l > tmEndLine() || tm.sel.alt !== alt) { tmSelClear(); return; }
+      if (tmDrag || r.e.l - r.s.l > 500) return;
+      if (tmSelText() !== tm.sel.text) tmSelClear();
+    }
+    function tmSelDraw() {
+      const t = tm.term, r = t && tmRange(), full = !!r && !!tm.sel.text, bits = [];
+      if (full) {
+        const top = tmTop(), put = (l, n, a, b) => { if (n > 0 && b > a) bits.push([a * tm.cw, (l - top) * tm.ch, (b - a) * tm.cw, n * tm.ch]); };
+        if (r.s.l === r.e.l) put(r.s.l, 1, r.s.c, r.e.c);
+        else { put(r.s.l, 1, r.s.c, t.cols); put(r.s.l + 1, r.e.l - r.s.l - 1, 0, t.cols); put(r.e.l, 1, 0, r.e.c); }
+      }
+      while (selBox.childElementCount > bits.length) selBox.lastElementChild.remove();
+      while (selBox.childElementCount < bits.length) selBox.appendChild(document.createElement('i'));
+      bits.forEach((b, i) => { selBox.children[i].style.cssText = 'left:' + b[0] + 'px;top:' + b[1] + 'px;width:' + b[2] + 'px;height:' + b[3] + 'px'; });
+      // For a finger: a handle at each end, and the buttons above it (or under it, where there's no room).
+      const on = tm.touch && !!t, v = tm.view.getBoundingClientRect(), o = tm.el.getBoundingClientRect(), g = tm.lines.getBoundingClientRect();
+      const at = (p, down) => ({ x: g.left - o.left + p.c * tm.cw, y: g.top - o.top + (p.l - (t ? tmTop() : 0) + down) * tm.ch });
+      const ends = on && full ? [at(r.s, 1), at(r.e, 1)] : [], h = v.top - o.top + tm.view.clientHeight;
+      tm.grips.forEach((el, i) => { const p = ends[i]; el.hidden = !p || p.y < tm.ch - 2 || p.y > h + 4; if (p) el.style.transform = 'translate(' + p.x + 'px,' + p.y + 'px)'; });
+      const showPop = on && !tmDrag && (full || !!tm.popAt);
+      tm.pop.hidden = !showPop;
+      if (!showPop) return;
+      tm.pop.querySelector('[data-x="copy"]').hidden = !full;
+      const w = tm.pop.offsetWidth, ph = tm.pop.offsetHeight, a = full ? at(r.s, 0) : { x: tm.popAt.x - o.left, y: tm.popAt.y - o.top }, b = full ? ends[1] : a;
+      const mid = full && r.s.l === r.e.l ? (a.x + b.x) / 2 : full ? o.width / 2 : a.x;
+      const y = a.y - ph - 8 >= 4 ? Math.min(a.y - ph - 8, h - ph - 8) : b.y + 26 + ph <= h ? Math.max(4, b.y + 26) : Math.max(4, (h - ph) / 2);
+      tm.pop.style.transform = 'translate(' + Math.round(Math.max(6, Math.min(o.width - w - 6, mid - w / 2))) + 'px,' + Math.round(y) + 'px)';
+    }
+    // Everything there is, or what's on the screen now, without the empty lines at the end
+    function tmSelLines(from, to, touch) { while (to > from && !tm.term.lineText(tmLineAt(to))) to--; tmSelSet({ s: { l: from, c: 0 }, e: { l: from, c: 0 } }, { s: { l: to, c: tm.term.cols }, e: { l: to, c: tm.term.cols } }, 'char', touch); }
+    const tmSelAll = (touch) => { if (tm.term) tmSelLines(tmTop(), tmEndLine(), touch); };
+    function tmSelScreen() { if (!tm.term) return; const a = tmTop() + Math.ceil((tm.view.scrollTop - 4) / tm.ch); tmSelLines(Math.max(tmTop(), Math.min(a, tmEndLine())), Math.min(tmEndLine(), a + tm.term.rows - 1), true); }
+
+    async function tmCopy(text) {
+      try { await navigator.clipboard.writeText(text); return true; } catch (e) { /* not here, or not allowed: the older way */ }
+      const b = document.createElement('textarea'), had = root.activeElement; let ok = false;
+      b.value = text; b.readOnly = true; b.style.cssText = 'position:fixed;left:0;top:0;width:1px;height:1px;opacity:0;font-size:16px';
+      box.appendChild(b); b.focus({ preventScroll: true }); b.setSelectionRange(0, text.length);
+      try { ok = document.execCommand('copy'); } catch (e) { /* no */ }
+      b.remove(); if (had) had.focus({ preventScroll: true });
+      return ok;
+    }
+    const tmCopySel = () => { const text = tm.sel && tm.sel.text; if (text) tmCopy(text).then((ok) => { if (ok) showToast('Copied.', { duration: 1500 }); else showToast('The browser didn’t allow copying.', { type: 'danger' }); }); };
+    const tmPaste = (text) => { if (text && tm.term) tmType(vtPaste(text, tm.term.modes)); };
+    // Paste by button. Where the browser won't hand over the clipboard, a box to paste into.
+    async function tmGetPaste() {
+      const gen = tm.gen; let text = null;
+      try { text = await navigator.clipboard.readText(); } catch (e) { /* not allowed, or not supported */ }
+      if (tm.gen !== gen || !tm.on) return;
+      if (text) { tmPaste(text); return; }
+      if (text === '') { showToast('There’s no text to paste.'); return; }
+      const ta = tm.box.querySelector('textarea'); tmSelClear(); ta.value = ''; tm.box.hidden = false; ta.focus({ preventScroll: true });
+    }
+    function tmBoxDone(text) { tm.box.hidden = true; tm.box.querySelector('textarea').value = ''; tm.ta.focus({ preventScroll: true }); tmPaste(text); }
+    tm.box.querySelector('textarea').addEventListener('paste', (e) => { const text = e.clipboardData && e.clipboardData.getData('text/plain'); if (text) { e.preventDefault(); tmBoxDone(text); } });
+    tm.box.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); tmBoxDone(''); } });
+    tm.box.addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) tmBoxDone(b.dataset.x === 'send' ? tm.box.querySelector('textarea').value : ''); });
+    tm.pop.addEventListener('pointerdown', (e) => e.preventDefault());
+    tm.pop.addEventListener('click', (e) => {
+      const b = e.target.closest('button'); if (!b || !tm.term) return;
+      if (b.dataset.x === 'all') { tmSelAll(true); return; }
+      if (b.dataset.x === 'copy') { tmCopySel(); tmSelClear(); } else { tmSelClear(); tm.ta.focus({ preventScroll: true }); tmGetPaste(); }
+    });
+
+    // The mouse's own menu (right click) gets Copy and Paste: the text box goes under it, with what's selected in it.
+    function tmMenuOn(e) {
+      const r = tm.view.getBoundingClientRect(), ta = tm.ta;
+      ta.classList.add('menu'); ta.style.transform = 'translate(' + (e.clientX - r.left - 10) + 'px,' + (e.clientY - r.top + tm.view.scrollTop - 10) + 'px)';
+      ta.value = tm.sel ? tm.sel.text : ''; ta.focus({ preventScroll: true }); ta.select();
+    }
+    function tmMenuOff() { if (!tm.ta.classList.contains('menu')) return; tm.ta.classList.remove('menu'); tm.ta.value = ''; tmPaint(); }
+
+    // Dragging, with a mouse
+    tm.view.addEventListener('mousedown', (e) => {
+      if (!tm.term || tm.byTouch || e.button !== 0) return;
+      const r = tm.view.getBoundingClientRect();
+      if (e.clientX >= r.left + tm.view.clientWidth) return;   // the scrollbar
+      tm.ta.focus({ preventScroll: true });
+      const mode = e.detail >= 3 ? 'line' : e.detail === 2 ? 'word' : 'char';
+      const from = tm.sel || tm.from;   // (a click alone selects nothing, but it's where a Shift+click starts from)
+      if (e.shiftKey && from && mode === 'char' && from.a.s.l >= tmTop() && from.alt === !!tm.term.modes.alt) { tm.sel = from; tm.touch = false; tmDrag = {}; tmSelMove(e.clientX, e.clientY); return; }
+      const u = tmUnit(tmAt(e.clientX, e.clientY, mode === 'char'), mode);
+      tmDrag = {}; tmSelSet(u, u, mode, false);
+    });
+    // Past the top or bottom, it scrolls on.
+    function tmDragTo(x, y) {
+      const r = tm.view.getBoundingClientRect(), d = y < r.top + 6 ? -1 : y > r.top + tm.view.clientHeight - 6 ? 1 : 0, g = tmDrag;
+      const go = () => tmSelMove(x - (g.dx || 0), y - (g.dy || 0));
+      clearInterval(g.timer); go();
+      if (d && !tm.term.modes.alt) g.timer = setInterval(() => { if (tmDrag !== g || !tm.term) { clearInterval(g.timer); return; } tm.view.scrollTop += d * tm.ch; go(); }, 45);
+    }
+    function tmDragEnd() { if (!tmDrag) return; clearInterval(tmDrag.timer); tmDrag = null; if (tm.sel && !tm.sel.text && !tm.popAt) { const from = tm.sel; tmSelClear(); tm.from = from; } else tmSelDraw(); }
+    onWin('mousemove', (e) => { if (tmDrag && !tm.touch && tm.term) { if (!(e.buttons & 1)) tmDragEnd(); else tmDragTo(e.clientX, e.clientY); } });
+    onWin('mouseup', () => { if (tmDrag && !tm.touch) tmDragEnd(); });
+
+    // A finger that holds still selects the word under it; moving on selects more.
+    let tmHeld = null;
+    function tmHoldStart(e) {
+      tmHoldEnd();
+      tmHeld = { x: e.clientX, y: e.clientY, on: false, t: setTimeout(() => {
+        const h = tmHeld; if (!h || !tm.term) return;
+        h.on = true; tm.ate = true; tmDrag = {};
+        const p = tmAt(h.x, h.y), blank = tmBreak(p) && !tmLineAt(p.l).cells[p.c].c.trim();
+        tm.popAt = { x: h.x, y: h.y };
+        const u = blank ? { s: p, e: p } : tmUnit(p, 'word');
+        tmSelSet(u, u, blank ? 'char' : 'word', true);
+      }, 420) };
+    }
+    // true: this finger is selecting, not scrolling
+    function tmHoldMove(e) {
+      const h = tmHeld; if (!h) return false;
+      if (!h.on) { if (Math.hypot(e.clientX - h.x, e.clientY - h.y) > 10) tmHoldEnd(); return false; }
+      if (tmDrag) tmDragTo(e.clientX, e.clientY);
+      return true;
+    }
+    function tmHoldEnd() { const h = tmHeld; tmHeld = null; if (!h) return; clearTimeout(h.t); if (h.on) tmDragEnd(); }
+    tm.view.addEventListener('touchmove', (e) => { if (tmHeld && tmHeld.on && e.cancelable) e.preventDefault(); }, { passive: false });
+    tm.view.addEventListener('touchend', (e) => { if (tm.ate && e.cancelable) e.preventDefault(); tmHoldEnd(); }, { passive: false });   // (no click after it)
+    tm.view.addEventListener('pointercancel', tmHoldEnd);
+    onWin('pointerup', (e) => { if (e.pointerType !== 'mouse') tmHoldEnd(); });
+    // The handles: each moves its end; the other stays.
+    tm.grips.forEach((el, i) => {
+      el.addEventListener('pointerdown', (e) => {
+        const r = tm.term && tmRange(); if (!r) return;
+        e.preventDefault(); try { el.setPointerCapture(e.pointerId); } catch (x) { /* gone */ }
+        const g = tm.lines.getBoundingClientRect(), mine = i ? r.e : r.s, other = i ? r.s : r.e;
+        tm.sel = { ...tm.sel, mode: 'char', a: { s: other, e: other }, h: { s: mine, e: mine } };
+        tmDrag = { grip: true, dx: e.clientX - (g.left + mine.c * tm.cw), dy: e.clientY - (g.top + (mine.l - tmTop() + 0.5) * tm.ch) };
+        tmSelDraw();
+      });
+      el.addEventListener('pointermove', (e) => { if (tmDrag && tmDrag.grip && tm.term) tmDragTo(e.clientX, e.clientY); });
+      for (const t of ['pointerup', 'pointercancel']) el.addEventListener(t, () => { if (tmDrag && tmDrag.grip) tmDragEnd(); });
+    });
+
     function tmSticky(clear) { tm.keys.querySelectorAll('[data-m]').forEach((b) => { if (clear) tm.mods[b.dataset.m] = false; b.setAttribute('aria-pressed', String(!!tm.mods[b.dataset.m])); }); }
     function tmTyped(text) {
       if (!text || !tm.term) return;
       let s = text.replace(/\r?\n/g, '\r');
       if ((tm.mods.ctrl || tm.mods.alt) && [...s].length === 1) s = vtKey({ key: s, code: '', ctrlKey: !!tm.mods.ctrl, altKey: !!tm.mods.alt }, tm.term.modes) || s;
       if (tm.mods.ctrl || tm.mods.alt) tmSticky(true);
-      tmIn(s);
+      tmType(s);
     }
-    tm.ta.addEventListener('keydown', (e) => {
+    // What a person types (not what the terminal answers a program by itself)
+    const tmType = (s) => { if (!s) return; tmSelClear(); tmIn(s); tmTypedNow(); };
+    function tmKey(e) {
       const t = tm.term;
       if (!t || e.isComposing || e.keyCode === 229 || isToggle(e)) return;
-      const k = e.key.toLowerCase(), sel = tmSel();
-      if ((e.ctrlKey && e.shiftKey && e.code === 'KeyC') || (sel && (e.ctrlKey || e.metaKey) && !e.altKey && k === 'c')) { e.preventDefault(); if (sel) tmCopy(sel); return; }
+      tmMenuOff();
+      const k = e.key.toLowerCase(), sel = tm.sel && tm.sel.text;
+      if ((e.ctrlKey && e.shiftKey && e.code === 'KeyC') || (sel && (e.ctrlKey || e.metaKey) && !e.altKey && k === 'c')) { e.preventDefault(); if (sel) { tmCopySel(); if (!e.metaKey) tmSelClear(); } return; }   // (so the next Ctrl+C stops the program)
+      if (e.metaKey && !e.ctrlKey && !e.altKey && k === 'a') { e.preventDefault(); tmSelAll(); return; }
       if ((e.ctrlKey || e.metaKey) && !e.altKey && (k === 'v' || e.code === 'KeyV')) return;   // the paste event brings the text
       if (e.ctrlKey && e.shiftKey && (k === '=' || k === '+' || k === '-' || k === '_')) { e.preventDefault(); tmFont(k === '-' || k === '_' ? -1 : 1); return; }
       const ev = tm.mods.ctrl || tm.mods.alt ? { key: e.key, code: e.code, shiftKey: e.shiftKey, metaKey: e.metaKey, ctrlKey: e.ctrlKey || !!tm.mods.ctrl, altKey: e.altKey || !!tm.mods.alt } : e;
@@ -35307,36 +35598,44 @@ let refreshReasoning = () => {};
       if (s == null) return;
       e.preventDefault();
       if (ev !== e) tmSticky(true);
-      tmIn(s);
-    });
+      tmType(s);
+    }
+    tm.ta.addEventListener('keydown', tmKey);
     tm.ta.addEventListener('beforeinput', (e) => {
       if (!tm.term || e.isComposing) return;
-      if (e.inputType === 'deleteContentBackward') { e.preventDefault(); tmIn('\x7f'); }
-      else if (e.inputType === 'insertLineBreak' || e.inputType === 'insertParagraph') { e.preventDefault(); tmIn('\r'); }
+      if (tm.ta.classList.contains('menu') && /^delete/.test(e.inputType)) { e.preventDefault(); return; }   // "Cut" in the mouse's menu
+      if (e.inputType === 'deleteContentBackward') { e.preventDefault(); tmType('\x7f'); }
+      else if (e.inputType === 'insertLineBreak' || e.inputType === 'insertParagraph') { e.preventDefault(); tmType('\r'); }
     });
     tm.ta.addEventListener('input', (e) => { if (e.isComposing || tm.composing) return; const v = tm.ta.value; tm.ta.value = ''; tmTyped(v); });
     tm.ta.addEventListener('compositionstart', () => { tm.composing = true; });
     tm.ta.addEventListener('compositionend', () => { tm.composing = false; const v = tm.ta.value; tm.ta.value = ''; tmTyped(v); });
-    tm.ta.addEventListener('paste', (e) => { e.preventDefault(); const text = (e.clipboardData && e.clipboardData.getData('text/plain')) || ''; if (text && tm.term) tmIn(vtPaste(text, tm.term.modes)); });
-    tm.ta.addEventListener('focus', () => { tm.el.classList.add('focus'); if (tm.term && tm.term.modes.focus) tmIn('\x1b[I'); });
+    box.addEventListener('paste', (e) => { if (!tm.on || (e.target !== tm.ta && e.target.matches && e.target.matches('textarea, input'))) return; e.preventDefault(); tmMenuOff(); tmPaste((e.clipboardData && e.clipboardData.getData('text/plain')) || ''); });
+    for (const ev of ['copy', 'cut']) box.addEventListener(ev, (e) => { if (!tm.on || !tm.sel || !e.clipboardData || (e.target !== tm.ta && e.target.matches && e.target.matches('textarea, input'))) return; e.preventDefault(); e.clipboardData.setData('text/plain', tm.sel.text); });
+    tm.ta.addEventListener('focus', () => { tm.composing = false; tm.el.classList.add('focus'); if (tm.term && tm.term.modes.focus) tmIn('\x1b[I'); });
     tm.ta.addEventListener('blur', () => { tm.el.classList.remove('focus'); if (tm.term && tm.term.modes.focus) tmIn('\x1b[O'); });
-    tm.view.addEventListener('scroll', () => { const v = tm.view; tm.pinned = v.scrollTop + v.clientHeight >= v.scrollHeight - 4; }, { passive: true });
-    // The mouse, for programs that ask for it (Shift+drag still selects text).
+    tm.view.addEventListener('scroll', () => { const v = tm.view; tm.pinned = v.scrollTop + v.clientHeight >= v.scrollHeight - 4; if (tm.touch) tmSelDraw(); }, { passive: true });
+    // The mouse, for programs that ask for it (Shift+drag still selects text; on a Mac, Option+drag too).
     const tmCell = (e) => { const r = scrBox.getBoundingClientRect(); return [Math.max(0, Math.min(tm.term.cols - 1, Math.floor((e.clientX - r.left) / tm.cw))), Math.max(0, Math.min(tm.term.rows - 1, Math.floor((e.clientY - r.top) / tm.ch)))]; };
     let tmDown = -1, tmTouch = null;
+    const tmProg = (e) => !!tm.term && !!tm.term.modes.mouse && !e.shiftKey && !(e.altKey && /Mac/.test(navigator.platform || ''));
     tm.view.addEventListener('pointerdown', (e) => {
       const t = tm.term; if (!t) return;
-      if (e.pointerType === 'touch') { tmTouch = { y: e.clientY, n: 0 }; return; }
-      if (t.modes.mouse && !e.shiftKey) { e.preventDefault(); tmDown = e.button; const [x, y] = tmCell(e); tmIn(vtMouse('down', e.button, x, y, e, t.modes)); tm.ta.focus({ preventScroll: true }); }
+      tmMenuOff();
+      tm.byTouch = e.pointerType !== 'mouse'; tm.ate = false;
+      if (tm.byTouch) { tmTouch = { y: e.clientY }; tmHoldStart(e); return; }
+      if (tmProg(e)) { e.preventDefault(); tmSelClear(); tmDown = e.button; const [x, y] = tmCell(e); tmIn(vtMouse('down', e.button, x, y, e, t.modes)); tm.ta.focus({ preventScroll: true }); }
     });
     tm.view.addEventListener('pointermove', (e) => {
       const t = tm.term; if (!t) return;
-      if (tmTouch && e.pointerType === 'touch' && (t.modes.alt || t.modes.mouse)) {
+      if (tmTouch && e.pointerType !== 'mouse') {
+        if (tmHoldMove(e)) return;
+        if (!t.modes.alt && !t.modes.mouse) return;
         const steps = Math.trunc((e.clientY - tmTouch.y) / tm.ch);
         if (steps) { tmTouch.y += steps * tm.ch; for (let i = 0; i < Math.min(8, Math.abs(steps)); i++) tmWheel(steps > 0 ? -1 : 1, e); }
         return;
       }
-      if (t.modes.mouse && !e.shiftKey && e.pointerType !== 'touch') { const [x, y] = tmCell(e); if (tmDown >= 0 || t.modes.mouse === 1003) { if (x !== tm.mx || y !== tm.my) { tm.mx = x; tm.my = y; tmIn(vtMouse('move', tmDown, x, y, e, t.modes)); } } }
+      if (tmProg(e) && e.pointerType === 'mouse' && !tmDrag) { const [x, y] = tmCell(e); if (tmDown >= 0 || t.modes.mouse === 1003) { if (x !== tm.mx || y !== tm.my) { tm.mx = x; tm.my = y; tmIn(vtMouse('move', tmDown, x, y, e, t.modes)); } } }
     });
     onWin('pointerup', (e) => { tmTouch = null; const t = tm.term; if (!t || tmDown < 0) return; const [x, y] = tmCell(e); tmIn(vtMouse('up', tmDown, x, y, e, t.modes)); tmDown = -1; });
     function tmWheel(dir, e) {
@@ -35352,16 +35651,18 @@ let refreshReasoning = () => {};
       tm.wheel = (tm.wheel || 0) + (e.deltaMode === 1 ? e.deltaY * tm.ch : e.deltaY);
       while (Math.abs(tm.wheel) >= tm.ch * 1.2) { const d = Math.sign(tm.wheel); tm.wheel -= d * tm.ch * 1.2; tmWheel(d, e); }
     }, { passive: false });
-    tm.view.addEventListener('click', () => { if (!tmSel()) tm.ta.focus({ preventScroll: true }); });
-    tm.view.addEventListener('contextmenu', (e) => { if (tm.term && tm.term.modes.mouse && !e.shiftKey) e.preventDefault(); });
+    // A tap: ready to type (and what was selected isn't any more).
+    tm.view.addEventListener('click', () => { if (tm.byTouch) { if (tm.ate) return; tmSelClear(); } tm.ta.focus({ preventScroll: true }); });
+    tm.view.addEventListener('contextmenu', (e) => { if (!tm.term) return; if (tm.byTouch || tmProg(e)) e.preventDefault(); else tmMenuOn(e); });
     // The keys a phone keyboard doesn't have
     tm.keys.addEventListener('pointerdown', (e) => { if (e.target.closest('button')) e.preventDefault(); });
     tm.keys.addEventListener('click', (e) => {
       const b = e.target.closest('button'); if (!b || !tm.term) return;
       if (b.dataset.m) { tm.mods[b.dataset.m] = !tm.mods[b.dataset.m]; tmSticky(); }
-      else if (b.dataset.paste) { if (navigator.clipboard && navigator.clipboard.readText) navigator.clipboard.readText().then((x) => { if (x) tmIn(vtPaste(x, tm.term.modes)); }, () => showToast('The browser didn’t give the clipboard. Long-press in the terminal and paste.')); }
+      else if (b.dataset.paste) { tmMenuOff(); tm.ta.focus({ preventScroll: true }); tmGetPaste(); return; }
+      else if (b.dataset.select) { tmSelScreen(); return; }
       else if (b.dataset.t) tmTyped(b.dataset.t);
-      else if (b.dataset.k) { const s = vtKey({ key: b.dataset.k, code: '', ctrlKey: !!b.dataset.ctrl || !!tm.mods.ctrl, altKey: !!tm.mods.alt }, tm.term.modes); if (s) tmIn(s); if (!b.dataset.ctrl) tmSticky(true); }
+      else if (b.dataset.k) { const s = vtKey({ key: b.dataset.k, code: '', ctrlKey: !!b.dataset.ctrl || !!tm.mods.ctrl, altKey: !!tm.mods.alt }, tm.term.modes); if (s) tmType(s); if (!b.dataset.ctrl) tmSticky(true); }
       tm.ta.focus({ preventScroll: true });
     });
     tm.acts.addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; if (b.classList.contains('gtm-leave')) tmLeave(); else if (b.dataset.d) tmFont(Number(b.dataset.d)); });
@@ -36058,6 +36359,8 @@ let refreshReasoning = () => {};
       if (st.no && st.no !== currentUser) st.no = null;
       if (!ok || (st.user && st.user !== currentUser)) { show(false); wipe(); }
     };
+    // Pressing something in the shell doesn't take the keyboard away from the terminal.
+    box.addEventListener('mousedown', (e) => { if (tm.on && !(e.target.matches && e.target.matches('textarea, input'))) e.preventDefault(); });
     openBtn.addEventListener('click', () => show(box.hidden));
     $('.gsh-x').addEventListener('click', () => show(false));
     $('.gsh-big').addEventListener('click', () => { const big = box.classList.toggle('big'); $('.gsh-big').setAttribute('aria-pressed', String(big)); $('.gsh-big').innerHTML = GPS_ICONS[big ? 'minimize' : 'maximize']; out.scrollTop = out.scrollHeight; });
@@ -36067,7 +36370,11 @@ let refreshReasoning = () => {};
     box.addEventListener('keydown', (e) => {
       e.stopPropagation();   // the console's own keys aren't for here
       if (isToggle(e)) { e.preventDefault(); show(false); return; }
-      if (tm.on && tm.el.contains(e.target)) return;   // a terminal's keys are the program's (Esc, Ctrl+L, Ctrl+C …)
+      // A terminal's keys are the program's (Esc, Ctrl+L, Ctrl+C …), wherever in the shell the last click was.
+      if (tm.on) {
+        if (e.target.matches('textarea, input') || (e.target.matches('button') && ['Enter', ' ', 'Tab'].includes(e.key))) return;
+        tm.ta.focus({ preventScroll: true }); tmKey(e); return;
+      }
       if (e.key === 'Escape') { e.preventDefault(); if (st.ask) st.ask(false); else if (inp.value) { inp.value = ''; suggest(); } else show(false); return; }
       if (e.target === inp && e.ctrlKey && !e.altKey && !e.metaKey && e.key.toLowerCase() === 'c' && inp.selectionStart === inp.selectionEnd) { e.preventDefault(); halt(); return; }
       if (e.ctrlKey && !e.altKey && !e.metaKey && e.key.toLowerCase() === 'l') { e.preventDefault(); out.textContent = ''; return; }

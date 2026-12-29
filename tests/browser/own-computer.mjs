@@ -8,6 +8,11 @@
 //   file   the downloaded file: ssh from it, the update banner (saved in place,
 //          and the download when the browser can't save in place)
 //   phone  an iPhone: the key bar (Esc, Ctrl, arrows, ^C)
+//   typing the web app with a mouse: typing goes on whatever is pressed, selected,
+//          copied or pasted; a program that reads nothing; connections that die
+//          without a word (the page's, the computer's); the agent started twice
+//   touch  an iPhone: hold to select, the handles, Copy, Paste, Select; back in
+//          the app after its connection died
 //   cloud  the cloud computer: cloud/worker.js in Node, with a stand-in for
 //          Cloudflare's container that runs the agent (--cloud) as a process
 //          (its disk a folder; a save copies it). start, tools, get, save,
@@ -19,7 +24,7 @@
 //          pyroute2; left out without them, LAB_PYTHON names another python3).
 //          From the file alone, by a paired computer on that Wi-Fi, and never by
 //          one that's elsewhere.
-//   node tests/browser/own-computer.mjs [outDir] [app | file | phone | cloud | wifi]
+//   node tests/browser/own-computer.mjs [outDir] [app | file | phone | typing | touch | cloud | wifi]
 // AGENT_PYTHON=python3.15 runs the paired computer's agent with that Python.
 // AGENT_MAC=1 runs it as if on a Mac (tests/fixtures/as-mac.py), started the way
 // a Mac does at login: with a bare PATH.
@@ -45,7 +50,7 @@ const LAB_PY = process.env.LAB_PYTHON || 'python3', LAB = path.join(ROOT, 'tests
 const canLab = () => { try { execFileSync(LAB_PY, ['-c', 'import os, pyroute2; assert os.getuid() == 0'], { stdio: 'ignore' }); return process.platform === 'linux'; } catch (e) { return false; } };
 if (!PART) {
   if (!canLab()) console.log('SKIP  [wifi] needs Linux, root and pyroute2 (LAB_PYTHON=<a python3 that has it>)');
-  const runs = await Promise.all(['app', 'file', 'phone', 'cloud', ...(canLab() ? ['wifi'] : [])].map((p) => new Promise((done) => {
+  const runs = await Promise.all(['app', 'file', 'phone', 'typing', 'touch', 'cloud', ...(canLab() ? ['wifi'] : [])].map((p) => new Promise((done) => {
     const c = spawn(process.execPath, [fileURLToPath(import.meta.url), OUT, p], { stdio: ['ignore', 'pipe', 'inherit'] }); let text = '';
     c.stdout.on('data', (d) => { text += d; }); c.on('close', (code) => done({ code, text }));
   })));
@@ -103,12 +108,15 @@ const ESP = 'http://127.0.0.1:' + esp.address().port;
 const home = fs.mkdtempSync(path.join(os.tmpdir(), 'saints-agent-' + PART + '-'));
 fs.writeFileSync(path.join(home, '.bashrc'), "PS1='me@homepc:\\w\\$ '\n");
 fs.writeFileSync(path.join(home, '.bash_profile'), '[ -f ~/.bashrc ] && . ~/.bashrc\n' + (MAC ? 'export PATH="$PATH:' + process.env.PATH + '"\n' : ''));
+// A Mac's shell is zsh (used in these parts where it's installed).
+const AGENT_SHELL = ['typing', 'touch'].includes(PART) && fs.existsSync('/usr/bin/zsh') ? '/usr/bin/zsh' : '/bin/bash';
+fs.writeFileSync(path.join(home, '.zshrc'), "PS1='me@homepc:%~%# '\n");
 let agent = null, agentLog = '';
 async function startAgent(args) {
   const py = path.join(home, 'saints-agent.py');
   if (!fs.existsSync(py)) fs.writeFileSync(py, await (await fetch(W + '/term/agent.py')).text());
   agent = spawn(AGENT_RUN[0], [...AGENT_RUN.slice(1), py, ...args, '--config', path.join(home, 'agent.json'), '--name', 'homepc'], { cwd: home, stdio: ['ignore', 'pipe', 'pipe'],
-    env: { PATH: AGENT_PATH, HOME: home, SHELL: '/bin/bash', LANG: 'C.UTF-8', NO_PROXY: '127.0.0.1,localhost', no_proxy: '127.0.0.1,localhost', TZ: 'UTC' } });
+    env: { PATH: AGENT_PATH, HOME: home, SHELL: AGENT_SHELL, LANG: 'C.UTF-8', NO_PROXY: '127.0.0.1,localhost', no_proxy: '127.0.0.1,localhost', TZ: 'UTC' } });
   agent.exited = new Promise((r) => agent.on('exit', (code) => r(code)));
   agent.stdout.on('data', (d) => { agentLog += d; }); agent.stderr.on('data', (d) => { agentLog += d; });
   return agent;
@@ -225,6 +233,18 @@ async function open(where, user, opts = DESK, init) {
   if (user) await signIn(page, user);
   return page;
 }
+// A connection that dies without saying so (a phone that slept, another Wi-Fi):
+// window.__mute() makes the terminal's socket take and give nothing from then on.
+const mutable = () => {
+  const WS = window.WebSocket, all = [];
+  window.WebSocket = class extends WS {
+    constructor(u, pr) { super(u, pr); if (/\/term\/ws/.test(String(u))) { all.push(this); for (const t of ['message', 'close', 'error']) this.addEventListener(t, (e) => { if (this.__mute) e.stopImmediatePropagation(); }); } }
+    send(d) { if (!this.__mute) super.send(d); }
+    close(...a) { if (!this.__mute) super.close(...a); }
+  };
+  window.__mute = () => { all.forEach((w) => { w.__mute = true; }); return all.length; };
+  window.__socks = all;
+};
 const text = (page) => R(page, (r) => r.querySelector('.gsh-out').innerText);
 const ready = (page) => waitFor(page, (r) => / · (owner|admin)$/.test(r.querySelector('.gsh-who').textContent), null, 15000);
 async function cmd(page, line, { ask, ms = 20000 } = {}) {
@@ -363,7 +383,7 @@ try {
     const grid = await R(p, (r) => ({ n: r.querySelectorAll('.gtm-scr .gtm-r').length, boxes: r.querySelectorAll('.gtm-scr .f').length }));
     check('…box drawing and symbols sit in their own cells', grid.boxes > 0, JSON.stringify(grid));
     await p.keyboard.press('Control+c'); await p.waitForTimeout(300); await p.keyboard.press('Control+c'); await p.waitForTimeout(1200);
-    if (await inTerm(p)) { await p.keyboard.press('Control+d'); await waitFor(p, (r) => !r.querySelector('#gsh').classList.contains('term') || /me@homepc:~[#$]\s*$/.test([...r.querySelectorAll('.gtm-scr .gtm-r')].map((e) => e.textContent).join('\n')), null, 8000); if (await inTerm(p)) await enter(p, 'exit'); }   // (on the console's own command line, exit closes the shell)
+    if (await inTerm(p)) { await p.keyboard.press('Control+d'); await waitFor(p, (r) => !r.querySelector('#gsh').classList.contains('term') || /me@homepc:~[#$]\s*$/.test([...r.querySelectorAll('.gtm-scr .gtm-r')].map((e) => e.textContent).join('\n')), null, 8000); await p.waitForTimeout(800); if (await inTerm(p)) await enter(p, 'exit'); }   // (on the console's own command line, exit closes the shell)
     await waitFor(p, (r) => !r.querySelector('#gsh').classList.contains('term'), null, 8000);
     check('Ctrl+C twice quits claude; then exit', !(await inTerm(p)), await screen(p).catch(() => ''));
 
@@ -521,6 +541,191 @@ try {
     check('…and takes the height under the header', await R(p, (r) => { const b = r.querySelector('#gsh').getBoundingClientRect(); return b.bottom >= innerHeight - 1 && b.height >= innerHeight - 70; }));
     await enter(p, 'exit');
     await waitFor(p, (r) => !r.querySelector('#gsh').classList.contains('term'), null, 8000);
+  }
+
+  if (PART === 'typing' || PART === 'touch') {
+    // Typing keeps working whatever happens, and selecting, copying, pasting: with a mouse and with a finger.
+    const touch = PART === 'touch';
+    const p = await open(W + '/console/', 'ivan', touch ? { ...PHONES['iPhone 13'] } : DESK, mutable);
+    await p.context().grantPermissions(['clipboard-read', 'clipboard-write'], { origin: W });
+    if (touch) await R(p, (r) => r.querySelector('#gpa-shell').click()); else await p.keyboard.press('Control+Backquote');
+    await ready(p); await pairFromShell(p); await cmd(p, 'ssh'); await onScreen(p, /me@homepc/, 15000);
+    if (touch) await p.tap(sr('.gtm-view'));
+    const focus = () => R(p, (r) => (r.activeElement ? r.activeElement.className : 'none'));
+    const works = async (name, ms = 6000) => { const k = Math.random().toString(36).slice(2, 8); await enter(p, 'echo ok-' + k + '-$((1+1))'); check(name, await onScreen(p, new RegExp('^ok-' + k + '-2', 'm'), ms), (await screen(p)).trimEnd().slice(-300) + ' ¦ ' + await who(p) + ' ¦ focus: ' + await focus()); };
+    const run1 = async (line, re, ms) => { await enter(p, line); await onScreen(p, re, ms); await p.waitForTimeout(150); };
+    const clip = () => p.evaluate(() => navigator.clipboard.readText());
+    const setClip = (t) => p.evaluate((x) => navigator.clipboard.writeText(x), t);
+    const marked = () => R(p, (r) => r.querySelectorAll('.gtm-sel i').length);
+    // Where some text on the screen is: the middle of its first letter, and a cell's size.
+    const at = (text, last) => R(p, (r, [want, end]) => {
+      const rows = [...r.querySelectorAll('.gtm-lines .gtm-r')].filter((e) => e.textContent.includes(want)), row = end ? rows.at(-1) : rows[0]; if (!row) return null;
+      const w = r.querySelector('.gtm-probe').getBoundingClientRect().width / 20, b = row.getBoundingClientRect();
+      return { x: b.left + (row.textContent.indexOf(want) + 0.5) * w, y: b.top + b.height / 2, w, h: b.height };
+    }, [text, !!last]);
+    await works('Typing works');
+    await run1('no-such-program --help', /not found/);
+    await works('…and again after a command that failed');
+
+    if (!touch) {
+      const drag = async (a, b, keys) => { if (keys) await p.keyboard.down(keys); await p.mouse.move(a.x, a.y); await p.mouse.down(); await p.mouse.move((a.x + b.x) / 2, (a.y + b.y) / 2, { steps: 3 }); await p.mouse.move(b.x, b.y, { steps: 3 }); await p.mouse.up(); if (keys) await p.keyboard.up(keys); };
+      await run1("clear; printf 'alpha beta gamma\\nsecond line here\\n/usr/local/lib/some-file.txt:12 (note)\\n'", /some-file/);
+      let a = await at('alpha beta');
+      await drag({ x: a.x - a.w * 0.4, y: a.y }, { x: a.x + a.w * 9.6, y: a.y });
+      check('Dragging selects', await marked() === 1);
+      await shot(p, 'selected');
+      await p.keyboard.press('Control+c'); await p.waitForTimeout(200);
+      check('Ctrl+C copies what’s selected', await clip() === 'alpha beta', await clip());
+      check('…and it isn’t selected any more (the next Ctrl+C stops the program)', await marked() === 0);
+      await works('After selecting and copying, typing goes on without a click');
+      a = await at('alpha beta gamma'); let b = await at('second line here');
+      await drag({ x: a.x + a.w * 5.6, y: a.y }, { x: b.x + b.w * 5.6, y: b.y });
+      check('Over two lines', await marked() === 2);
+      await works('Typing with something selected works too');
+      check('…and what was selected isn’t any more', await marked() === 0);
+      b = await at('/usr/local/lib/some-file.txt');
+      await p.mouse.dblclick(b.x + b.w * 8, b.y); await p.keyboard.press('Control+Shift+c'); await p.waitForTimeout(200);
+      check('A double click takes a whole path', await clip() === '/usr/local/lib/some-file.txt:12', await clip());
+      await p.mouse.click(b.x + b.w * 8, b.y, { clickCount: 3 }); await p.keyboard.press('Meta+c'); await p.waitForTimeout(200);
+      check('A triple click takes the line (Cmd+C on a Mac)', await clip() === '/usr/local/lib/some-file.txt:12 (note)', await clip());
+      await p.mouse.click(a.x - a.w * 0.4, a.y); await p.keyboard.down('Shift'); b = await at('second line here'); await p.mouse.click(b.x + b.w * 5.6, b.y); await p.keyboard.up('Shift');
+      await p.keyboard.press('Control+c'); await p.waitForTimeout(200);
+      check('Click, then Shift+click further on', await clip() === 'alpha beta gamma\nsecond', JSON.stringify(await clip()));
+      await run1("clear; printf 'x%.0s' {1..300}; printf 'END\\n'", /END/);
+      a = await at('xEND'); await p.mouse.dblclick(a.x, a.y); await p.keyboard.press('Control+c'); await p.waitForTimeout(200);
+      check('A long line the terminal wrapped is copied as one line', await clip() === 'x'.repeat(300) + 'END', JSON.stringify(await clip()));
+
+      // The program goes on printing
+      await run1("clear; echo keep-this-one; (for i in {1..60}; do echo noise-$i; sleep 0.05; done) &", /noise-3$/m);
+      a = await at('keep-this-one'); await p.mouse.dblclick(a.x + a.w * 3, a.y);
+      await onScreen(p, /noise-60$/m, 9000);
+      const still = await marked(); await p.keyboard.press('Control+c'); await p.waitForTimeout(200);
+      check('What’s selected stays selected while the program prints, also when it scrolls up', still === 1 && await clip() === 'keep-this-one', still + ' ' + await clip());
+      await enter(p, ''); await run1('sleep 40; echo SLEPT', /SLEPT/); await p.keyboard.press('Control+c');
+      check('Ctrl+C with nothing selected still stops a program', await onScreen(p, /\^C/, 4000) && !/^SLEPT$/m.test(await screen(p)), await screen(p));
+
+      // The mouse's menu, and pasting
+      await run1('clear; echo right-click-me', /^right-click-me$/m);
+      a = await at('right-click-me', true); await p.mouse.dblclick(a.x + a.w, a.y); await p.mouse.click(a.x + a.w * 2, a.y, { button: 'right' });
+      check('A right click has the text ready for the browser’s Copy and Paste', await R(p, (r, q) => { const e = r.elementFromPoint(q.x, q.y); return e && e.className === 'gtm-in menu' && e.value === 'right-click-me' && e.selectionEnd === e.value.length; }, { x: a.x + a.w * 2, y: a.y }));
+      await works('…and typing after it is only what you type');
+      await setClip("echo pasted-$((20+1))\necho pasted-$((20+2))"); await p.keyboard.press('Control+v');
+      check('Ctrl+V pastes, and the shell waits for Enter', await onScreen(p, /echo pasted-\$\(\(20\+2\)\)/) && !/^pasted-2/m.test(await screen(p)), await screen(p));
+      await p.keyboard.press('Enter');
+      check('…then runs it', await onScreen(p, /^pasted-21\n[\s\S]*^pasted-22$/m), await screen(p));
+
+      // Pressing something else in the shell
+      for (const [name, sel] of [['A+', '.gtm-font[data-d="1"]'], ['A−', '.gtm-font[data-d="-1"]'], ['Bigger', '.gsh-big'], ['the header', '.gsh-h b']]) { await p.click(sr(sel)); await works('Typing goes on after pressing ' + name); }
+      await R(p, (r) => r.querySelector('#gsh').focus());
+      await works('…and when the terminal itself had lost the keyboard');
+
+      // A program that takes the mouse
+      await enter(p, "vim -u NONE -N -i NONE -c 'set mouse=a' ~/.zshrc"); await onScreen(p, /PS1=/); await p.waitForTimeout(300);
+      a = await at('PS1='); await drag(a, { x: a.x + a.w * 2.6, y: a.y });
+      check('In vim with the mouse on, the mouse is vim’s', await marked() === 0 && await onScreen(p, /VISUAL/, 3000), await screen(p));
+      await p.keyboard.press('Escape'); await drag({ x: a.x - a.w * 0.4, y: a.y }, { x: a.x + a.w * 2.6, y: a.y }, 'Shift');
+      check('…and Shift+drag selects', await marked() === 1); await p.keyboard.press('Control+c'); await p.waitForTimeout(200);
+      check('…and copies', await clip() === 'PS1', await clip());
+      await enter(p, ':q!'); await onScreen(p, /me@homepc/); await p.waitForTimeout(300);
+
+      // A program that doesn't read, and a big paste
+      await run1("clear; stty -icanon -echo; sleep 60; stty sane; echo AWAKE", /AWAKE/);
+      await setClip('echo LEAKED\n'.repeat(20000)); await p.keyboard.press('Control+v'); await p.waitForTimeout(900);
+      const info = await Promise.race([term(await login('ivan'), '/term/ask', { op: 'info' }), new Promise((r) => setTimeout(() => r({ timeout: true }), 6000))]);
+      check('A program that ignores a big paste doesn’t stop the computer’s agent', !!info.ok, JSON.stringify(info));
+      await p.keyboard.press('Control+c');
+      await onScreen(p, /me@homepc:~%?#?\s*$/m, 5000); await p.waitForTimeout(500);
+      check('…Ctrl+C still stops it, and the rest of the paste is thrown away', !/^LEAKED$/m.test(await allText(p)), (await screen(p)).trimEnd().slice(-300));
+      await enter(p, 'stty sane; clear'); await works('…and typing works');
+
+      // The computer's connection dies without a word (it slept, its Wi-Fi changed), and it connects again
+      agent.kill('SIGTERM'); await agent.exited;
+      let frozen = false;
+      const mid = net.createServer((c) => { const u = net.connect(Number(new URL(W).port), '127.0.0.1'); c.on('error', () => {}); u.on('error', () => {}); c.on('data', (d) => { if (!frozen) u.write(d); }); u.on('data', (d) => { if (!frozen) c.write(d); }); });
+      await new Promise((r) => mid.listen(0, '127.0.0.1', r));
+      const back = async () => { await waitFor(p, (r) => !/offline|connecting|answering/.test(r.querySelector('.gsh-who').textContent), null, 15000); await onScreen(p, /me@homepc/, 10000); await p.waitForTimeout(400); };
+      await startAgent(['--server', 'http://127.0.0.1:' + mid.address().port]); await back();
+      await works('The computer came back: a new shell');
+      frozen = true;
+      await typeIn(p, 'x');
+      check('A computer that stops answering: the header says so', await waitFor(p, (r) => /isn’t answering/.test(r.querySelector('.gsh-who').textContent), null, 20000), await who(p));
+      agent.kill('SIGKILL'); await agent.exited; await startAgent(['--server', W]); await back();
+      check('…and when it has connected again, the header is right', !/offline|connecting|answering/.test(await who(p)), await who(p));
+      await works('…and typing reaches it (its old connection is still open)');
+      mid.close();
+
+      // Started twice (by hand, and at login)
+      const first = agent, n = agentLog.length; await startAgent([]);
+      check('A second copy of the agent: the first one stops', await Promise.race([first.exited.then((c) => c === 0), new Promise((r) => setTimeout(() => r(false), 8000))]), agentLog.slice(n));
+      await back(); await p.waitForTimeout(2500);
+      check('…instead of taking the connection from each other', (agentLog.slice(n).match(/connected (to|again)/g) || []).length === 1, agentLog.slice(n));
+      await works('…and typing works');
+
+      // This page's own connection dies without a word
+      await p.evaluate(() => window.__mute());
+      await enter(p, 'echo lost'); const t0 = Date.now();
+      check('A dead connection is noticed when typing gets no answer', await p.waitForFunction(() => window.__socks.length > 1 && window.__socks.at(-1).readyState === 1, null, { timeout: 12000 }).then(() => true, () => false), await who(p));
+      await back(); console.log('      (' + ((Date.now() - t0) / 1000).toFixed(1) + ' s)');
+      await works('…and typing works again');
+    } else {
+      const cdp = await p.context().newCDPSession(p);
+      const finger = (type, x, y) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y }] });
+      const hold = async (q, to) => { await finger('touchStart', q.x, q.y); await p.waitForTimeout(600); if (to) { for (let i = 1; i <= 4; i++) await finger('touchMove', q.x + (to.x - q.x) * i / 4, q.y + (to.y - q.y) * i / 4); } await finger('touchEnd'); await p.waitForTimeout(150); };
+      const pop = () => R(p, (r) => { const e = r.querySelector('.gtm-pop'); if (e.hidden) return ''; const b = e.getBoundingClientRect(), v = r.querySelector('.gtm').getBoundingClientRect(); return [...e.children].filter((x) => !x.hidden).map((x) => x.textContent).join('|') + (b.left >= 0 && b.right <= innerWidth && b.top >= v.top ? '' : ' (off the screen)'); });
+      check('Paste, Select, ^C, Esc, Tab, Ctrl and ↑ are there without scrolling the keys', await R(p, (r) => ['Paste', 'Select', '^C', 'Esc', 'Tab', 'Ctrl', '↑'].every((t) => { const b = [...r.querySelectorAll('.gtm-keys button')].find((x) => x.textContent === t); return b && b.getBoundingClientRect().right <= innerWidth; })), JSON.stringify(await R(p, (r) => [...r.querySelectorAll('.gtm-keys button')].slice(0, 8).map((x) => x.textContent + ' ' + Math.round(x.getBoundingClientRect().right)))));
+      await run1("clear; printf 'npm error code E404\\nsee https://registry.npmjs.org/wisp-js-server/latest/with/a/long/path\\nlast line\\n'", /last line$/m);
+      let a = await at('E404'); await hold(a);
+      check('Holding a finger on a word selects it, with buttons to copy and paste', await marked() === 1 && await pop() === 'Copy|Paste|Select all', await pop());
+      check('…and a handle at each end', await R(p, (r) => [...r.querySelectorAll('.gtm-grip')].every((g) => !g.hidden)));
+      check('…and the keyboard stays as it was', await focus() === 'gtm-in', await focus());
+      await shot(p, 'selected', '10-phone-select');
+      await p.tap(sr('.gtm-pop [data-x="copy"]')); await p.waitForTimeout(200);
+      check('Copy copies it, and puts everything away', await clip() === 'E404' && await marked() === 0 && await pop() === '', await clip());
+      await works('Typing goes on after copying');
+      a = await at('registry'); await hold(a); await p.tap(sr('.gtm-pop [data-x="copy"]')); await p.waitForTimeout(200);
+      check('A web address over two lines is one word', await clip() === 'https://registry.npmjs.org/wisp-js-server/latest/with/a/long/path', await clip());
+      a = await at('npm error'); await hold(a, await at('E404')); await p.tap(sr('.gtm-pop [data-x="copy"]')); await p.waitForTimeout(200);
+      check('Holding, then moving on, selects more', await clip() === 'npm error code E404', await clip());
+      a = await at('error code'); await hold(a);
+      const g = await R(p, (r) => { const b = r.querySelector('.gtm-grip.b').getBoundingClientRect(); return { x: b.left + 30, y: b.top + 8 }; }), to = await at('E404');
+      await finger('touchStart', g.x, g.y); for (let i = 1; i <= 4; i++) await finger('touchMove', g.x + (to.x + to.w * 3.5 + 8 - g.x) * i / 4, g.y); /* (the handle is held 8 px beside its edge) */ await finger('touchEnd'); await p.waitForTimeout(150);
+      await p.tap(sr('.gtm-pop [data-x="copy"]')); await p.waitForTimeout(200);
+      check('Dragging a handle changes where it ends', await clip() === 'error code E404', await clip());
+      a = await at('last line'); await hold({ x: a.x + a.w * 25, y: a.y });
+      check('Holding an empty place offers Paste', await pop() === 'Paste|Select all' && await marked() === 0, await pop());
+      await setClip('echo from-the-clipboard-$((3*3))'); await p.tap(sr('.gtm-pop [data-x="paste"]'));
+      check('…which pastes', await onScreen(p, /echo from-the-clipboard-\$\(\(3\*3\)\)/), await screen(p));
+      await p.keyboard.press('Enter'); check('…and Enter runs it', await onScreen(p, /^from-the-clipboard-9$/m), await screen(p));
+      await p.tap(sr('.gtm-keys [data-select]'));
+      check('Select takes what’s on the screen', await marked() >= 1 && await pop() === 'Copy|Paste|Select all', await pop());
+      await p.tap(sr('.gtm-pop [data-x="copy"]')); await p.waitForTimeout(200);
+      check('…as text', /npm error code E404\n[\s\S]*from-the-clipboard-9\n/.test(await clip()), await clip());
+      await p.tap(sr('.gtm-keys [data-select]')); a = await at('npm error'); await p.touchscreen.tap(a.x + a.w * 28, a.y);
+      check('A tap puts it away, ready to type', await marked() === 0 && await pop() === '' && await focus() === 'gtm-in', await focus());
+      await p.tap(sr('.gtm-keys [data-paste]')); check('The Paste key pastes', await onScreen(p, /% npm error code E404|# npm error code E404|npm error code E404[\s\S]*npm error code E404/), await screen(p));
+      await p.keyboard.press('Control+c'); await p.waitForTimeout(300);
+      await p.evaluate(() => { navigator.clipboard.readText = () => Promise.reject(new DOMException('no', 'NotAllowedError')); });
+      await p.tap(sr('.gtm-keys [data-paste]'));
+      check('Where the browser keeps the clipboard to itself: a box to paste into', await waitFor(p, (r) => !r.querySelector('.gtm-pb').hidden && r.activeElement === r.querySelector('.gtm-pb textarea'), null, 3000));
+      await shot(p, 'paste-box');
+      await p.keyboard.type('echo by-the-box-$((4*4))'); await p.tap(sr('.gtm-pb .go')); await p.waitForTimeout(200); await p.keyboard.press('Enter');
+      check('…and into the terminal it goes', await onScreen(p, /^by-the-box-16$/m) && await R(p, (r) => r.querySelector('.gtm-pb').hidden), await screen(p));
+      // Scrolling with a finger is still scrolling
+      await run1('clear; seq 1 200', /^200$/m);
+      const v = await R(p, (r) => { const b = r.querySelector('.gtm-view').getBoundingClientRect(); return { x: b.left + 100, y: b.top + 100 }; }), top0 = await R(p, (r) => r.querySelector('.gtm-view').scrollTop);
+      await finger('touchStart', v.x, v.y); for (let i = 1; i <= 10; i++) { await finger('touchMove', v.x, v.y + i * 25); await p.waitForTimeout(16); } await finger('touchEnd'); await p.waitForTimeout(300);
+      check('A finger that moves scrolls, and selects nothing', await R(p, (r) => r.querySelector('.gtm-view').scrollTop) < top0 - 100 && await marked() === 0);
+
+      // The phone put the app away, and the connection died without a word; then you come back and type.
+      await works('Typing after scrolling');
+      await p.evaluate(() => { window.__mute(); document.dispatchEvent(new Event('visibilitychange')); });
+      await enter(p, 'echo back-$((5*5))-again >> ~/once.txt; cat ~/once.txt');
+      check('Back in the app after its connection died: what you type arrives', await onScreen(p, /^back-25-again$/m, 9000), await who(p) + ' ' + await screen(p));
+      check('…once', fs.readFileSync(path.join(home, 'once.txt'), 'utf8') === 'back-25-again\n');
+      await works('…and typing goes on');
+      await p.evaluate(() => document.dispatchEvent(new Event('visibilitychange'))); await works('Coming back with a connection that’s fine: nothing to notice');
+      check('…and it kept that connection', await p.evaluate(() => window.__socks.length) === 2, await p.evaluate(() => window.__socks.length));
+    }
   }
   if (PART === 'cloud') {
     const box = () => cloudHost.container(), up = () => !!box() && box().running;

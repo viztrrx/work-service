@@ -54,13 +54,15 @@ import urllib.parse
 import urllib.request
 import zlib
 
-VERSION = '1.2.1'
+VERSION = '1.2.2'
 DEFAULT_SERVER = ''
 WINDOWS = os.name == 'nt'
 MAC = sys.platform == 'darwin'
 KEEP_DETACHED_S = 15 * 60       # a terminal nobody looks at keeps running this long
 REPLAY_BYTES = 256 * 1024       # what a terminal shows again when it is reopened
 UNACKED_MAX = 2 * 1024 * 1024   # output in flight before a program has to wait
+INPUT_MAX = 1024 * 1024          # typed or pasted, waiting for a program to read it
+QUIET_S = 60                    # nothing heard from the Worker for this long: connect again
 SESSIONS_MAX = 8
 CLOUD_PING_S = 240              # the cloud computer tells its Worker it's in use this often
 CLOUD_IDLE_MIN = 30             # and saves itself and stops after this long with nothing happening
@@ -248,7 +250,7 @@ class WebSocket:
         ws.buf = rest
         return ws
 
-    def _send(self, opcode, data):
+    def _send(self, opcode, data, wait=-1):
         header = bytearray([0x80 | opcode])
         n = len(data)
         if n < 126:
@@ -265,16 +267,21 @@ class WebSocket:
         if n:
             k = (mask * (n // 4 + 1))[:n]
             data = (int.from_bytes(data, 'big') ^ int.from_bytes(k, 'big')).to_bytes(n, 'big')
-        with self.lock:
+        # wait: at most this many seconds for another thread that is sending (-1: as long as it takes).
+        if not self.lock.acquire(timeout=wait):
+            raise WSError('still sending something else')
+        try:
             if self.closed:
                 raise WSError('closed')
             self.sock.sendall(bytes(header) + data)
+        finally:
+            self.lock.release()
 
-    def send(self, text):
-        self._send(0x1, text.encode('utf-8'))
+    def send(self, text, wait=-1):
+        self._send(0x1, text.encode('utf-8', 'replace'), wait)
 
-    def send_json(self, obj):
-        self.send(json.dumps(obj, separators=(',', ':'), ensure_ascii=False))
+    def send_json(self, obj, wait=-1):
+        self.send(json.dumps(obj, separators=(',', ':'), ensure_ascii=False), wait)
 
     def _read(self, n):
         while len(self.buf) < n:
@@ -326,8 +333,10 @@ class WebSocket:
                 parts, kind = [], None
 
     def close(self, code=1000):
+        # On a connection that died, another thread may be stuck sending: closing
+        # the socket is what frees it, so its turn isn't waited for.
         try:
-            self._send(0x8, struct.pack('!H', code))
+            self._send(0x8, struct.pack('!H', code), 1)
         except (OSError, WSError):
             pass
         self.closed = True
@@ -399,6 +408,9 @@ class Session:
         self.decoder = codecs.getincrementaldecoder('utf-8')('replace')
         self.mode = 'pty'
         self.line = ''
+        self.inbox, self.in_n, self.in_turn = [], 0, 0   # what was typed and not yet taken; in_turn changes when it's thrown away
+        self.in_cond = threading.Condition()
+        self.stuck = 0   # since when the program hasn't been reading
         self.start()
 
     # -- starting --
@@ -428,7 +440,9 @@ class Session:
                 finally:
                     os._exit(127)
             self.pid, self.fd = pid, fd
+            os.set_blocking(fd, False)
         threading.Thread(target=self.pump, daemon=True).start()
+        threading.Thread(target=self.feed, daemon=True).start()
         if self.cmd:
             threading.Thread(target=self.type_cmd, daemon=True).start()
 
@@ -455,6 +469,8 @@ class Session:
         if self.mode == 'pty':
             try:
                 return os.read(self.fd, 65536)
+            except BlockingIOError:
+                return None
             except OSError:
                 return b''
         if self.mode == 'winpty':
@@ -480,6 +496,8 @@ class Session:
                         break
                     continue
             data = self.read_chunk()
+            if data is None:
+                continue
             if not data:
                 break
             text = self.decoder.decode(data)
@@ -531,23 +549,97 @@ class Session:
 
     # -- input --
     def write(self, text):
-        if not self.alive:
+        """Takes what was typed, and never waits: this runs in the thread that
+        reads the connection. A program that isn't reading (a server that runs
+        in the terminal, say) would otherwise stop every terminal here, and
+        Ctrl+C with them."""
+        if not self.alive or not text:
             return
+        with self.in_cond:
+            stop = text in ('\x03', '\x1c') and self.stuck and time.time() - self.stuck > 0.3
+            if stop:   # as a terminal does it: what waits is thrown away, the program is told
+                self.inbox, self.in_n, self.in_turn = [], 0, self.in_turn + 1
+            elif self.in_n + len(text) > INPUT_MAX:
+                return
+            else:
+                self.inbox.append(text)
+                self.in_n += len(text)
+            self.in_cond.notify_all()
+        if stop and not self.interrupt(text):
+            with self.in_cond:
+                self.inbox.append(text)
+                self.in_n += len(text)
+                self.in_cond.notify_all()
+
+    def feed(self):
+        while self.alive:
+            with self.in_cond:
+                while not self.inbox and self.alive:
+                    self.in_cond.wait(1)
+                if not self.alive:
+                    return
+                text, turn = self.inbox.pop(0), self.in_turn
+                self.in_n -= len(text)
+            try:
+                self.put(text, turn)
+            except (OSError, ValueError, EOFError):
+                pass   # it ended
+
+    def put(self, text, turn):
         if self.mode == 'pipes':
             return self.pipe_input(text)
         if self.mode == 'winpty':
             self.proc.write(text)
             return
-        data = text.encode('utf-8')
-        while data:
+        data = text.encode('utf-8', 'replace')
+        while data and self.alive and turn == self.in_turn:
             try:
                 n = os.write(self.fd, data)
+                self.stuck = 0
+                data = data[n:]
             except BlockingIOError:
-                select.select([], [self.fd], [], 1)
-                continue
-            except OSError:
-                return
-            data = data[n:]
+                self.stuck = self.stuck or time.time()
+                select.select([], [self.fd], [], 0.5)
+                time.sleep(0.02)
+        self.stuck = 0
+
+    def interrupt(self, key):
+        """Ctrl+C (or Ctrl+\\) for a program whose terminal is too full to take
+        the key. False where the program wants the key itself (raw mode)."""
+        if self.mode != 'pty':
+            return False
+        try:
+            if not termios.tcgetattr(self.fd)[3] & termios.ISIG:
+                return False
+        except (OSError, termios.error):
+            return False
+        # First what it never read goes, or the shell would run it.
+        try:
+            import ctypes
+            name = ctypes.CDLL(None).ptsname
+            name.restype = ctypes.c_char_p
+            fd = os.open(name(self.fd), os.O_RDWR | os.O_NOCTTY | os.O_NONBLOCK)
+            try:
+                empty = 0
+                for _ in range(80):   # Linux keeps up to 64 KB behind the 4 KB that a flush takes
+                    termios.tcflush(fd, termios.TCIFLUSH)
+                    time.sleep(0.002)
+                    empty = 0 if select.select([], [self.fd], [], 0)[1] == [] or self.unread(fd) else empty + 1
+                    if empty >= 3:
+                        break
+            finally:
+                os.close(fd)
+        except (OSError, TypeError, AttributeError, ImportError, termios.error):
+            pass
+        try:
+            os.killpg(os.tcgetpgrp(self.fd), signal.SIGINT if key == '\x03' else signal.SIGQUIT)
+        except OSError:
+            return False
+        return True
+
+    @staticmethod
+    def unread(fd):
+        return struct.unpack('i', fcntl.ioctl(fd, termios.FIONREAD, b'\0' * 4))[0]
 
     def pipe_input(self, text):
         # A line at a time, with the editing a terminal would do: echo, backspace, Ctrl+C.
@@ -1775,12 +1867,12 @@ class Agent:
         self.stop = False
         self.stopping = False
 
-    def send(self, obj):
+    def send(self, obj, wait=-1):
         ws = self.ws
         if not ws:
             return False
         try:
-            ws.send_json(obj)
+            ws.send_json(obj, wait)
             return True
         except (OSError, WSError):
             return False
@@ -1994,15 +2086,20 @@ class Agent:
                 s.kill()
 
     def heartbeat(self, ws):
+        # Looked at every few seconds, so a computer that slept is back soon after it wakes.
+        asked = 0
         while not self.stop and self.ws is ws:
-            time.sleep(25)
+            time.sleep(5)
             if self.ws is not ws:
                 return
-            if time.time() - self.last_heard > 80:
+            now = time.time()
+            if now - self.last_heard > QUIET_S:
                 log('the connection went quiet; connecting again')
                 ws.close()
                 return
-            self.send({'t': 'ping'})
+            if now - asked >= 20:
+                asked = now
+                self.send({'t': 'ping'}, 4)
 
     def run(self):
         threading.Thread(target=self.reaper, daemon=True).start()
@@ -2062,8 +2159,11 @@ class Agent:
             if code == 4001:
                 log('this computer was removed in the console (agent remove). Pair it again to use it.')
                 return 3
-            if self.cloud and code == 4000:
-                log('a newer cloud computer was started in its place: this one stops')
+            if code == 4000:
+                # Two copies would take the connection from each other every second,
+                # and a new shell would open each time.
+                log('a newer cloud computer was started in its place: this one stops' if self.cloud
+                    else 'another copy of this agent has connected from this computer (it may start by itself at login): this one stops')
                 return 0
             if self.stop:
                 break
