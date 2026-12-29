@@ -11,8 +11,8 @@ list (rounds 1–3) was finished and pushed.
 ## 0. Read this first
 
 ### Status right now
-- **The owner's iMessage and SMS through their Mac (2026-12-29)**, on the branch `claude/mac-messages`,
-  not on `main` yet. README: "Your texts, through your Mac" (#texts). The owner's words: "access my messages
+- **The owner's iMessage and SMS through their Mac (2026-12-29)**,
+  pushed to `main` when the owner said so. README: "Your texts, through your Mac" (#texts). The owner's words: "access my messages
   send and recieve without apples developer plan … make it owner only since its my personal messages".
   - Agent 1.5.0: `Texts` reads `~/Library/Messages/chat.db` (read only; text in `attributedBody` with
     `typed_text`), `TEXTS_SEND` is the AppleScript that sends. macOS gives its permissions to programs, so
