@@ -11,9 +11,8 @@ list (rounds 1–3) was finished and pushed.
 ## 0. Read this first
 
 ### Status right now
-- **Terminal: typing that stopped, and select/copy/paste (2026-12-29)**, on
-  branch `claude/terminal-typing-copy-paste`; not in `main` until the owner
-  says so. README: "Select, copy and paste" (#own-computer). The owner's words:
+- **Terminal: typing that stopped, and select/copy/paste (2026-12-29)**,
+  pushed to `main` when the owner said so. README: "Select, copy and paste" (#own-computer). The owner's words:
   on the Mac mini "after one command … it won't let me type anything".
   Commands themselves never caused it (tried with zsh, npx, a server). Four
   causes were reproduced on the old code and fixed; which one the owner met
