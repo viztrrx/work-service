@@ -959,7 +959,7 @@ Set up before these extras came? Run the same command once more. The first two s
 
 ![The Locations tab](docs/screenshots/20-terminal/18-texts-places.png)
 
-Apple has no other way in, so the Mac reads what its own **Find My app** shows in the People list, and draws the map with Apple's Maps. It needs that app signed in, and the Mac logged in with its screen unlocked. People are matched by their name in your Contacts; if two contacts have the same name, neither gets a place in a conversation. A place without an address (only a town) gets a pin with a wide ring: it's somewhere around there.
+Apple has no other way in, so the Mac reads what its own **Find My app** shows in the People list, and draws the map with Apple's Maps. The app opens there in the background when you open `texts`. It has to be signed in, and the Mac logged in with its screen unlocked. People are matched by their name in your Contacts; if two contacts have the same name, neither gets a place in a conversation. A place without an address (only a town) gets a pin with a wide ring: it's somewhere around there.
 
 **Mute.** The bell in a conversation is **Hide Alerts** in the Mac's Messages, for people and groups. It mutes them on that Mac; your iPhone has its own Hide Alerts. To press it, the Mac brings that conversation to the front for a moment. If there's something new in it, the console says first that the other person may see *Read*.
 
