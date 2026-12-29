@@ -23,14 +23,16 @@ list (rounds 1–3) was finished and pushed.
     address. It presses nothing but the People tab, a row, Open Details/More Info, Close. Coordinates and the picture
     come from Apple's Maps through a small Objective-C program (`MAPS_M`, compiled by `texts_refresh`).
   - Mute is Hide Alerts in Messages' own menu (`messages_press`): it opens the conversation by its link and presses only when
-    Messages itself says that this one is chosen. Read back from `chat.properties` (26) or `CKDNDList` (27). It's per device.
+    Messages itself says that this one is chosen. Read back from Messages' own list, `CKDNDList` (seen on 26.7 and 27), or `chat.properties` on older ones. It's per device.
   - Focus: which ones there are and which is on come from `~/Library/DoNotDisturb/DB`; switching goes through one shortcut,
     "Saints Focus" (`focus_shortcut`), signed on the Mac and added by the owner with one press.
   - Privacy: places are asked for only while the view is open, kept in memory only, never logged. Audit: `term_focus`, no names.
     Reading never marks as read; that is a button, and Mute says first when it would.
   - Tests: `tests/texts-more.test.mjs`, `own-computer.mjs places`, with `tests/fixtures/mac-screen.py` as the Mac's screen.
-    `tests/mac/real-mac.py` on GitHub's Macs (26.7.3 and 27.0.1; no Apple Account there) showed: MACRESULT.
-    Only the owner's Mac can show: a signed-in Find My list, the shortcut's Add button, muting a real conversation.
+    `tests/mac/real-mac.py` on GitHub's Macs (no Apple Account there). 26.7.3: muting and unmuting people and groups in the
+    Messages app (3-4 s each), Mark as read, giving the front back, the set-up, Focus on/off with a custom one, maps. 27.0.1: reading,
+    maps, Focus; muting there is still to be seen (GitHub had no such Mac free).
+    Only the owner's Mac can show: a signed-in Find My list and the shortcut's Add button.
 - **The owner's iMessage and SMS through their Mac (2026-12-29)**,
   pushed to `main` when the owner said so. README: "Your texts, through your Mac" (#texts). The owner's words: "access my messages
   send and recieve without apples developer plan … make it owner only since its my personal messages".

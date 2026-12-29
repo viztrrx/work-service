@@ -3159,7 +3159,7 @@ class Texts:
             return False
 
     def muted_ids(self, now=False):
-        """From macOS 27 it's a list of its own: number, address or group, and until when."""
+        """On newer macOS (seen on 26.7 and 27) it's a list of its own: number, address or group, and until when."""
         path = os.path.expanduser('~/Library/Preferences/com.apple.MobileSMS.CKDNDList.plist')
         try:
             at = os.stat(path).st_mtime_ns

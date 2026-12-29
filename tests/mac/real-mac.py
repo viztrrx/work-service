@@ -62,6 +62,27 @@ def said(f, *a, **k):
         return {'error': str(e), **e.more}
 
 
+def unguarded(con, f):
+    """Messages' own database has triggers that call functions only Apple's programs have."""
+    guards = con.execute("SELECT name, sql FROM sqlite_master WHERE type = 'trigger'").fetchall()
+    for n, _ in guards:
+        con.execute('DROP TRIGGER ' + n)
+    r = f()
+    for _, q in guards:
+        con.execute(q)
+    con.commit()
+    return r
+
+
+def quiet():
+    """Everyone Messages itself has on its list of hidden alerts."""
+    r = subprocess.run(['defaults', 'export', 'com.apple.MobileSMS.CKDNDList', '-'], capture_output=True, timeout=10)
+    try:
+        return set(plistlib.loads(r.stdout).get('CKDNDListKey') or {})
+    except plistlib.InvalidFileException:
+        return set()
+
+
 def stop(*names):
     for n in names:
         run('killall', n)
@@ -91,18 +112,16 @@ def _():
 @part('muting and Mark as read, in the Messages app')
 def _():
     stop('Messages', 'imagent', 'IMDPersistenceAgent'); time.sleep(1); con = M.db(HOME)   # noqa: E702
-    guards = con.execute("SELECT name, sql FROM sqlite_master WHERE type = 'trigger'").fetchall()
-    for n, _ in guards:   # (they call functions only Apple's own program has)
-        con.execute('DROP TRIGGER ' + n)
-    who = {'Mom': (M.chat(con, 'any;-;' + M.MOM, [M.MOM]), M.MOM), 'Family': (M.chat(con, 'any;+;chat100200300', [M.MOM, M.DAD, M.JAY], 'Family'), M.DAD),
-           'Ada': (M.chat(con, 'iMessage;-;' + M.MAIL, [M.MAIL]), M.MAIL), 'Jay': (M.chat(con, 'any;-;' + M.JAY, [M.JAY]), M.JAY)}
-    for i, (name, (c, h)) in enumerate(who.items()):
-        for k in range(3):
-            M.say(con, c, 'made up %d' % k, h, 3600 * (3 - k) + i, read=0 if name == 'Jay' else 1)
-    con.execute("UPDATE chat SET original_group_id = group_id, account_id = '5D5C4F5B-1111-4B5E-9C6E-0A1B2C3D4E5F', account_login = 'E:', state = 3, successful_query = 1")
-    for _, q in guards:
-        con.execute(q)
-    con.commit()
+
+    def fill():
+        who = {'Mom': (M.chat(con, 'any;-;' + M.MOM, [M.MOM]), M.MOM), 'Family': (M.chat(con, 'any;+;chat100200300', [M.MOM, M.DAD, M.JAY], 'Family'), M.DAD),
+               'Ada': (M.chat(con, 'iMessage;-;' + M.MAIL, [M.MAIL]), M.MAIL), 'Jay': (M.chat(con, 'any;-;' + M.JAY, [M.JAY]), M.JAY)}
+        for i, (name, (c, h)) in enumerate(who.items()):
+            for k in range(3):
+                M.say(con, c, 'made up %d' % k, h, 3600 * (3 - k) + i, read=0 if name == 'Jay' else 1)
+        con.execute("UPDATE chat SET original_group_id = group_id, account_id = '5D5C4F5B-1111-4B5E-9C6E-0A1B2C3D4E5F', account_login = 'E:', state = 3, successful_query = 1")
+        return who
+    who = unguarded(con, fill)
     run('open', '-g', '-a', 'Messages'); time.sleep(12)   # noqa: E702
     for w in S.app(A.app_pid('Messages')).get('AXWindows') or []:   # (“Sign in to iMessage”)
         b = next((e for e in w.walk() if e.get('AXRole') == 'AXButton' and e.label() in ('Cancel', 'Not Now')), None)
@@ -137,8 +156,14 @@ def _():
         ok('…sends, and gets to the extra steps', 'sending texts works' in out and 'isn’t signed in' in out and 'Focus' in out)
     ask = lambda q: said(A.texts_ask, q, 80)   # noqa: E731
     ok('The console’s questions are answered by that app', [c['name'] for c in ask({'do': 'chats'}).get('chats', [])][:2] == ['Mom', 'Family'] and ask({'do': 'access'}) == {'access': True} and ask({'do': 'people'}).get('need') == 'findmy', (ask({'do': 'access'}), ask({'do': 'people'})))
-    r = ask({'do': 'mute', 'chat': 1, 'on': True})
-    ok('A conversation the Messages app doesn’t have: nothing is pressed', 'nothing was pressed' in r.get('error', ''), r)
+    # Someone Messages may know from the part above, and someone it has never seen: that one is muted, or nobody is.
+    con, new = M.db(HOME), '+15550100077'
+    c = unguarded(con, lambda: M.chat(con, 'any;-;' + new, [new])); unguarded(con, lambda: M.say(con, c, 'made up', new, 60))   # noqa: E702
+    for name, chat, h in (('Someone it knows', 1, M.MOM), ('Someone new', c, new)):
+        before = quiet(); r = ask({'do': 'mute', 'chat': chat, 'on': True}); now = quiet()   # noqa: E702
+        ok(name + ': only ever the one that was asked for', now == before | {h} if r.get('muted') else now == before and 'nothing was pressed' in r.get('error', ''), (r, before, now))
+        if r.get('muted'):
+            r = ask({'do': 'mute', 'chat': chat, 'on': False}); ok('…and back', r == {'chat': chat, 'muted': False} and quiet() == before, (r, quiet()))   # noqa: E702
 
 
 @part('maps')
