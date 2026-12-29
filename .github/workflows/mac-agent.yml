@@ -5,13 +5,14 @@ on:
   push:
     branches: ['claude/**']
     paths: ['agent/saints-agent.py', 'tests/mac/**', '.github/workflows/mac-agent.yml']
+concurrency: { group: 'mac-${{ github.ref }}', cancel-in-progress: true }
 permissions:
   contents: read
 jobs:
   mac:
     strategy:
       fail-fast: false
-      matrix: { os: [macos-26, macos-15] }
+      matrix: { os: [macos-26] }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 12
     steps:

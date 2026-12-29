@@ -44,6 +44,7 @@ import http.client
 import importlib
 import ipaddress
 import json
+import math
 import os
 import platform
 import plistlib
@@ -65,13 +66,14 @@ import unicodedata
 import urllib.error
 import urllib.parse
 import urllib.request
+import uuid
 import zlib
 try:
     import sqlite3
 except ImportError:   # (some small Linux systems; it's for a Mac's messages)
     sqlite3 = None
 
-VERSION = '1.5.1'
+VERSION = '1.6.0'
 DEFAULT_SERVER = ''
 WINDOWS = os.name == 'nt'
 MAC = sys.platform == 'darwin'
@@ -2328,7 +2330,7 @@ class TextsError(Exception):
 class Seen:
     """Something another app shows (a window, a list, a button), through macOS's Accessibility: the
     way screen readers do it, with that permission. Plain functions of Apple's own libraries."""
-    ax = cf = None
+    ax = cf = up = None
     words = {}
 
     @classmethod
@@ -2443,16 +2445,19 @@ class Seen:
         return self.ax.AXUIElementPerformAction(self.ref, self.text(action)) == 0
 
     def kids(self):
-        return [k for k in self.get('AXChildren') or [] if isinstance(k, Seen)]
+        out = [k for k in self.get('AXChildren') or [] if isinstance(k, Seen)]
+        for k in out:
+            k.up = self
+        return out
 
-    def walk(self, most=6000, deep=40):
-        """Everything in it, itself first."""
+    def walk(self, whole=None, most=6000, deep=40):
+        """Everything in it, itself first. What whole(el) is true for isn't taken apart."""
         line = [(self, 0)]
         while line and most > 0:
             el, d = line.pop()
             most -= 1
             yield el
-            if d < deep:
+            if d < deep and not (whole and whole(el)):
                 line += [(k, d + 1) for k in reversed(el.kids())]
 
     def label(self):
@@ -2461,6 +2466,435 @@ class Seen:
             if isinstance(v, str) and v:
                 return v
         return ''
+
+
+NO_ACCESS = 'macOS doesn’t let Saints Messages look into Find My or press Hide Alerts yet. On the Mac: System Settings → Privacy & Security → Accessibility, turn on Saints Messages.'
+LOCKED = 'The Mac’s screen is locked, and then no app there shows anything. Unlock it once (Screen Sharing works too).'
+
+
+def app_pid(name):
+    r = run_quiet(['pgrep', '-x', '-U', str(os.getuid()), name]).split()
+    return int(r[0]) if r else 0
+
+
+def soon(good, seconds, nap=0.2):
+    """What good() gives, once it gives something; or its last answer when the time is up."""
+    until = time.time() + seconds
+    while True:
+        r = good()
+        if r or time.time() >= until:
+            return r
+        time.sleep(nap)
+
+
+def screen_locked():
+    try:
+        r = plistlib.loads(subprocess.run(['/usr/sbin/ioreg', '-n', 'Root', '-d1', '-a'], capture_output=True, timeout=5).stdout)
+        return any(u.get('CGSSessionScreenIsLocked') for u in r.get('IOConsoleUsers') or [])
+    except Exception:  # noqa: BLE001 (it can't be told: then it's tried)
+        return False
+
+
+def hands_off():
+    """Seconds since anyone touched this Mac's keyboard or mouse."""
+    m = re.search(r'"HIDIdleTime"\s*=\s*(\d+)', run_quiet(['/usr/sbin/ioreg', '-r', '-d1', '-c', 'IOHIDSystem']))
+    return int(m.group(1)) / 1e9 if m else 1e9
+
+
+def front_pid():
+    m = re.search(r'"pid"\s*=\s*(\d+)', run_quiet(['/usr/bin/lsappinfo', 'info', '-only', 'pid', run_quiet(['/usr/bin/lsappinfo', 'front']).strip()]))
+    return int(m.group(1)) if m else 0
+
+
+def give_back(was, pid):
+    """The app that was in front before is in front again."""
+    if was and was != pid:
+        Seen.app(was).set('AXFrontmost')
+
+
+FOCUS_DB = '~/Library/DoNotDisturb/DB'
+FOCUS_SHORTCUT = 'Saints Focus'
+
+
+def focus_read():
+    """This Mac's Focuses (Do Not Disturb, Sleep, the ones people make themselves) and which one is on: {modes, on, since}."""
+    def load(name):
+        with open(os.path.join(os.path.expanduser(FOCUS_DB), name), encoding='utf-8') as f:
+            return [d for d in json.load(f).get('data') or [] if isinstance(d, dict)]
+    try:
+        modes, plans = {}, []
+        for d in load('ModeConfigurations.json'):
+            for key, c in (d.get('modeConfigurations') or {}).items():
+                m = c.get('mode') or {}
+                if m.get('visibility') == 1 or not m.get('name'):   # (one that isn't offered)
+                    continue
+                modes[key] = {'id': m.get('modeIdentifier') or key, 'name': m['name'][:60], 'icon': str(m.get('symbolImageName') or '')[:40], 'tint': str(m.get('tintColorName') or '')[:40]}
+                plans += [(key, t) for t in (c.get('triggers') or {}).get('triggers') or [] if t.get('class') == 'DNDModeConfigurationScheduleTrigger' and t.get('enabledSetting') == 2]
+    except FileNotFoundError:
+        raise TextsError('There’s no Focus on this Mac (they came with macOS 12).')
+    except (OSError, ValueError, AttributeError):
+        raise TextsError('The Mac’s Focuses can’t be read.')
+    on, off = [], 0
+    try:
+        for d in load('Assertions.json'):
+            for r in d.get('storeAssertionRecords') or []:
+                on.append((r.get('assertionStartDateTimestamp') or 0, (r.get('assertionDetails') or {}).get('assertionDetailsModeIdentifier')))
+            for r in d.get('storeInvalidationRequestRecords') or []:
+                if (r.get('invalidationRequestPredicate') or {}).get('invalidationPredicateType') == 'any':
+                    off = max(off, r.get('invalidationRequestDateTimestamp') or 0)
+    except (OSError, ValueError, AttributeError):
+        pass   # (none was ever on)
+    now = time.localtime()
+    for key, t in plans:   # one that turns itself on at a time of day isn't written down there
+        a, b = ((t.get('timePeriod%sTimeHour' % x) or 0) * 60 + (t.get('timePeriod%sTimeMinute' % x) or 0) for x in ('Start', 'End'))
+        for back in (0, 1):   # (since yesterday, when it goes past midnight)
+            begun = time.mktime((now.tm_year, now.tm_mon, now.tm_mday - back, a // 60, a % 60, 0, 0, 0, -1))
+            ends = time.mktime((now.tm_year, now.tm_mon, now.tm_mday - back + (b <= a), b // 60, b % 60, 0, 0, 0, -1))
+            if begun <= time.time() < ends and (t.get('timePeriodWeekdays') or 0) >> time.localtime(begun).tm_wday & 1 and begun - APPLE_2001 > off:
+                on.append((begun - APPLE_2001, key))
+    since, key = max(((s, k) for s, k in on if k in modes), default=(0, ''))
+    return {'modes': list(modes.values()), 'on': modes[key]['id'] if key else '', 'since': int((since + APPLE_2001) * 1000) if key else 0}
+
+
+def focus_shortcut():
+    """The one way Apple gives to switch a Focus: a shortcut with its “Set Focus” step. This one is told
+    which and whether by {"focus": name, "on": true, "until": when} and does nothing else.
+    (Its steps are those of github.com/arraypress/swift-apple-shortcuts, MIT licence.)"""
+    steps, group = [], str(uuid.uuid4()).upper()
+
+    def step(what, **how):
+        steps.append({'WFWorkflowActionIdentifier': 'is.workflow.actions.' + what, 'WFWorkflowActionParameters': dict(how, UUID=str(uuid.uuid4()).upper())})
+    given = lambda v: {'Value': v, 'WFSerializationType': 'WFTextTokenAttachment'}   # noqa: E731
+    var = lambda n: given({'Type': 'Variable', 'VariableName': n})   # noqa: E731
+    last = lambda n: given({'Type': 'ActionOutput', 'OutputUUID': steps[-1]['WFWorkflowActionParameters']['UUID'], 'OutputName': n})   # noqa: E731
+    step('detect.dictionary', WFInput=given({'Type': 'ExtensionInput'}))
+    step('setvariable', WFVariableName='given', WFInput=last('Dictionary'))
+    for key in ('focus', 'on', 'until'):
+        step('getvalueforkey', WFGetDictionaryValueType='Value', WFDictionaryKey=key, WFInput=var('given'))
+        step('setvariable', WFVariableName=key, WFInput=last('Dictionary Value'))
+    step('conditional', GroupingIdentifier=group, WFControlFlowMode=0, WFCondition=100, WFInput={'Type': 'Variable', 'Variable': var('until')})
+    step('dnd.set', Operation='Turn', Enabled=var('on'), FocusModes=var('focus'), AssertionType='Time', Time=var('until'))
+    step('conditional', GroupingIdentifier=group, WFControlFlowMode=1)
+    step('dnd.set', Operation='Turn', Enabled=var('on'), FocusModes=var('focus'), AssertionType='Turned Off')
+    step('conditional', GroupingIdentifier=group, WFControlFlowMode=2)
+    step('nothing')
+    return {'WFWorkflowActions': steps, 'WFWorkflowClientVersion': '2700.0.0', 'WFWorkflowMinimumClientVersion': 900, 'WFWorkflowMinimumClientVersionString': '900',
+            'WFWorkflowIcon': {'WFWorkflowIconStartColor': 946986751, 'WFWorkflowIconGlyphNumber': 59418}, 'WFWorkflowTypes': [], 'WFWorkflowImportQuestions': [],
+            'WFWorkflowHasShortcutInputVariables': True, 'WFWorkflowInputContentItemClasses': ['WFGenericFileContentItem', 'WFRichTextContentItem', 'WFStringContentItem']}
+
+
+class FindMy:
+    """The People in the Mac's own Find My app. Apple gives programs no other way to them,
+    so this reads the list the app shows, the way a screen reader would. It works in the
+    background, and only ever opens a person's own entry and closes it again: Stop Sharing
+    and Remove are in there too, and are never pressed.
+    (How that window is laid out in each macOS, and how it behaves while it's starting or
+    asleep, is thanks to the notes of github.com/nixfred/blip, MIT licence.)"""
+    FAR = re.compile(r'(?:\d[\d.,]*\s?(?:mi|ft|km|m|yd)|Nearby)', re.I)
+    AGE = re.compile(r'now|just now|live|paused|yesterday|last seen .*|.*\bago', re.I)
+    NOWHERE = re.compile(r'no location|unavailable|not available|not found|locating|not sharing', re.I)
+
+    def __init__(self):
+        self.app, self.fresh = None, False
+
+    @classmethod
+    def row(cls, text, title='', more=()):
+        """One row's words, as each macOS writes them, taken apart; None for one that shares nothing with me.
+        27: "Ada Byron · 1 mi · Boston, MA · 2 min. ago" or "Ada Byron, 1 mi, Boston, MA · Now"; before: "Ada Byron, Boston, MA, Now, 1 mi"."""
+        neat = lambda t: re.sub(r'\s+', ' ', re.sub('[\u200e\u200f\u202a-\u202e\u2066-\u2069]', '', str(t or ''))).strip()   # noqa: E731
+        text, first = neat(text), None
+        if title:
+            name, bits = neat(title), [b for t in more for b in re.split(r'\s*·\s*|,\s+', neat(t))]
+        elif text.count('·') >= 2:
+            name, *bits = [b.strip() for b in text.split('·')]
+        else:
+            first = re.fullmatch(r'(.+?), (%s), (.+)' % cls.FAR.pattern, text, re.I)   # (a name can have a comma in it)
+            name, bits = (first.group(1), [first.group(2)] + re.split(r'\s*·\s*|,\s+', first.group(3))) if first else (lambda x: (x[0], x[1:]))(re.split(r'\s*·\s*|,\s+', text))
+        out = {'name': name[:80], 'place': '', 'away': '', 'age': ''}
+        words = []
+        for b in bits:
+            if b and not out['away'] and cls.FAR.fullmatch(b):
+                out['away'] = b
+            elif b and not out['age'] and cls.AGE.fullmatch(b):
+                out['age'] = b
+            elif b:
+                words.append(b)
+        if not name or name in ('Me', 'You') or any('can see your' in w for w in words):
+            return None
+        place = ', '.join(words)[:120]
+        out['place'] = '' if cls.NOWHERE.search(place) else place
+        return out
+
+    # -- the window --
+    def start(self):
+        if not Seen.allowed():
+            raise TextsError(NO_ACCESS, need='access')
+        if screen_locked():
+            raise TextsError(LOCKED, need='unlock')
+        pid = app_pid('FindMy')
+        if not pid or not self.windows(pid):
+            self.fresh = True
+            r = subprocess.run(['/usr/bin/open', '-g', '-b', 'com.apple.findmy'], capture_output=True, text=True, errors='replace', timeout=20)
+            if r.returncode:
+                raise TextsError('The Find My app doesn’t open on this Mac: %s' % (r.stderr or '').strip()[-200:])
+            if not soon(lambda: self.windows(app_pid('FindMy')), 10):
+                raise TextsError('The Find My app opened without a window on the Mac. Open it there once.')
+
+    def windows(self, pid=0):
+        if pid:
+            self.app = Seen.app(pid)
+        elif self.app is None:
+            return []
+        return [w for w in self.app.get('AXWindows') or [] if isinstance(w, Seen)]
+
+    @staticmethod
+    def is_row(el):
+        return bool(re.match(r'ListEntityRow|HomeElementCell$', str(el.get('AXIdentifier') or '')))
+
+    def look(self):
+        """What the window shows now: (the People tab, its rows, whether it wants a sign-in, a sheet)."""
+        tabs, rows, signed_out, sheet = [], [], False, None
+        for w in self.windows():
+            for el in w.walk(self.is_row):
+                role = el.get('AXRole')
+                if self.is_row(el):
+                    rows.append(el)
+                elif role == 'AXRadioButton':
+                    tabs.append(el)
+                elif role in ('AXSheet', 'AXPopover'):
+                    sheet = el
+                elif role in ('AXStaticText', 'AXButton') and el.label() == 'Sign In':
+                    signed_out = True
+        buttons = [r for r in rows if r.get('AXRole') != 'AXStaticText']
+        people = next((t for t in tabs if t.label() == 'People'), tabs[0] if tabs else None)   # (it's the first, in any language)
+        return people, buttons or rows, signed_out, sheet
+
+    def said(self, el):
+        parts = {}
+        if el.get('AXIdentifier') == 'HomeElementCell':
+            for k in el.walk(most=40):
+                key = str(k.get('AXIdentifier') or '')
+                if key.startswith('HomeCell') and k.label():
+                    parts.setdefault(key, k.label())
+        if parts.get('HomeCellTitleLabel'):
+            return self.row('', parts['HomeCellTitleLabel'], (parts.get('HomeCellSubtitleLabel'), parts.get('HomeCellDistance')))
+        return self.row(el.label())
+
+    def people_tab(self):
+        """The rows of the People tab; None when it can't be got to."""
+        people, rows, signed_out, sheet = self.look()
+        if signed_out and not rows:
+            raise TextsError('The Find My app on the Mac isn’t signed in. Open it there, and sign in with your Apple Account.', need='findmy')
+        if sheet is not None:   # (it asks about notifications the first time)
+            no = next((b for b in sheet.walk() if b.get('AXRole') == 'AXButton' and b.label() == 'Not Now'), None)
+            if no is not None:
+                no.do()
+                time.sleep(0.5)
+        if people is None:
+            return None
+        if not people.get('AXValue'):
+            people.do()
+            soon(lambda: people.get('AXValue'), 3)
+            time.sleep(0.4)
+            people, rows, _, _ = self.look()
+            if people is None or not people.get('AXValue'):
+                return None
+        return rows
+
+    def pages(self):
+        """The rows, a screenful at a time from the top: a long list only has the ones in view."""
+        rows = self.people_tab()
+        if rows is None:
+            raise TextsError('The Find My app on the Mac doesn’t show its People list. Open it there once and look.')
+        el = rows[-1] if rows else None
+        while el is not None and not {'AXScrollDownByPage', 'AXScrollUpByPage'} & set(el.actions()):
+            el = el.up
+        if el is None:
+            yield rows
+            return
+        for _ in range(20):
+            if 'AXScrollUpByPage' not in el.actions():
+                break
+            el.do('AXScrollUpByPage')
+            time.sleep(0.15)
+        for _ in range(20):
+            yield self.people_tab() or []
+            if 'AXScrollDownByPage' not in el.actions():
+                return
+            el.do('AXScrollDownByPage')
+            time.sleep(0.35)
+
+    def people(self, wake=False):
+        self.start()
+        rows = soon(lambda: self.placed(self.people_tab()), 9 if self.fresh else 3, 0.4)
+        if rows and self.fresh:
+            time.sleep(1.5)   # (the others' places come in one by one)
+        out, busy = self.whole(), False
+        # Left alone in the background, it stops asking where people are. A few seconds in front wake it,
+        # when it's asked for and nobody is using the Mac.
+        if wake and out and not any(re.fullmatch('now|live|just now', p['age'], re.I) for p in out):
+            busy = hands_off() < 30
+            if not busy:
+                was = front_pid()
+                self.app.set('AXFrontmost')
+                time.sleep(4)
+                give_back(was, self.app.pid())
+                out = self.whole()
+        return {'people': out, **({'busy': True} if busy else {})}
+
+    def placed(self, rows):
+        return rows if any((self.said(r) or {}).get('place') for r in rows or []) else None
+
+    def whole(self):
+        out = {}
+        for rows in self.pages():
+            new, here = 0, {}
+            for p in (self.said(r) for r in rows):
+                if p:
+                    here[p['name']] = here.get(p['name'], 0) + 1
+                    new += p['name'] not in out
+                    out[p['name']] = dict(p, **({'twice': True} if here[p['name']] > 1 or (out.get(p['name']) or {}).get('twice') else {}))
+            if not new:
+                break
+        return list(out.values())
+
+    def details(self, name):
+        """The address in a person's own entry ('' when it has none). It's opened, read and closed again."""
+        self.start()
+        soon(lambda: self.placed(self.people_tab()), 9 if self.fresh else 3, 0.4)
+        mine = lambda rows: [r for r in rows if (self.said(r) or {}).get('name') == name]   # noqa: E731
+        row = next((mine(rows)[0] for rows in self.pages() if len(mine(rows)) == 1), None)
+        if row is None:
+            raise TextsError('That person isn’t in Find My’s list any more.')
+        new = str(row.get('AXIdentifier') or '').startswith('ListEntityRow')
+        was = new and row.get('AXSelected')
+        if not was:
+            row.do() or (row.up is not None and row.up.do())
+        try:
+            return self.sheet(name, mine) if new else self.card(name)
+        finally:
+            if new and not was:
+                again = mine(self.people_tab() or [])
+                if len(again) == 1 and again[0].get('AXSelected'):
+                    again[0].do()
+
+    def sheet(self, name, mine):
+        def opened():
+            for r in mine(self.people_tab() or []):
+                for el in (r, r.up):
+                    how = next((a for a in el.actions() if a.startswith('Name:Open Details')), None) if el is not None else None
+                    if how:
+                        return el.do(how)
+        if not soon(opened, 4, 0.3):
+            return ''
+        sheet = soon(lambda: self.look()[3], 5)
+        if sheet is None:
+            return ''
+        try:
+            words = {}
+
+            def read():
+                for el in sheet.walk():
+                    key = str(el.get('AXIdentifier') or '')
+                    if key in ('PrimaryLabel', 'SecondaryLabel'):
+                        words[key] = next((x.label() for x in el.walk(most=10) if x.label()), '')
+                return words.get('PrimaryLabel')
+            soon(read, 4)
+            return self.address([words.get('SecondaryLabel')]) if (self.row(words.get('PrimaryLabel') or '') or {}).get('name') == name else ''
+        finally:
+            for el in sheet.walk():
+                if el.get('AXRole') == 'AXButton' and el.get('AXIdentifier') == 'Close':
+                    el.do()
+                    break
+            soon(lambda: self.look()[3] is None, 4)
+
+    def card(self, name):
+        def info():
+            return next((el for w in self.windows() for el in w.walk(self.is_row) if el.get('AXRole') == 'AXButton' and el.label() == 'More Info'), None)
+        time.sleep(1)
+        b = soon(info, 4, 0.4)
+        if b is None or not b.do():
+            return ''
+        card = soon(lambda: self.look()[3], 5)
+        if card is None:
+            return ''
+        time.sleep(0.3)
+        words = [el.label() for el in card.walk() if el.get('AXRole') == 'AXStaticText']
+        card.do('AXCancel')
+        time.sleep(0.5)
+        return self.address([w for w in words if w != name])
+
+    @classmethod
+    def address(cls, words):
+        for w in words:
+            w = re.sub(r'\s*\n\s*', ', ', re.sub(r'[ \u00a0\u202f]+', ' ', str(w or ''))).strip(' ,')
+            if len(w) > 5 and re.search(r'[^\W\d_]', w) and re.search(r'\d|,', w) and not (cls.AGE.fullmatch(w) or cls.FAR.fullmatch(w) or cls.NOWHERE.search(w)):
+                return w[:200]
+        return ''
+
+
+def messages_press(q):
+    """Chooses a conversation in the Messages app and presses one item of its Conversation menu. Nothing
+    is pressed until the app itself says that this conversation, and no other, is the one chosen."""
+    if not Seen.allowed():
+        raise TextsError(NO_ACCESS, need='access')
+    if screen_locked():
+        raise TextsError(LOCKED, need='unlock')
+    ids = {str(i).lower() for i in q['ids']}
+
+    def chosen():
+        m = re.fullmatch(r'(?:list|pinned)-[^;\r\n]+;[+-];([^;\r\n]+)', run_quiet(['defaults', 'read', 'com.apple.MobileSMS', 'CKLastSelectedItemIdentifier']).strip())
+        return bool(m) and m.group(1).lower() in ids
+    # What someone is typing at the Mac must never end up in a conversation.
+    if not soon(lambda: hands_off() > 6, 8, 1):
+        raise TextsError('Someone is using the Mac right now, and this needs the Messages app in front for a moment. Try again when nobody types there.')
+    was, app = front_pid(), None
+    try:
+        for go in range(4):   # (one it hasn't had open yet is only chosen the second time)
+            if subprocess.run(['/usr/bin/open', q['url']], capture_output=True, timeout=20).returncode:
+                raise TextsError('The Messages app didn’t open that conversation on the Mac.')
+            if not soon(chosen, 3 if go else 8):
+                continue
+            time.sleep(1.2)   # (its window is made anew)
+            app = Seen.app(app_pid('Messages'))
+            if soon(lambda: app.get('AXWindows'), 5) and chosen():
+                break
+        else:
+            raise TextsError('The Messages app on the Mac didn’t go to that conversation, so nothing was pressed.')
+        app.set('AXFrontmost')
+        time.sleep(0.7)
+        if q.get('item'):
+            bar = app.get('AXMenuBar')
+            here = lambda: next((m for top in bar.kids() for menu in top.kids() for m in menu.kids() if m.get('AXIdentifier') == q['item'] or m.label() in q['called']), None)   # noqa: E731
+            item = here() if bar is not None else None
+            if item is None:
+                raise TextsError('The Messages app on this Mac has no “%s” in its Conversation menu.' % q['called'][0])
+            if not soon(lambda: item.get('AXEnabled'), 3) or not chosen():
+                raise TextsError('“%s” can’t be pressed for that conversation right now.' % q['called'][0])
+            if q.get('only') and item.label() != q['only']:
+                return {'done': False}
+            if not item.do():
+                raise TextsError('The Messages app didn’t take “%s”.' % q['called'][0])
+            time.sleep(0.5)
+        else:
+            time.sleep(1.5)   # (being looked at is what marks it as read)
+        return {'done': True}
+    finally:
+        give_back(was, app_pid('Messages'))
+
+
+def screen_child():
+    """--messages-screen: one look at another app, or one press, in a process of its own. A question
+    comes in as JSON and an answer goes out. Whatever goes wrong here can't take the texts down."""
+    q = json.loads(sys.stdin.read() or '{}')
+    try:
+        what = q.get('do')
+        r = (FindMy().people(bool(q.get('wake'))) if what == 'people' else {'address': FindMy().details(str(q.get('name')))} if what == 'details' else messages_press(q) if what == 'press'
+             else {'access': Seen.allowed(ask=bool(q.get('ask')))} if what == 'access' else {})
+    except TextsError as e:
+        r = {'error': str(e), **e.more}
+    print(json.dumps(r))
+    return 0
 
 
 # Finds addresses and draws maps with the Mac's own Maps. It reads one question
@@ -2565,6 +2999,10 @@ def handle_key(h):
     return d[-10:] if len(d) >= 10 else d or h.lower()
 
 
+def plain_name(s):
+    return ' '.join(unicodedata.normalize('NFKC', str(s or '')).casefold().replace('’', "'").split())
+
+
 def handle_say(h):
     """+15551234567 as people write it."""
     m = re.fullmatch(r'\+1(\d{3})(\d{3})(\d{4})', str(h or ''))
@@ -2620,11 +3058,12 @@ class AddressBook:
             cols = {r[1] for r in con.execute('PRAGMA table_info(ZABCDRECORD)')}
             col = lambda c: c if c in cols else "''"   # noqa: E731
             out = {}
-            for pk, nick, first, last, org in con.execute('SELECT Z_PK, %s, %s, %s, %s FROM ZABCDRECORD' % tuple(col(c) for c in ('ZNICKNAME', 'ZFIRSTNAME', 'ZLASTNAME', 'ZORGANIZATION'))):
-                full = ' '.join(x.strip() for x in (first, last) if x and x.strip())
-                name = full or (nick or '').strip() or (org or '').strip()
-                if name:
-                    out[pk] = {'name': name[:80], 'nick': (nick or '').strip()[:80], 'handles': []}
+            for pk, nick, first, last, org, mid, pre, post in con.execute('SELECT Z_PK, %s FROM ZABCDRECORD' % ', '.join(col(c) for c in ('ZNICKNAME', 'ZFIRSTNAME', 'ZLASTNAME', 'ZORGANIZATION', 'ZMIDDLENAME', 'ZTITLE', 'ZSUFFIX'))):
+                join = lambda *x: ' '.join(str(y).strip() for y in x if y and str(y).strip())   # noqa: E731
+                name = join(first, last) or join(nick) or join(org)
+                if name:   # (names: every way another app may write this one)
+                    out[pk] = {'name': name[:80], 'nick': join(nick)[:80], 'handles': [],
+                               'names': {plain_name(n) for n in (name, join(nick), join(last, first), join(first, mid, last), join(pre, first, last), join(first, last, post), join(pre, first, mid, last, post)) if n}}
             for table, what in (('ZABCDPHONENUMBER', 'ZFULLNUMBER'), ('ZABCDEMAILADDRESS', 'ZADDRESS')):
                 for pk, h in con.execute('SELECT ZOWNER, %s FROM %s' % (what, table)):
                     if pk in out and h and str(h).strip():
@@ -2650,6 +3089,8 @@ class Texts:
         self.path, self.book = os.path.expanduser(db), AddressBook(book)
         self.lock, self.sending, self.sent = threading.Lock(), threading.Lock(), {}
         self.american = None
+        self.screen, self.asking, self.friends, self.points = threading.Lock(), threading.Lock(), {'at': 0, 'people': []}, {}
+        self.quiet_at, self.quiet, self.ready = None, None, False
 
     # -- the database --
     def open(self):
@@ -2688,15 +3129,249 @@ class Texts:
         for cid, h in con.execute('SELECT j.chat_id, h.id FROM chat_handle_join j JOIN handle h ON h.ROWID = j.handle_id ORDER BY h.ROWID'):
             if h not in who.setdefault(cid, []):
                 who[cid].append(h)
-        rooms = {}
-        junk = 'is_filtered = 2' if 'is_filtered' in self.cols(con, 'chat') else '0'
-        for r in con.execute('SELECT ROWID AS id, guid, style, chat_identifier AS ident, service_name AS service, display_name AS title, %s AS junk FROM chat ORDER BY ROWID' % junk):
+        rooms, have, quiet = {}, self.cols(con, 'chat'), self.muted_ids()
+        junk = 'is_filtered = 2' if 'is_filtered' in have else '0'
+        more = ', '.join(c if c in have else 'NULL AS ' + c for c in ('properties', 'group_id', 'original_group_id'))
+        for r in con.execute('SELECT ROWID AS id, guid, style, chat_identifier AS ident, service_name AS service, display_name AS title, %s AS junk, %s FROM chat ORDER BY ROWID' % (junk, more)):
             group = r['style'] == 43
             people = who.get(r['id']) or ([] if group else [r['ident'] or ''])
             rooms[r['id']] = {'id': r['id'], 'guid': r['guid'] or '', 'ident': r['ident'] or '', 'service': r['service'] or '', 'title': (r['title'] or '').strip(), 'group': group, 'who': people, 'junk': bool(r['junk']),
-                              'key': 'g:%d' % r['id'] if group else self.key(people[0])}
+                              'key': 'g:%d' % r['id'] if group else self.key(people[0]),
+                              'muted': bool({r['ident'], r['group_id'], r['original_group_id']} & quiet) or self.alerts_off(r['properties'])}
             rooms[r['id']]['home'] = homes.setdefault(rooms[r['id']]['key'], r['id'])
         return rooms
+
+    # -- Hide Alerts --
+    @staticmethod
+    def alerts_off(blob):
+        """Up to macOS 26 it's written with the conversation."""
+        if not blob or b'ignoreAlertsFlag' not in bytes(blob):
+            return False
+        try:
+            return bool(plistlib.loads(bytes(blob)).get('ignoreAlertsFlag'))
+        except Exception:  # noqa: BLE001 (not a list of settings)
+            return False
+
+    def muted_ids(self, now=False):
+        """From macOS 27 it's a list of its own: number, address or group, and until when."""
+        path = os.path.expanduser('~/Library/Preferences/com.apple.MobileSMS.CKDNDList.plist')
+        try:
+            at = os.stat(path).st_mtime_ns
+        except OSError:
+            at = 0
+        if now or self.quiet is None or at != self.quiet_at:
+            try:   # (asked for, not read from the file: that one is some seconds behind)
+                r = subprocess.run(['defaults', 'export', 'com.apple.MobileSMS.CKDNDList', '-'], capture_output=True, timeout=5, stdin=subprocess.DEVNULL)
+                list_ = plistlib.loads(r.stdout).get('CKDNDListKey')
+                self.quiet = {str(k) for k, until in list_.items() if not isinstance(until, (int, float)) or until > time.time() - APPLE_2001} if isinstance(list_, dict) else set()
+            except Exception:  # noqa: BLE001 (nobody was ever muted, or an older macOS)
+                self.quiet = set()
+            self.quiet_at = at
+        return self.quiet
+
+    def link(self, room):
+        """The address Messages itself uses for a conversation."""
+        ident = room['ident']
+        if re.fullmatch(r'chat\d{1,40}|[0-9a-fA-F]{32}|[^@\s\x00-\x1f\x7f]+@(?i:rbm\.goog)', ident):
+            return 'imessage:open?' + urllib.parse.urlencode({'groupid': ident})
+        if not room['group'] and re.fullmatch(r'\+?\d{3,15}|[^@\s\x00-\x1f\x7f]+@[^@\s\x00-\x1f\x7f]+', ident):
+            return 'imessage:open?' + urllib.parse.urlencode({'address': ident})
+        raise TextsError('That conversation can’t be opened from here: do it in the Messages app on the Mac.')
+
+    def press(self, room, all_, **what):
+        return self.look_at({'do': 'press', 'url': self.link(room), 'ids': sorted({r['ident'] for r in all_ if r['ident']}), **what})
+
+    def new_ones(self, con, all_):
+        return con.execute('SELECT COUNT(*) FROM message m JOIN chat_message_join j ON j.message_id = m.ROWID WHERE m.is_read = 0 AND m.is_from_me = 0 AND m.item_type = 0 AND j.chat_id IN (%s)' % ','.join('?' * len(all_)), [r['id'] for r in all_]).fetchone()[0]
+
+    def mute(self, chat, on):
+        """Hide Alerts, on or off, in the Messages app of this Mac."""
+        con = self.open()
+        try:
+            def now():
+                self.muted_ids(now=True)
+                return any(r['muted'] for r in self.same(con, chat)[1])
+            room, all_ = self.same(con, chat)
+            if now() != bool(on):   # (it's one item that turns it over: only pressed when it's needed)
+                self.press(room, all_, item='toggleHideAlerts:', called=['Hide Alerts', 'Show Alerts'])
+                if not soon(lambda: now() == bool(on), 6, 0.4):
+                    raise TextsError('It was pressed, but the Mac doesn’t show it as %s. Look at the conversation in the Messages app there.' % ('muted' if on else 'unmuted'))
+            return {'chat': room['home'], 'muted': bool(on)}
+        finally:
+            con.close()
+
+    def seen(self, chat):
+        """Marks a conversation as read: Messages shows it for a moment. Whoever wrote sees “Read”, if this Mac sends that."""
+        con = self.open()
+        try:
+            room, all_ = self.same(con, chat)
+            if self.new_ones(con, all_):
+                self.press(room, all_)
+                if not soon(lambda: not self.new_ones(con, all_), 3, 0.3):
+                    self.press(room, all_, item='keyCommandToggleUnreadState:', called=['Mark as Read'], only='Mark as Read')
+                    if not soon(lambda: not self.new_ones(con, all_), 4, 0.3):
+                        raise TextsError('The Messages app opened it, but still counts it as unread.')
+            return {'chat': room['home'], 'unread': 0}
+        finally:
+            con.close()
+
+    # -- Find My --
+    def look_at(self, q, seconds=60):
+        """One look at another app, by a process of its own: one at a time."""
+        with self.screen:
+            try:
+                r = subprocess.run([sys.executable, os.path.abspath(sys.argv[0]), '--messages-screen'], input=json.dumps(q), capture_output=True, text=True, errors='replace', timeout=seconds)
+                a = json.loads(r.stdout)
+            except subprocess.TimeoutExpired:
+                raise TextsError('The Mac didn’t get that done in time. Is a question open on its screen?')
+            except (OSError, ValueError):
+                raise TextsError('Looking at the Mac’s screen stopped halfway.')
+        if a.get('error'):
+            raise TextsError(a.pop('error'), **a)
+        return a
+
+    def people(self, wake=False, old=45):
+        """Everyone who shares their location with the owner, and which conversations they're in. Only ever kept in memory."""
+        with self.asking:   # (two asked at once: the second one gets what the first one found)
+            f = self.friends
+            if time.time() - f['at'] > (4 if wake else old):
+                got, before = self.look_at({'do': 'people', 'wake': bool(wake)}), {p['name']: p for p in f['people']}
+                for p in got['people']:
+                    p['id'] = hashlib.sha256(('find my ' + p['name']).encode()).hexdigest()[:12]
+                    o = before.get(p['name']) or {}
+                    if o.get('address') and o.get('place') == p['place'] and time.time() - o.get('looked', 0) < 900:
+                        p.update(address=o['address'], looked=o['looked'])
+                self.whose(got['people'])
+                self.friends = f = {'at': time.time(), 'people': got['people'], 'busy': bool(got.get('busy'))}
+        return {'at': int(f['at'] * 1000), 'people': [{k: v for k, v in p.items() if k != 'looked'} for p in f['people']], **({'busy': True} if f.get('busy') else {})}
+
+    def whose(self, people):
+        """Finds each one's contact by the name Find My shows, and their conversations. With two of the same name, neither."""
+        self.book.load()
+        con = self.open()
+        try:
+            rooms = self.rooms(con)
+        finally:
+            con.close()
+        for p in people:
+            w, to = plain_name(p['name']), handle_new(p['name'], self.us())
+            found = [c for c in self.book.people if w in c['names']] if not to else [self.book.person(to) or {'name': p['name'], 'handles': [to]}]
+            keys = [{handle_key(h) for h in c['handles']} for c in found]
+            if not found or p.get('twice') or any(not (k & keys[0]) for k in keys):
+                continue
+            mine = set().union(*keys)
+            p['to'] = next((x for x in (handle_new(h, self.us()) for c in found for h in c['handles']) if x), '')
+            alone = [r for r in rooms.values() if not r['group'] and handle_key(r['who'][0]) in mine]
+            p['chat'] = alone[0]['home'] if alone else 0
+            p['in'] = sorted({r['home'] for r in rooms.values() if not r['junk'] and any(handle_key(h) in mine for h in r['who'])})[:60]
+            p['known'] = True
+
+    def where(self, who):
+        """One person's whole address, from their own entry in Find My."""
+        self.people(old=600)
+        p = next((p for p in self.friends['people'] if p['id'] == who), None)
+        if not p:
+            raise TextsError('That person doesn’t share a location with you any more.')
+        if p['place'] and not p.get('twice') and time.time() - p.get('looked', 0) > 120:
+            p['address'] = self.look_at({'do': 'details', 'name': p['name']}).get('address') or ''
+            p['looked'] = time.time()
+        return {'at': int(self.friends['at'] * 1000), 'person': {k: v for k, v in p.items() if k != 'looked'}}
+
+    # -- Focus --
+    def focus_ready(self):
+        self.ready = self.ready or FOCUS_SHORTCUT in run_quiet(['/usr/bin/shortcuts', 'list'], 15).splitlines()
+        return self.ready
+
+    def focus(self, which='', on=True):
+        """The Focuses, after turning one on or off if that's asked."""
+        r = focus_read()
+        m = next((m for m in r['modes'] if m['id'] == which), None)
+        if which and not m:
+            raise TextsError('That Focus isn’t on the Mac any more.')
+        if m and (r['on'] == which) != bool(on):
+            if sum(x['name'] == m['name'] for x in r['modes']) > 1:
+                raise TextsError('Two Focuses are called “%s”, and the Mac tells them apart only by name. Rename one of them.' % m['name'])
+            self.ready = False
+            if not self.focus_ready():
+                raise TextsError('The Mac needs the shortcut “%s” for this. Run the set-up there again.' % FOCUS_SHORTCUT, need='shortcut')
+            try:
+                done = subprocess.run(['/usr/bin/shortcuts', 'run', FOCUS_SHORTCUT], input=json.dumps({'focus': m['name'], 'on': bool(on)}), capture_output=True, text=True, errors='replace', timeout=30)
+            except subprocess.TimeoutExpired:
+                raise TextsError('The shortcut didn’t finish on the Mac. Is a question open on its screen?')
+            if not soon(lambda: (focus_read()['on'] == which) == bool(on), 6, 0.3):
+                raise TextsError('The Mac didn’t turn it %s%s' % ('on' if on else 'off', ': ' + done.stderr.strip()[-200:] if done.stderr.strip() else '.'))
+            r = focus_read()
+        return dict(r, ready=self.focus_ready())
+
+    def focus_make(self):
+        """Makes the shortcut and opens it: “Add Shortcut” on the Mac's screen is for its owner to press."""
+        if self.focus_ready():
+            return {'ready': True}
+        folder = os.path.expanduser(TEXTS_DIR)
+        plain, signed = os.path.join(folder, 'focus.shortcut'), os.path.join(folder, FOCUS_SHORTCUT + '.shortcut')
+        with open(plain, 'wb') as f:
+            plistlib.dump(focus_shortcut(), f, fmt=plistlib.FMT_BINARY)
+        why = ''
+        for _ in range(4):   # (it only signs while the Shortcuts app is running)
+            subprocess.run(['/usr/bin/open', '-g', '-b', 'com.apple.shortcuts'], capture_output=True, timeout=20)
+            time.sleep(2)
+            try:
+                r = subprocess.run(['/usr/bin/shortcuts', 'sign', '--mode', 'people-who-know-me', '-i', plain, '-o', signed], capture_output=True, text=True, errors='replace', timeout=60, stdin=subprocess.DEVNULL)
+            except subprocess.TimeoutExpired:
+                why = 'Apple’s signing didn’t answer'
+                continue
+            why = (r.stderr or r.stdout or '').strip()[-240:]
+            if r.returncode == 0 and os.path.exists(signed):
+                subprocess.run(['/usr/bin/open', signed], capture_output=True, timeout=20)
+                return {'ready': False, 'asked': True}
+            if 'iCloud' in why:
+                break
+        raise TextsError('The shortcut for Focus couldn’t be made: %s' % (why or 'the Shortcuts app didn’t say why'))
+
+    # -- maps --
+    def maps(self, q):
+        tool = os.path.join(os.path.expanduser(TEXTS_DIR), 'maps')
+        if not os.access(tool, os.X_OK):
+            raise TextsError('This Mac can’t draw maps yet. Run the set-up there again.', need='maps')
+        try:
+            r = subprocess.run([tool], input=json.dumps(q), capture_output=True, text=True, errors='replace', timeout=50)
+            return json.loads(r.stdout)
+        except (OSError, ValueError, subprocess.TimeoutExpired):
+            raise TextsError('The Mac’s maps didn’t answer.')
+
+    def map(self, who, w, h, dark=False, span=0, mid=None):
+        """A picture of the map around these people, drawn by the Mac's own Maps, and where on it each one is."""
+        self.people(old=600)
+        some = [p for p in self.friends['people'] if p['place'] and (not who or p['id'] in who)][:40]
+        # (“Home” or “Work” alone isn't a place on a map.)
+        spot = {p['id']: p.get('address') or (p['place'] if ',' in p['place'] else '') for p in some}
+        new = list(dict.fromkeys(x for x in spot.values() if x and x not in self.points))
+        if new:
+            if len(self.points) > 200:
+                self.points.clear()
+            r = self.maps({'find': new})
+            for x, at in zip(new, r.get('found') or []):
+                if at:
+                    self.points[x] = at
+        pins = [{'id': p['id'], 'at': self.points[spot[p['id']]], 'exact': bool(p.get('address'))} for p in some if spot[p['id']] in self.points]
+        if not pins:
+            raise TextsError('The map doesn’t know that place.', need='place')
+        lat, lon = [p['at'][0] for p in pins], [p['at'][1] for p in pins]
+        w, h = max(80, min(900, int(w or 320))), max(60, min(700, int(h or 180)))
+        if not mid:
+            mid = [(min(lat) + max(lat)) / 2, (min(lon) + max(lon)) / 2]
+        if not span:   # (metres from side to side)
+            wide = (max(lon) - min(lon)) * 111320 * max(0.05, math.cos(math.radians(mid[0])))
+            span = max(1500 if all(p['exact'] for p in pins) else 16000, wide * 1.5, (max(lat) - min(lat)) * 111320 * 1.8 * w / h)
+        span = max(200, min(12000000, float(span)))
+        with tempfile.TemporaryDirectory(prefix='saints-') as tmp:
+            to = os.path.join(tmp, 'map.jpg')
+            r = self.maps({'to': to, 'lat': mid[0], 'lon': mid[1], 'span': span, 'w': w, 'h': h, 'dark': bool(dark), 'pins': [p['at'] for p in pins]})
+            if not os.path.isfile(to) or len(r.get('pins') or []) != len(pins):
+                raise TextsError('The Mac couldn’t draw the map%s.' % (' (%s)' % r['why'] if r.get('why') else ''))
+            with open(to, 'rb') as f:
+                data = base64.b64encode(f.read()).decode()
+        return {'type': 'image/jpeg', 'data': data, 'w': w, 'h': h, 'span': span, 'mid': mid, 'pins': [dict(p, x=xy[0], y=xy[1]) for p, xy in zip(pins, r['pins'])]}
 
     def called(self, room):
         if not room['group']:
@@ -2711,6 +3386,7 @@ class Texts:
         con = con or self.open()
         try:
             rooms, limit = self.rooms(con), max(1, min(300, int(limit or 80)))
+            quiet = {r['key'] for r in rooms.values() if r['muted']}
             unread = dict(con.execute('SELECT j.chat_id, COUNT(*) FROM message m JOIN chat_message_join j ON j.message_id = m.ROWID WHERE m.is_read = 0 AND m.is_from_me = 0 AND m.item_type = 0 GROUP BY j.chat_id'))
             out, seen = [], {}
             for r in con.execute('SELECT chat_id, MAX(message_date) AS at, message_id AS mid FROM chat_message_join GROUP BY chat_id ORDER BY at DESC LIMIT ?', (limit * 3,)):
@@ -2723,7 +3399,7 @@ class Texts:
                 if len(out) >= limit:
                     continue
                 c = {'id': room['home'], 'name': self.called(room), 'group': room['group'], 'who': [handle_say(h) for h in room['who'][:20]], 'service': room['service'], 'titled': bool(room['title']),
-                     'at': apple_ms(r['at']), 'unread': unread.get(room['id'], 0), 'last': self.preview(con, r['mid'], room)}
+                     'at': apple_ms(r['at']), 'unread': unread.get(room['id'], 0), 'muted': room['key'] in quiet, 'last': self.preview(con, r['mid'], room)}
                 seen[room['key']] = c
                 out.append(c)
             return out
@@ -2786,7 +3462,7 @@ class Texts:
                 out.append(m)
             kept = rows[:len(out)]
             return {'chat': {'id': room['home'], 'name': self.called(room), 'group': room['group'], 'who': [{'name': self.name(h), 'handle': handle_say(h)} for h in room['who'][:40]],
-                             'service': self.way(con, room, all_)}, 'messages': out[::-1], 'before': str(kept[-1]['date']) if kept and more else ''}
+                             'service': self.way(con, room, all_), 'muted': any(r['muted'] for r in all_)}, 'messages': out[::-1], 'before': str(kept[-1]['date']) if kept and more else ''}
         finally:
             if own:
                 con.close()
@@ -2812,6 +3488,9 @@ class Texts:
             m['state'] = 'failed' if r['error'] else 'read' if r['date_read'] else 'delivered' if r['is_delivered'] or r['date_delivered'] else 'sent' if r['is_sent'] else 'later' if r['schedule_type'] == 2 else 'sending'
             if r['error']:
                 m['error'] = int(r['error'])
+            for k, col in (('read', 'date_read'), ('came', 'date_delivered')):
+                if apple_ms(r[col]):
+                    m[k] = apple_ms(r[col])
         return m
 
     def taps(self, con, guids):
@@ -2883,7 +3562,7 @@ class Texts:
     def marks(self, con, ids):
         """Changes when a message comes or goes, or when one in this conversation is delivered, read, edited or gets a tapback."""
         top = con.execute('SELECT MAX(ROWID) FROM message').fetchone()[0] or 0
-        sig = [top, con.execute('SELECT COUNT(*) FROM message WHERE is_read = 0 AND is_from_me = 0 AND item_type = 0').fetchone()[0]]
+        sig = [top, sorted(self.muted_ids()), con.execute('SELECT COUNT(*) FROM message WHERE is_read = 0 AND is_from_me = 0 AND item_type = 0').fetchone()[0]]
         if ids:
             for r in self.rows(con, 'JOIN chat_message_join j ON j.message_id = m.ROWID LEFT JOIN handle h ON h.ROWID = m.handle_id WHERE j.chat_id IN (%s)' % ','.join('?' * len(ids)), ids, 'j.message_date DESC', 25):
                 sig.append((r['id'], r['error'], r['is_sent'], r['is_delivered'], bool(r['date_read']), r['date_edited'], r['date_retracted']))
@@ -3124,11 +3803,32 @@ class Texts:
             return self.send(q.get('text'), int(q.get('chat') or 0), q.get('to') or '', q.get('service') or '', q.get('ref'))
         if what == 'photo':
             return self.photo(q.get('id'))
+        if what == 'mute':
+            return self.mute(int(q.get('chat') or 0), bool(q.get('on')))
+        if what == 'seen':
+            return self.seen(int(q.get('chat') or 0))
+        if what == 'people':
+            return self.people(bool(q.get('wake')))
+        if what == 'where':
+            return self.where(str(q.get('who') or ''))
+        if what == 'map':
+            return self.map([str(x) for x in q.get('who') or []], q.get('w'), q.get('h'), q.get('dark'), float(q.get('span') or 0), q.get('mid'))
+        if what == 'focus':
+            return self.focus(str(q.get('id') or ''), bool(q.get('on')))
         raise TextsError('unknown')
 
 
 def texts_socket():
     return os.path.join(os.path.expanduser(TEXTS_DIR), 'socket')
+
+
+def texts_setup(t, q):
+    """What only the set-up at the Mac asks for: never passed on from the console."""
+    if q['do'] == 'allow':
+        return t.allow()
+    if q['do'] == 'access':
+        return t.look_at({'do': 'access', 'ask': bool(q.get('ask'))})
+    return t.focus_make()
 
 
 def texts_serve():
@@ -3160,7 +3860,7 @@ def texts_serve():
                 raw += part
             q = json.loads(raw.decode('utf-8'))
             try:
-                a = {'ok': True, 'result': texts.allow() if q.get('do') == 'allow' else texts.do(q)}
+                a = {'ok': True, 'result': texts_setup(texts, q) if q.get('do') in ('allow', 'access', 'shortcut') else texts.do(q)}
                 blind = q.get('do') == 'status' and a['result'].get('need') == 'disk'
             except TextsError as e:
                 a = {'ok': False, 'error': str(e), **e.more}
@@ -3268,11 +3968,38 @@ def texts_build():
     return True
 
 
+def texts_maps(folder):
+    """Compiles what draws the maps, when it's new. Without it there are places in words and no maps."""
+    tool, mark, now = os.path.join(folder, 'maps'), os.path.join(folder, 'maps.txt'), hashlib.sha256(MAPS_M.encode()).hexdigest()
+    try:
+        with open(mark, encoding='utf-8') as f:
+            if f.read() == now and os.access(tool, os.X_OK):
+                return
+    except OSError:
+        pass
+    if not run_quiet(['xcode-select', '-p']).strip():
+        return
+    with tempfile.TemporaryDirectory(prefix='saints-') as tmp:
+        src, new = os.path.join(tmp, 'maps.m'), os.path.join(tmp, 'maps')
+        with open(src, 'w', encoding='utf-8') as f:
+            f.write(MAPS_M)
+        r = subprocess.run(['cc', '-fobjc-arc', '-O2', '-framework', 'AppKit', '-framework', 'MapKit', '-framework', 'CoreLocation', '-o', new, src], capture_output=True, text=True, errors='replace')
+        if r.returncode:
+            log('maps can’t be drawn on this Mac (places are shown in words): %s' % (r.stderr or '').strip()[-300:])
+            return
+        shutil.copyfile(new, tool + '.new')
+    os.chmod(tool + '.new', 0o700)
+    os.replace(tool + '.new', tool)
+    with open(mark, 'w', encoding='utf-8') as f:
+        f.write(now)
+
+
 def texts_refresh():
     """The script the little app runs: this version of it. The app itself stays as it is."""
     folder = os.path.expanduser(TEXTS_DIR)
     os.makedirs(folder, mode=0o700, exist_ok=True)
     os.chmod(folder, 0o700)
+    texts_maps(folder)
     copy, me = os.path.join(folder, 'saints-messages.py'), os.path.abspath(sys.argv[0])
     if not (os.path.exists(copy) and os.path.samefile(me, copy)):
         shutil.copyfile(me, copy)
@@ -3348,11 +4075,37 @@ def texts_on(cfg_path):
             log('sending isn’t allowed yet; reading works. Run this again any time.')
             return 1
     log('sending texts works')
+    texts_more()
     if inside:
         log('one more step: run this in the Mac’s own Terminal as well, so the agent there is this version')
     log('done. In the console, signed in as the owner, open the shell (>_) and type: texts')
     log('for green (SMS) texts: on your iPhone, Settings → Apps → Messages → Text Message Forwarding, turn this Mac on')
     return 0
+
+
+def texts_more():
+    """The two switches texts work without: for places and muting, and for Focus."""
+    ask = lambda q: next(iter([texts_until(q, lambda r: r, 0.05)]), None) or {}   # noqa: E731
+    if not ask({'do': 'access'}).get('access'):
+        log('3. LOCATIONS AND MUTING. This one is up to you: Ctrl+C leaves it out, and texts work without it.')
+        log('   Saints Messages reads who shares their location with you from the Find My app here, and presses Hide Alerts in Messages.')
+        log('   macOS calls that Accessibility: a program with it can see and press what’s on this Mac’s screen. System Settings opens there: turn on “Saints Messages”.')
+        texts_until({'do': 'access', 'ask': True}, lambda r: True, 0.05)
+        subprocess.run(['open', 'x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility'], capture_output=True)
+        if not texts_until({'do': 'access'}, lambda r: r.get('access'), 10, '   waiting for that switch… (Ctrl+C leaves it out)'):
+            log('that switch still isn’t on. Run this again any time.')
+    if ask({'do': 'access'}).get('access'):
+        r = ask({'do': 'people'})
+        log('Find My works: %d %s with you' % (len(r['people']), 'person shares their location' if len(r['people']) == 1 else 'people share their location') if 'people' in r else 'Find My: %s' % (r.get('why') or 'no answer'))
+    if ask({'do': 'focus'}).get('ready'):
+        log('Focus works')
+        return
+    r = ask({'do': 'shortcut'})
+    if r.get('asked'):
+        log('4. FOCUS (Do Not Disturb and your own ones). The Shortcuts app opens with “%s”: press Add Shortcut. (Ctrl+C leaves it out.)' % FOCUS_SHORTCUT)
+        log('Focus works' if texts_until({'do': 'focus'}, lambda r: r.get('ready'), 5, '   waiting for it…') else 'the shortcut isn’t there yet. Run this again any time.')
+    elif r.get('why'):
+        log(r['why'])
 
 
 def texts_off():
@@ -3362,7 +4115,7 @@ def texts_off():
             os.remove(p)
     shutil.rmtree(os.path.expanduser(TEXTS_APP), ignore_errors=True)
     shutil.rmtree(os.path.expanduser(TEXTS_DIR), ignore_errors=True)
-    log('texts are off: the app “Saints Messages” is removed. (Your messages are untouched. In System Settings → Privacy & Security you can remove its entries too.)')
+    log('texts are off: the app “Saints Messages” is removed. (Your messages are untouched. In System Settings → Privacy & Security you can remove its entries too, and in the Shortcuts app “%s”.)' % FOCUS_SHORTCUT)
     return 0
 
 
@@ -3384,7 +4137,7 @@ def texts_say(r):
 
 
 def texts_cli(words, cfg_path, as_json):
-    """--messages [on | off | status | check [WHO] | list | read WHO | find WHO | send WHO TEXT]"""
+    """--messages [on | off | status | check [WHO] | list | read WHO | find WHO | send WHO TEXT | people | mute WHO | unmute WHO | focus [NAME | off]]"""
     what, rest = (words[0].lower() if words else 'on'), words[1:]
     if what == 'on':
         return texts_on(cfg_path)
@@ -3410,6 +4163,32 @@ def texts_cli(words, cfg_path, as_json):
                 show(r)
             for c in [] if as_json else r:
                 print('%s  %s%s: %s%s' % (day(c['at']), c['name'], ' (%d new)' % c['unread'] if c['unread'] else '', 'You: ' if c['last']['me'] else '', c['last']['text']))
+            return 0
+        if what == 'people':
+            r = texts_ask({'do': 'people'})['people']
+            if as_json:
+                show(r)
+            for p in [] if as_json else r:
+                print('%s: %s' % (p['name'], ', '.join(x for x in (p['place'] or 'no location', p['away'], p['age']) if x)))
+            return 0
+        if what in ('mute', 'unmute') and rest:
+            to = who(' '.join(rest))
+            if not to.get('chat'):
+                raise TextsError('There’s no conversation with %s yet.' % to['name'])
+            texts_ask({'do': 'mute', 'chat': to['chat'], 'on': what == 'mute'})
+            print('%s: %sd' % (to['name'], what))
+            return 0
+        if what == 'focus':
+            r, name = texts_ask({'do': 'focus'}), ' '.join(rest).lower()
+            if name:
+                m = next((m for m in r['modes'] if m['name'].lower() == name or (name == 'off' and m['id'] == r['on'])), None)
+                if not m and name != 'off':
+                    raise TextsError('There’s no Focus called “%s”. There’s: %s' % (' '.join(rest), ', '.join(m['name'] for m in r['modes'])))
+                r = texts_ask({'do': 'focus', 'id': m['id'], 'on': name != 'off'}) if m else r
+            if as_json:
+                show(r)
+            for m in [] if as_json else r['modes']:
+                print('%s %s' % ('●' if m['id'] == r['on'] else '○', m['name']))
             return 0
         if what == 'check':
             to = who(' '.join(rest)) if rest else {}
@@ -4273,6 +5052,7 @@ def main():
     ap.add_argument('--plan', metavar='NAME', help='print how “get NAME” would install it here, then stop')
     ap.add_argument('--messages', metavar='…', nargs='*', help='on a Mac: read and send its texts from the owner’s console. Alone: sets it up. Then: list, read WHO, send WHO TEXT, status, off (with --json: as JSON)')
     ap.add_argument('--messages-serve', action='store_true', help=argparse.SUPPRESS)   # started by the app “Saints Messages”
+    ap.add_argument('--messages-screen', action='store_true', help=argparse.SUPPRESS)  # and by that one, for one look at another app
     ap.add_argument('--cloud', action='store_true', help=argparse.SUPPRESS)   # inside the cloud computer: the key comes from the environment
     ap.add_argument('--version', action='version', version='saints-agent ' + VERSION)
     a = ap.parse_args()
@@ -4295,6 +5075,8 @@ def main():
             return 1
     if a.cloud:
         return run_cloud()
+    if a.messages_screen:
+        return screen_child()
     if a.messages_serve:
         return texts_serve()
     if a.messages is not None and not a.pair:
