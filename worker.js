@@ -5154,9 +5154,11 @@ async function handleRequest(req, env, ctx, operationReserved = false) {
       if (!allowedUser(await getConfig(kv), me)) return json({ ok: false, error: ACCESS_DENIED }, 403);
       if ((await resolve(kv, me)).state === 'blocked') return json({ ok: false, error: 'blocked by the owner' }, 403);
       const session = await resolveSession();
-      if (!appStaffRole(session ? session.role : 'owner')) return json({ ok: false, staffOnly: true, error: 'The terminal is only for the owner and admins.' }, 403);
+      // (No session, yet verified: the owner's own admin token or owner code, effectiveUser().)
+      const role = session ? session.role : 'owner';
+      if (!appStaffRole(role)) return json({ ok: false, staffOnly: true, error: 'The terminal is only for the owner and admins.' }, 403);
       if (!fromApp() && req.headers.get('Origin') !== 'null') return json({ ok: false, error: 'The terminal works in the Saints Service web app and the downloaded file.' }, 403);
-      return termApi(req, env, url, { who: me, json, safeUrl: safeTargetUrl, audit: (entry) => logAudit(kv, entry) });
+      return termApi(req, env, url, { who: me, owner: role === 'owner' && me.toLowerCase() === OWNER, json, safeUrl: safeTargetUrl, audit: (entry) => logAudit(kv, entry) });
     }
 
     // ---- Spotify and Apple Music tabs: the person's own account (web/spotify.js, web/apple.js)

@@ -3172,6 +3172,75 @@ function modelSupportsReasoning(id) { return /^(gpt-[5-9]|o\d)/i.test((id || '')
       .gpa-panel.gpa-narrow :is(.gsh.big, .gsh.term) { height: calc(100% - 60px); }
       .gpa-panel.gpa-narrow .gsh-t { gap: 1px 12px; }
       @media (pointer: coarse) { .gsh-h button { width: 44px; height: 44px; } .gsh-chips button { min-height: 40px; padding: 0 15px; font-size: 13px; } .gsh-i, .gsh-i:focus { height: 46px; font-size: 16px; } }
+      /* The owner's texts (texts): conversations, and one of them. */
+      .gsh.texts :is(.gsh-out, .gsh-chips, .gsh-f) { display: none; }
+      .gsh.texts { height: calc(100% - 52px); }
+      .gpa-panel.gpa-narrow .gsh.texts { height: calc(100% - 60px); }
+      .gsh-h .gtx-leave { width: auto; padding: 0 11px; font-size: 12.5px; font-weight: 600; border: 1px solid var(--gpa-border); }
+      :is(.gtx-leave, .gtx-full, .gtx-say)[hidden], .gtx[hidden] { display: none; }
+      .gtx { position: relative; flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(200px, 32%) minmax(0, 1fr); border-top: 1px solid var(--gpa-border); font-size: 14px; }
+      .gtx button { cursor: pointer; }
+      .gtx-side, .gtx-main { min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+      .gtx-side { border-right: 1px solid var(--gpa-border); }
+      .gtx-find { flex: none; padding: 10px; }
+      .gtx-find input, .gtx-find input:focus, .gtx-f textarea, .gtx-f textarea:focus { width: 100%; height: 38px; padding: 0 13px; border-radius: 19px; border: 1px solid var(--gpa-border); background: var(--gpa-field, transparent); color: var(--gpa-text); font-size: 14px; font-family: inherit; outline: none; box-shadow: none; }
+      .gtx-find input:focus, .gtx-f textarea:focus { border-color: var(--gpa-accent); }
+      .gtx :is(input, textarea)::placeholder { color: var(--gpa-sub); opacity: 1; }
+      .gtx-list { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 0 6px 10px; }
+      .gtx-c { width: 100%; display: flex; align-items: center; gap: 10px; padding: 9px 8px; border: 0; border-radius: 12px; background: none; color: var(--gpa-text); text-align: left; font: inherit; }
+      .gtx-c:hover { background: var(--gps-soft); }
+      .gtx-c.on { background: color-mix(in srgb, var(--gpa-accent) 24%, transparent); }
+      .gtx-face { flex: none; width: 38px; height: 38px; display: grid; place-items: center; border-radius: 50%; font-size: 13px; font-weight: 650; font-style: normal; background: color-mix(in srgb, var(--gpa-text) 14%, transparent); }
+      .gtx-cm { flex: 1; min-width: 0; display: block; }
+      .gtx-ct { display: flex; align-items: baseline; gap: 8px; }
+      .gtx-ct b { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+      .gtx-ct time { flex: none; font-size: 11.5px; color: var(--gpa-sub); }
+      .gtx-cl { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12.5px; color: var(--gpa-sub); }
+      .gtx-c em { flex: none; min-width: 19px; height: 19px; padding: 0 5px; display: grid; place-items: center; border-radius: 10px; font-size: 11px; font-weight: 700; font-style: normal; background: var(--gpa-accent); color: var(--gpa-accent-fg); }
+      .gtx-h { padding: 12px 8px 4px; font-size: 12px; font-weight: 600; color: var(--gpa-sub); }
+      .gtx-none { margin: auto; padding: 22px 16px; max-width: 34ch; text-align: center; color: var(--gpa-sub); }
+      .gtx-top { flex: none; display: flex; align-items: center; gap: 6px; min-height: 48px; padding: 5px 14px; border-bottom: 1px solid var(--gpa-border); }
+      .gtx-back { display: none; flex: none; width: 40px; height: 40px; place-items: center; padding: 0; border: 0; border-radius: 10px; background: none; color: var(--gpa-text); }
+      .gtx-back svg { width: 18px; height: 18px; }
+      .gtx-name { min-width: 0; }
+      .gtx-name :is(b, span) { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .gtx-name span { font-size: 12px; color: var(--gpa-sub); }
+      .gtx-say { flex: none; padding: 6px 14px; font-size: 12.5px; color: var(--gpa-warning); }
+      .gtx-msgs { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; display: flex; flex-direction: column; padding: 10px 14px; outline: none; }
+      .gtx-msgs > :first-child { margin-top: auto; }
+      .gtx-day { align-self: center; padding: 12px 0 6px; font-size: 11.5px; color: var(--gpa-sub); }
+      .gtx-m { position: relative; align-self: flex-start; max-width: min(78%, 560px); display: flex; flex-direction: column; align-items: flex-start; gap: 3px; margin-top: 9px; }
+      .gtx-m.next { margin-top: 3px; }
+      .gtx-m.me { align-self: flex-end; align-items: flex-end; }
+      .gtx-b { padding: 8px 13px; border-radius: 18px; background: color-mix(in srgb, var(--gpa-text) 13%, var(--gpa-bg)); color: var(--gpa-text); line-height: 1.38; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; }
+      .gtx-m.me .gtx-b { background: #0a6fe8; color: #fff; }
+      .gtx-m.me.sms .gtx-b { background: #1c7f3c; }   /* green, as on a phone: a plain text message */
+      .gtx-m .gtx-b.odd { background: none; border: 1px dashed var(--gpa-border); color: var(--gpa-sub); font-size: 13px; }
+      .gtx-b a { color: inherit; text-decoration: underline; }
+      .gtx-from { padding-left: 13px; font-size: 11.5px; color: var(--gpa-sub); }
+      .gtx-re { max-width: 100%; padding: 4px 11px; border-left: 2px solid var(--gpa-accent); font-size: 12.5px; color: var(--gpa-sub); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .gtx-file { padding: 8px 13px; border-radius: 14px; border: 1px solid var(--gpa-border); font-size: 13px; overflow-wrap: anywhere; }
+      .gtx-pic { min-width: 130px; min-height: 90px; padding: 0; border: 1px solid var(--gpa-border); border-radius: 16px; overflow: hidden; background: var(--gps-soft); color: var(--gpa-sub); font: inherit; font-size: 12.5px; }
+      .gtx-pic img { display: block; max-width: 100%; max-height: 300px; }
+      .gtx-taps { padding: 1px 7px; margin-top: -6px; border-radius: 10px; font-size: 13px; background: var(--gpa-bg); border: 1px solid var(--gpa-border); z-index: 1; }
+      .gtx-st { align-self: flex-end; padding: 3px 4px 0; font-size: 11.5px; color: var(--gpa-sub); }
+      .gtx-st.in { align-self: flex-start; }
+      .gtx-bad { align-self: flex-end; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 6px 8px; max-width: 90%; padding: 4px 0 2px; font-size: 12.5px; color: var(--gpa-danger); text-align: right; }
+      .gtx-bad button { min-height: 28px; padding: 0 11px; border-radius: 9px; border: 1px solid var(--gpa-border); background: var(--gps-soft); color: var(--gpa-text); font-size: 12.5px; font-weight: 600; }
+      .gtx-f { flex: none; display: flex; align-items: flex-end; gap: 8px; margin: 0; padding: 8px 14px calc(10px + env(safe-area-inset-bottom)); }
+      .gtx-f textarea, .gtx-f textarea:focus { flex: 1; min-width: 0; padding: 8px 14px; line-height: 1.4; resize: none; }
+      .gtx-f button { flex: none; width: 38px; height: 38px; display: grid; place-items: center; padding: 0; border: 0; border-radius: 50%; background: #0a6fe8; color: #fff; }
+      .gtx-f button svg { width: 17px; height: 17px; }
+      .gtx :is(button, .gtx-msgs):focus-visible { outline: 2px solid var(--gpa-accent); outline-offset: -2px; }
+      .gtx:not(.one) :is(.gtx-top, .gtx-f) { display: none; }
+      .gtx-full { position: absolute; inset: 0; z-index: 5; display: grid; place-items: center; padding: 14px; background: color-mix(in srgb, var(--gpa-bg) 94%, transparent); cursor: zoom-out; outline: none; }
+      .gtx-full img { max-width: 100%; max-height: 100%; min-height: 0; border-radius: 10px; object-fit: contain; }
+      .gpa-panel.gpa-narrow .gtx { grid-template-columns: minmax(0, 1fr); }
+      .gpa-panel.gpa-narrow .gtx-side { border: 0; }
+      .gpa-panel.gpa-narrow :is(.gtx.one .gtx-side, .gtx:not(.one) .gtx-main) { display: none; }
+      .gpa-panel.gpa-narrow .gtx-back { display: grid; }
+      .gpa-panel.gpa-narrow .gtx-top { padding-left: 6px; }
+      @media (pointer: coarse) { .gsh-h .gtx-leave { width: auto; } .gtx-find input, .gtx-find input:focus, .gtx-f textarea, .gtx-f textarea:focus { font-size: 16px; min-height: 44px; border-radius: 22px; } .gtx-f button { width: 44px; height: 44px; } .gtx-back { width: 44px; height: 44px; } .gtx-bad button { min-height: 40px; } }
       /* The terminal (ssh): a grid of cells drawn from web/vt.js. */
       .gsh.term :is(.gsh-out, .gsh-chips, .gsh-f) { display: none; }
       .gtm[hidden], .gtm-acts[hidden] { display: none; }
@@ -35034,11 +35103,11 @@ let refreshReasoning = () => {};
         if (st.user !== user) return;
         if (!ROLES.includes(d.role)) throw Object.assign(new Error('role'), { status: 403 });
         st.who = { role: d.role, perms: d.perms || [], version: d.version };
-        if (tm.on) tmHead(); else whoEl.textContent = currentUser + ' · ' + d.role; suggest();
+        if (tx.on && d.role !== 'owner') txClose(); if (tm.on) tmHead(); else if (!tx.on) whoEl.textContent = currentUser + ' · ' + d.role; suggest();
       }).catch((e) => {
         if (st.user !== user) return;
         if (e.status === 401 || e.status === 403) { st.no = user; show(false); wipe(); gshSync(); showToast('The shell is for the owner and admins. If that’s you, sign out and in again.', { type: 'danger' }); return; }
-        st.who = null; if (!tm.on) whoEl.textContent = currentUser + ' · offline'; if (!quiet) line(e.message, 'dim');
+        st.who = null; if (!tm.on && !tx.on) whoEl.textContent = currentUser + ' · offline'; if (!quiet) line(e.message, 'dim');
       }).finally(() => { if (st.user === user) st.check = null; }));
     }
     async function people(fresh) {
@@ -36176,6 +36245,327 @@ let refreshReasoning = () => {};
       io.line('It runs in a terminal there. Its wss:// address shows up when it’s ready; then you can close the terminal and it keeps running, until you shut it down.', 'dim');
       await tmOpen(a.id, r.cmd, io);
     }
+    // ---- Texts: your own iMessage and SMS, through your Mac (the owner only) ----
+    // "texts", "texts mom", "text mom on my way"
+    // Read and sent by the Messages app on the Mac (agent/saints-agent.py,
+    // --messages); the Worker lets only the owner ask and keeps nothing. Here they
+    // are in memory only, and gone when this view, the shell or the sign-in ends.
+    const isOwner = () => { try { return !!currentUser && sessionRole() === 'owner' && (!st.who || st.who.role === 'owner'); } catch (e) { return false; } };
+    const tx = { el: null, on: false, mac: null, chat: 0, to: null, head: null, mark: '', gen: 0, chats: [], msgs: [], before: '', out: [], drafts: new Map(), pics: new Map(), seen: new Map(), found: [], q: '', wait: 0, older: false };
+    const txAsk = async (args, ms) => (await api('/term/ask', { agent: tx.mac.id, op: 'messages', args }, ms || 50000)).result || {};
+    const txNap = (ms) => new Promise((ok) => setTimeout(ok, ms));
+    const txSetup = () => 'curl -fsSLo saints-agent.py ' + telemetryEndpoint() + '/term/agent.py && python3 saints-agent.py --messages';
+    // The Mac: the one that's online (of several, the one that's set up).
+    async function txMac(io) {
+      const list = await computers(io, true), macs = list.filter((a) => !a.cloud && /^(macOS|Darwin)/i.test((a.info && a.info.os) || a.os || '')), on = macs.filter((a) => a.online);
+      if (!macs.length) no('Your texts come from a Mac of yours that’s signed in to Messages, and none is paired. pair adds it.');
+      if (!on.length) no(macs[0].name + ' isn’t connected: it’s off, asleep, or its agent isn’t running.');
+      let first = null;
+      for (const a of on) {
+        tx.mac = a;
+        try { const s = await txAsk({ do: 'status' }, 30000); if (s.read) return a; first = first || { a, why: s.why, need: s.need }; }
+        catch (e) { const d = e.data || {}; if (!d.need && !d.old) throw e; first = first || { a, why: e.message, need: d.need || 'setup' }; }
+      }
+      tx.mac = first.a; txSteps(first, io); return null;
+    }
+    // It isn't set up on the Mac: what to do there. This page says when it's ready.
+    function txSteps(x, io) {
+      const cmd = txSetup(), user = st.user, until = Date.now() + 20 * 60000;
+      if (x.need === 'disk' || x.need === 'messages') io.line(x.why); else io.line('Texts aren’t set up on ' + x.a.name + ' yet. Do this once, at the Mac itself (or with Screen Sharing), in its Terminal:', 'hi');
+      io.line(cmd, 'code');
+      io.line('It makes a small app on the Mac, “Saints Messages”, and asks you for two switches on the Mac’s screen: Full Disk Access (to read your messages) and Messages (to send). Only you can press those. Only your owner account gets the texts.', 'dim');
+      io.acts([['Copy the command', () => tmCopy(cmd).then((ok) => showToast(ok ? 'Copied.' : 'The browser didn’t allow copying.'))]]);
+      io.line('Waiting for it…', 'dim');
+      clearInterval(tx.wait);
+      let asking = false;
+      tx.wait = setInterval(async () => {
+        if (st.user !== user || Date.now() > until || tx.on) { clearInterval(tx.wait); return; }
+        if (asking || document.visibilityState === 'hidden') return;
+        asking = true;
+        try { tx.mac = x.a; if ((await txAsk({ do: 'status' }, 30000)).read && st.user === user && !tx.on) { clearInterval(tx.wait); line('Your texts are ready on ' + x.a.name + '.', 'good'); acts([['Open them', () => shellRun('texts')]]); } } catch (e) { /* not yet */ }
+        asking = false;
+      }, 5000);
+    }
+    const txWho = (f) => f.name + (f.who && f.who.length && f.who[0] !== f.name ? ' (' + f.who.slice(0, 3).join(', ') + (f.who.length > 3 ? ' …' : '') + ')' : '');
+    // Whoever's meant: only when there's no doubt. Otherwise the choices, as buttons.
+    async function txFind(name, io, then) {
+      const found = (await txAsk({ do: 'find', q: name }, 30000)).found || [], sure = found.filter((f) => f.sure);
+      if (sure.length === 1) return sure[0];
+      if (!found.length) no('No conversation and no contact is called “' + name + '”. A phone number or an e-mail address works too.');
+      io.line('Which one?'); io.acts((sure.length ? sure : found).slice(0, 8).map((f) => [txWho(f), () => then(f)]));
+      return null;
+    }
+    async function texts(args, io) {
+      const name = bare(args);
+      if (!(await txMac(io))) return;
+      const open = (f) => { txOpen(f); };
+      if (name) { const f = await txFind(name, io, open); if (f) open(f); } else txOpen(null);
+    }
+    async function text(args, io) {
+      const m = /^["“”]([^"“”]+)["“”]\s+([\s\S]+)$/.exec(args.trim()) || /^(\S+)\s+([\s\S]+)$/.exec(args.trim());
+      if (!m) no('Like: text mom on my way, text "Ada Byron" thanks, or text +15550100001 hello');
+      const what = bare(m[2]);
+      if (!(await txMac(io))) return;
+      const send = async (f, o) => {
+        const ref = sid();
+        o.line('Sending to ' + txWho(f) + '…', 'dim');
+        const r = await txAsk({ do: 'send', text: what, ref, ...(f.chat ? { chat: f.chat } : { to: f.to }), ...(f.sms ? { service: 'SMS' } : {}) }, 70000), g = r.message || {};
+        if (g.state !== 'failed') { o.line((g.state === 'delivered' ? 'Delivered to ' : 'Sent to ') + f.name + '.', 'good'); return; }
+        o.line('Not delivered: ' + txWhy(g) + '.', 'bad');
+        if (!f.group && !f.sms) o.acts([['Send as SMS', () => { send({ ...f, sms: true }, { line, acts }).catch((e) => line(e.message, 'bad')); }]]);
+      };
+      const f = await txFind(m[1], io, (x) => send(x, { line, acts }).catch((e) => line(e.message, 'bad')));
+      if (!f) return;
+      if (!f.exact && !(await io.ask('Send it to ' + txWho(f) + '?'))) { io.line('Nothing was sent.', 'dim'); return; }
+      await send(f, io);
+    }
+    const txWhy = (m) => (m.error === 22 ? 'this number or address isn’t on iMessage' : 'Messages on the Mac says error ' + (m.error || '?'));
+
+    // The view: conversations on the left, one of them on the right (on a phone, one at a time).
+    function txMake() {
+      if (tx.el) return;
+      const el = tx.el = spEl('div', 'gtx'); el.hidden = true;
+      el.innerHTML = '<div class="gtx-side"><div class="gtx-find"><input type="text" aria-label="Find a person, or type a number" placeholder="Name or number" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="go"></div><div class="gtx-list" role="list" aria-label="Conversations"></div></div>'
+        + '<div class="gtx-main"><div class="gtx-top"><button type="button" class="gtx-back" aria-label="All conversations">' + GPS_ICONS.back + '</button><div class="gtx-name"><b></b><span></span></div></div>'
+        + '<div class="gtx-say" role="status" hidden></div><div class="gtx-msgs" role="log" aria-label="Messages" tabindex="0"></div>'
+        + '<form class="gtx-f" autocomplete="off"><textarea rows="1" aria-label="Your message" placeholder="Message" enterkeyhint="send"></textarea><button type="submit" aria-label="Send">' + GPS_ICONS.send + '</button></form></div>'
+        + '<div class="gtx-full" role="dialog" aria-label="Photo" tabindex="-1" hidden></div>';
+      box.appendChild(el);
+      const q = (s) => el.querySelector(s);
+      Object.assign(tx, { list: q('.gtx-list'), find: q('.gtx-find input'), msgsEl: q('.gtx-msgs'), say: q('.gtx-say'), ta: q('.gtx-f textarea'), full: q('.gtx-full'), nameEl: q('.gtx-name b'), subEl: q('.gtx-name span') });
+      const leave = tx.leave = spEl('button', 'gtx-leave', 'Done'); leave.title = 'Back to the command line'; leave.hidden = true; leave.addEventListener('click', () => txClose());
+      box.querySelector('.gsh-h').insertBefore(leave, $('.gsh-big'));
+      let later = 0;
+      tx.find.addEventListener('input', () => {
+        tx.q = tx.find.value.trim(); tx.found = []; txList(); clearTimeout(later);
+        if (tx.q) later = setTimeout(async () => { const asked = tx.q; try { const r = await txAsk({ do: 'find', q: asked }, 30000); if (tx.q === asked) { tx.found = r.found || []; txList(); } } catch (e) { /* the list here is enough */ } }, 300);
+      });
+      tx.list.addEventListener('click', (e) => { const b = e.target.closest('button'); if (b && b.pick) { tx.find.value = ''; tx.q = ''; txPick(b.pick); } });
+      q('.gtx-back').addEventListener('click', () => txPick(null));
+      q('.gtx-f').addEventListener('submit', (e) => { e.preventDefault(); txSend(); });
+      tx.ta.addEventListener('input', txGrow);
+      tx.ta.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && !matchMedia('(pointer: coarse)').matches) { e.preventDefault(); txSend(); } });
+      el.addEventListener('keydown', (e) => {
+        e.stopPropagation();
+        if (e.ctrlKey && !e.altKey && !e.metaKey && (e.code === 'Backquote' || e.key === '`')) { e.preventDefault(); show(false); return; }
+        if (e.key === 'Enter' && e.target === tx.find) { e.preventDefault(); const b = tx.list.querySelector('button'); if (b) b.click(); return; }
+        if (e.key !== 'Escape' || e.isComposing) return;
+        e.preventDefault();
+        if (!tx.full.hidden) txFull(null); else if (tx.find.value) { tx.find.value = ''; tx.q = ''; txList(); } else if ((tx.chat || tx.to) && panel.classList.contains('gpa-narrow')) txPick(null); else txClose();
+      });
+      tx.full.addEventListener('click', () => txFull(null));
+      tx.msgsEl.addEventListener('scroll', () => { tx.low = tx.msgsEl.scrollHeight - tx.msgsEl.scrollTop - tx.msgsEl.clientHeight < 60; if (tx.msgsEl.scrollTop < 80) txOlder(); }, { passive: true });
+      // A photo is fetched when it comes into view.
+      tx.eye = window.IntersectionObserver ? new IntersectionObserver((all) => all.forEach((x) => { if (x.isIntersecting) { tx.eye.unobserve(x.target); txPic(x.target); } }), { root: tx.msgsEl, rootMargin: '200px 0px' }) : null;
+      // Bigger or smaller: the newest message stays in view.
+      if (window.ResizeObserver) { tx.ro = new ResizeObserver(() => { if (tx.on && tx.low) tx.msgsEl.scrollTop = tx.msgsEl.scrollHeight; }); tx.ro.observe(tx.msgsEl); }
+    }
+    const txWake = () => { if (tx.on && !box.hidden && document.visibilityState !== 'hidden') txLoop(); };
+    document.addEventListener('visibilitychange', txWake); gpaCleanups.push(() => { document.removeEventListener('visibilitychange', txWake); txClose(true); });
+    onWin('online', txWake);
+    function txOpen(f) {
+      clearInterval(tx.wait); txMake();
+      tx.on = true; tx.el.hidden = false; tx.leave.hidden = false; box.classList.add('texts');
+      if (box.hidden) show(true);
+      whoEl.textContent = 'Texts on ' + tx.mac.name;
+      txPick(f, true);
+    }
+    // Everything of them goes from the page.
+    function txClose(quiet) {
+      if (!tx.on) return;
+      tx.on = false; tx.gen++; clearInterval(tx.wait);
+      if (tx.eye) tx.eye.disconnect();
+      if (tx.ro) tx.ro.disconnect();
+      tx.el.remove(); tx.leave.remove(); tx.el = null; box.classList.remove('texts');
+      Object.assign(tx, { chat: 0, to: null, head: null, mark: '', chats: [], msgs: [], before: '', out: [], found: [], q: '', older: false }); tx.drafts.clear(); tx.pics.clear(); tx.seen.clear();
+      if (quiet) return;
+      whoEl.textContent = currentUser + (st.who ? ' · ' + st.who.role : ''); sync();
+      if (!box.hidden) inp.focus({ preventScroll: true });
+    }
+    const txKey = () => (tx.to ? 't' + tx.to.to : 'c' + tx.chat);
+    // f: a conversation (id or chat), someone new ({ to }), or null for the list.
+    function txPick(f, first) {
+      if (!first) tx.drafts.set(txKey(), tx.ta.value);
+      Object.assign(tx, { chat: f ? f.id || f.chat || 0 : 0, to: f && f.to ? f : null, head: f, msgs: [], before: '', mark: '', older: false, low: true });
+      tx.el.classList.toggle('one', !!f);
+      tx.ta.value = tx.drafts.get(txKey()) || ''; txGrow();
+      txDraw(); txLoop();
+      if (!matchMedia('(pointer: coarse)').matches) (f ? tx.ta : tx.find).focus({ preventScroll: true });
+    }
+    function txGrow() { tx.ta.style.height = 'auto'; tx.ta.style.height = Math.min(132, tx.ta.scrollHeight + 2) + 'px'; }
+    const txSay = (s) => { tx.say.hidden = !s; tx.say.textContent = s || ''; };
+    // What's new: the Mac answers when something changes, or after 20 seconds.
+    async function txLoop() {
+      const gen = ++tx.gen, mine = () => tx.on && tx.gen === gen;
+      let wait = 0, bad = 0;
+      while (mine() && !box.hidden && document.visibilityState !== 'hidden') {
+        try {
+          const r = await txAsk({ do: 'look', chat: tx.chat, mark: tx.mark, wait });
+          if (!mine()) return;
+          txSay(''); bad = 0; wait = 20; tx.mark = r.mark || '';
+          if (!r.same) { tx.chats = r.chats || []; if (r.open) txGot(r.open); txDraw(); }
+          await txNap(250);
+        } catch (e) {
+          if (!mine()) return;
+          const d = e.data || {};
+          if (d.need || d.old || e.status === 401 || e.status === 403) { const a = tx.mac; txClose(); if (d.need || d.old) txSteps({ a, why: e.message, need: d.need || 'setup' }, { line, acts }); else line(e.message, 'bad'); return; }
+          bad++; wait = 0; txSay((e.offline ? 'No connection.' : e.message) + ' Trying again…');
+          await txNap(Math.min(15000, 1200 * 2 ** bad));
+        }
+      }
+    }
+    function txGot(o) {
+      tx.head = { ...o.chat, id: o.chat.id };
+      const ids = new Set(o.messages.map((m) => m.id)), from = o.messages.length ? o.messages[0].at : Infinity, kept = tx.msgs.filter((m) => !ids.has(m.id) && m.at <= from);
+      if (!kept.length) tx.before = o.before;
+      tx.msgs = [...kept, ...o.messages];
+    }
+    async function txOlder() {
+      if (tx.older || !tx.before || !tx.chat) return;
+      tx.older = true;
+      const chat = tx.chat, el = tx.msgsEl;
+      try {
+        const r = await txAsk({ do: 'older', chat, before: tx.before });
+        if (!tx.on || tx.chat !== chat) return;
+        const have = new Set(tx.msgs.map((m) => m.id)), up = el.scrollHeight - el.scrollTop;
+        tx.msgs = [...(r.messages || []).filter((m) => !have.has(m.id)), ...tx.msgs]; tx.before = r.before || '';
+        txThread(); el.scrollTop = el.scrollHeight - up;
+      } catch (e) { if (tx.on) txSay('Older messages didn’t come: ' + e.message); } finally { if (tx.chat === chat) tx.older = false; }
+    }
+    async function txSend(again) {
+      const what = again ? again.text : tx.ta.value.replace(/\s+$/, '');
+      if (!what.trim() || !(tx.chat || tx.to)) return;
+      const o = again || { text: what, ref: sid(), chat: tx.chat, to: tx.to && tx.to.to, after: Math.max(0, ...tx.msgs.map((m) => m.id)) };
+      Object.assign(o, { state: 'sending', why: '' });
+      if (!again) { tx.out.push(o); tx.ta.value = ''; tx.drafts.delete(txKey()); txGrow(); }
+      tx.low = true; txThread();
+      const user = st.user;
+      try {
+        const r = await txAsk({ do: 'send', text: o.text, ref: o.ref, ...(o.chat ? { chat: o.chat } : { to: o.to }), ...(o.sms ? { service: 'SMS' } : {}) }, 70000);
+        if (!tx.on || st.user !== user) return;
+        tx.out = tx.out.filter((x) => x !== o);
+        if (tx.to && tx.to.to === o.to && r.chat) { tx.to = null; tx.chat = r.chat; tx.mark = ''; txLoop(); }
+        if (tx.chat === (o.chat || r.chat) && r.message && !tx.msgs.some((m) => m.id === r.message.id)) tx.msgs.push(r.message);
+      } catch (e) {
+        if (!tx.on || st.user !== user) return;
+        // Without an answer it may have gone out all the same. The Mac remembers what it was asked (ref),
+        // so asking again sends nothing twice; where the Mac itself doesn't know, only a look there helps.
+        const d = e.data || {}, lost = e.offline || d.lost || e.status >= 500;
+        Object.assign(o, { state: lost ? 'lost' : d.unsure ? 'unsure' : 'failed', why: lost ? 'No answer came back, so it may have been sent.' : e.message });
+      }
+      txDraw();
+    }
+
+    // -- drawing it --
+    const txAt = (t) => new Date(t).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+    function txDay(t, short) {
+      const d = new Date(t), now = new Date(), days = Math.round((new Date(now.getFullYear(), now.getMonth(), now.getDate()) - new Date(d.getFullYear(), d.getMonth(), d.getDate())) / 86400000);
+      if (days <= 0) return short ? txAt(t) : 'Today';
+      if (days === 1) return 'Yesterday';
+      return days < 7 ? d.toLocaleDateString('en-US', { weekday: short ? 'short' : 'long' }) : d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', ...(d.getFullYear() !== now.getFullYear() ? { year: 'numeric' } : {}) });
+    }
+    const txFace = (name) => { const w = String(name || '').replace(/[^\p{L}\p{N} ]/gu, '').split(/\s+/).filter((x) => /^\p{L}/u.test(x)); return !w.length ? '#' : (w[0][0] + (w.length > 1 ? w[w.length - 1][0] : '')).toUpperCase(); };
+    function txRow(c, pick, on) {
+      const b = spEl('button', 'gtx-c' + (on ? ' on' : '')); b.pick = pick; b.type = 'button'; if (on) b.setAttribute('aria-current', 'true');
+      const face = spEl('i', 'gtx-face', txFace(c.name)); face.setAttribute('aria-hidden', 'true');
+      const mid = spEl('span', 'gtx-cm'), top = spEl('span', 'gtx-ct');
+      // (Reading here doesn't mark them read on the Mac: what was seen here doesn't count.)
+      const was = tx.seen.get(c.id), n = on || (c.last && c.last.me) || (was && c.at <= was.at) ? 0 : was && c.unread > was.n ? c.unread - was.n : c.unread;
+      top.append(spEl('b', '', c.name), spEl('time', '', c.at ? txDay(c.at, true) : ''));
+      mid.append(top, spEl('span', 'gtx-cl', c.last ? (c.last.me ? 'You: ' : c.last.from ? c.last.from + ': ' : '') + c.last.text : (c.who || []).join(', ')));
+      b.append(face, mid);
+      if (n) { const em = spEl('em', '', String(n)); em.setAttribute('aria-label', n + ' unread'); b.append(em); }
+      return b;
+    }
+    function txList() {
+      const q = tx.q.toLowerCase(), d = q.replace(/\D/g, ''), rows = document.createDocumentFragment();
+      const hits = tx.chats.filter((c) => !q || c.name.toLowerCase().includes(q) || (c.last && c.last.text.toLowerCase().includes(q)) || c.who.some((w) => w.toLowerCase().includes(q) || (d.length > 2 && w.replace(/\D/g, '').includes(d))));
+      const have = new Set(hits.map((c) => c.id)), more = tx.found.filter((f) => !(f.chat && have.has(f.chat)));
+      hits.forEach((c) => rows.append(txRow(c, c, c.id === tx.chat && !tx.to)));
+      if (more.length) { rows.append(spEl('div', 'gtx-h', 'Start a conversation')); more.forEach((f) => rows.append(txRow({ ...f, id: f.chat || 0, unread: 0 }, f, false))); }
+      if (!hits.length && !more.length) rows.append(spEl('div', 'gtx-none', q ? 'Nobody by that name. A whole phone number or an e-mail address works too.' : tx.mark ? 'No messages on this Mac yet.' : 'Getting your messages…'));
+      const top = tx.list.scrollTop; tx.list.replaceChildren(rows); tx.list.scrollTop = top;
+    }
+    // Text with its web addresses as links.
+    function txText(el, s) {
+      let at = 0; const re = /https?:\/\/[^\s<>"“”]+/g; let m;
+      while ((m = re.exec(s))) { const u = m[0].replace(/[.,;:!?)\]]+$/, ''); el.append(s.slice(at, m.index)); const a = spEl('a', '', u); a.href = u; a.target = '_blank'; a.rel = 'noopener noreferrer'; el.append(a); at = m.index + u.length; }
+      el.append(s.slice(at));
+    }
+    function txBubble(m, prev, group) {
+      const w = spEl('div', 'gtx-m' + (m.me ? ' me' : '') + (/^(SMS|RCS)$/.test(m.service) ? ' sms' : '') + (prev && prev.me === m.me && prev.from === m.from && m.at - prev.at < 300000 ? ' next' : ''));
+      if (group && !m.me && m.from && !(prev && !prev.me && prev.from === m.from && m.at - prev.at < 300000)) w.append(spEl('span', 'gtx-from', m.from));
+      if (m.reply) w.append(spEl('span', 'gtx-re', m.reply));
+      (m.files || []).forEach((f) => {
+        if (f.kind !== 'image') { w.append(spEl('span', 'gtx-file', ({ video: 'Video', audio: 'Audio' }[f.kind] || 'File') + ': ' + f.name)); return; }
+        const b = spEl('button', 'gtx-pic', 'Photo'); b.pic = f.id; b.setAttribute('aria-label', 'Photo: ' + f.name);
+        b.addEventListener('click', () => { if (typeof tx.pics.get(f.id) === 'string') txFull(tx.pics.get(f.id)); else { tx.pics.delete(f.id); txPic(b); } });
+        if (typeof tx.pics.get(f.id) === 'string') txPicIn(b); else if (tx.eye) tx.eye.observe(b);
+        w.append(b);
+      });
+      if (m.text) { const t = spEl('div', 'gtx-b'); txText(t, m.text); w.append(t); }
+      else if (m.gone || m.odd) w.append(spEl('div', 'gtx-b odd', m.gone ? (m.me ? 'You unsent a message' : 'Unsent a message') : 'A message only the Messages app can show'));
+      if (m.taps) { const t = spEl('span', 'gtx-taps', m.taps.map((x) => x.e).join('')); t.title = m.taps.map((x) => x.e + ' ' + x.from).join(', '); t.setAttribute('aria-label', t.title); w.append(t); }
+      return w;
+    }
+    const TX_STATE = { sending: 'Sending…', sent: 'Sent', delivered: 'Delivered', read: 'Read', later: 'Scheduled' };
+    function txThread() {
+      const el = tx.msgsEl, rows = document.createDocumentFragment(), group = !!(tx.head && tx.head.group);
+      if (!tx.chat && !tx.to) { el.replaceChildren(spEl('div', 'gtx-none', 'Pick a conversation, or type a name or number to start one.')); return; }
+      let prev = null;
+      if (tx.before) rows.append(spEl('div', 'gtx-day', 'Older messages are coming…'));
+      const lastMine = tx.msgs.filter((m) => m.me && !m.gone).pop();
+      tx.msgs.forEach((m) => {
+        if (!prev || m.at - prev.at > 3600000 || txDay(m.at) !== txDay(prev.at)) { rows.append(spEl('div', 'gtx-day', txDay(m.at) + ' ' + txAt(m.at))); prev = null; }
+        const w = txBubble(m, prev, group); w.title = txAt(m.at);
+        rows.append(w);
+        if (m.state === 'failed') rows.append(txNote('Not delivered: ' + txWhy(m) + '.', !group && m.text && m.service !== 'SMS' && !tx.msgs.some((x) => x.me && x.id > m.id && x.text === m.text) ? [['Send as SMS', () => { const o = { text: m.text, ref: sid(), chat: tx.chat, after: m.id, sms: true }; tx.out.push(o); txSend(o); }]] : []));
+        else if (m === lastMine) rows.append(spEl('div', 'gtx-st', (TX_STATE[m.state] || '') + (m.edited ? ' · Edited' : '')));
+        else if (m.edited) rows.append(spEl('div', 'gtx-st' + (m.me ? '' : ' in'), 'Edited'));
+        prev = m;
+      });
+      tx.out.filter((o) => (o.chat ? o.chat === tx.chat : tx.to && o.to === tx.to.to) && !(o.state !== 'failed' && tx.msgs.some((m) => m.me && m.id > o.after && m.text === o.text))).forEach((o) => {
+        rows.append(txBubble({ me: true, text: o.text, service: o.sms ? 'SMS' : (tx.head && tx.head.service) || '', at: Date.now() }, null, group));
+        const drop = ['Remove', () => { tx.out = tx.out.filter((x) => x !== o); txThread(); }];
+        rows.append(o.state === 'sending' ? spEl('div', 'gtx-st', 'Sending…') : txNote(o.why, o.state !== 'unsure' ? [['Try again', () => txSend(o)], drop] : [drop]));
+      });
+      if (!rows.childNodes.length) rows.append(spEl('div', 'gtx-none', tx.to ? 'Your first message to ' + tx.to.name + '.' : 'Getting the messages…'));
+      if (tx.eye) tx.eye.disconnect();
+      const top = el.scrollTop; el.replaceChildren(rows); el.scrollTop = tx.low ? el.scrollHeight : top;
+      el.querySelectorAll('.gtx-pic').forEach((b) => { if (tx.eye && typeof tx.pics.get(b.pic) !== 'string') tx.eye.observe(b); });
+    }
+    function txNote(why, buttons) {
+      const n = spEl('div', 'gtx-bad'); n.append(spEl('span', '', why));
+      buttons.forEach(([label, fn]) => { const b = spEl('button', '', label); b.type = 'button'; b.addEventListener('click', fn); n.append(b); });
+      return n;
+    }
+    function txDraw() {
+      const h = tx.to || tx.head;
+      tx.nameEl.textContent = h ? h.name : ''; const who = h ? (h.who || []).map((w) => (w.name ? w.name : w)) : [];
+      tx.subEl.textContent = !h ? '' : h.group ? who.join(', ') : who.length && h.who[0].handle && h.who[0].handle !== h.name ? h.who[0].handle : typeof (h.who || [])[0] === 'string' && h.who[0] !== h.name ? h.who[0] : '';
+      tx.ta.placeholder = /^(SMS|RCS)$/.test(h && h.service) ? 'Text message' : 'Message';
+      const cur = tx.chats.find((c) => c.id === tx.chat); if (cur) tx.seen.set(cur.id, { at: cur.at, n: cur.unread });
+      txList(); txThread();
+    }
+    const txPicIn = (b) => { const i = spEl('img'); i.src = tx.pics.get(b.pic); i.alt = b.getAttribute('aria-label'); i.addEventListener('load', () => { if (tx.on && tx.low) tx.msgsEl.scrollTop = tx.msgsEl.scrollHeight; }); b.replaceChildren(i); };
+    async function txPic(b) {
+      const id = b.pic, had = tx.pics.get(id);
+      if (had) { if (typeof had === 'string') txPicIn(b); return; }
+      b.textContent = 'Photo…';
+      const job = txAsk({ do: 'photo', id }, 60000); tx.pics.set(id, job);
+      try {
+        const r = await job;
+        if (!tx.on) return;
+        tx.pics.set(id, 'data:image/jpeg;base64,' + r.data);
+        const keep = [...tx.pics.keys()]; if (keep.length > 60) tx.pics.delete(keep[0]);
+        tx.msgsEl.querySelectorAll('.gtx-pic').forEach((x) => { if (x.pic === id) txPicIn(x); });
+      } catch (e) { if (!tx.on) return; tx.pics.delete(id); tx.msgsEl.querySelectorAll('.gtx-pic').forEach((x) => { if (x.pic === id) x.textContent = e.message + ' Tap to try again.'; }); }
+    }
+    function txFull(src) {
+      tx.full.hidden = !src; tx.full.replaceChildren();
+      if (!src) { tx.ta.focus({ preventScroll: true }); return; }
+      const i = spEl('img'); i.src = src; i.alt = 'Photo'; tx.full.append(i); tx.full.focus();
+    }
     const kindOf = (d) => d.kind || (d.gateway ? 'Router' : '');
     // ---- The Wi-Fi this device is on ----
     // scan and lan are about the network this page is open on, never about the
@@ -36524,6 +36914,8 @@ let refreshReasoning = () => {};
       ['Computers', 'tools', '[computer]', 'The command-line tools installed there (git, node, python …) and their versions', tools, { also: ['clis', 'which'], more: pcNames }],
       ['Computers', 'get', '<tool> [on computer] [--force]', 'Install a tool there: get node, get git, get python, get npm:typescript, get pip:esptool …', getTool, { also: ['install'], more: () => ['node', 'git', 'python', 'pip', 'bash', 'claude', 'gh', 'docker', 'go', 'rust', 'esptool', 'platformio', 'arduino-cli', 'tmux', 'jq', 'ffmpeg', 'npm:', 'pip:'] }],
       ['Computers', 'wisp', '[computer] [node | python] | stop | new | use <address>', 'A Wisp server on your computer or the cloud one, with a wss:// address for the Proxy', wisp, { more: () => [...pcNames().filter((n) => n !== 'cloud'), 'cloud', 'stop', 'new', ...(wispUse ? ['use '] : [])] }],
+      ['Computers', 'texts', '[who]', 'Your own iMessage and SMS, read and sent through your Mac', texts, { owner: true, also: ['messages', 'imessage', 'sms'] }],
+      ['Computers', 'text', '<who> <message>', 'Send a text from your Mac', text, { owner: true }],
       ['Computers', 'computers', '', 'Your paired computers, and which are online', (a, io) => computers(io), { also: ['agents', 'hosts'] }],
       ['Computers', 'pair', '[name]', 'Add a computer (it gets a code and a command to run)', pair, { also: ['add'] }],
       ['Computers', 'unpair', '<computer>', 'Remove a computer', unpair, { more: pcNames }],
@@ -36555,7 +36947,8 @@ let refreshReasoning = () => {};
       ['Shell', 'clear', '', 'Empty the screen (Ctrl+L)', () => { out.textContent = ''; }, { also: ['cls'] }],
       ['Shell', 'exit', '', 'Close the shell (Esc)', () => { show(false); }, { also: ['quit', 'close'] }]
     ].map(([group, name, args, desc, run, o]) => ({ group, name, args, desc, run, also: [], ...(o || {}) }));
-    const allowed = () => C.filter((c) => can(c.perm));
+    const mine = (c) => !!c && can(c.perm) && (!c.owner || isOwner());
+    const allowed = () => C.filter(mine);
     const find = (w) => { const n = String(w || '').toLowerCase().replace(/^[/$]+/, ''); return C.find((c) => c.name === n || c.also.includes(n)); };
     function help(args, io) {
       const c = bare(args) && find(bare(args));
@@ -36583,6 +36976,7 @@ let refreshReasoning = () => {};
           if (!mine()) break;
           const m = /^(\S+)\s*([\s\S]*)$/.exec(s), c = find(m[1]);
           if (!c) { const near = allowed().find((x) => x.name.startsWith(m[1].toLowerCase().slice(0, 3))); no('There’s no command called “' + m[1] + '”.' + (near ? ' Did you mean ' + near.name + '?' : ' Type help to see them.')); }
+          if (c.owner && !isOwner()) no('Only the owner can do that.');
           if (c.perm) { if (!st.who) await (st.check || verify(true)); if (!mine()) break; if (!st.who) no('The server can’t be reached right now. Music and console commands still work.'); if (!can(c.perm)) no(c.perm === 'system.manage' ? 'Only the owner can do that.' : 'Your account may not do that.'); }
           await c.run(m[2], io);
         }
@@ -36618,22 +37012,23 @@ let refreshReasoning = () => {};
     function suggest() {
       const text = inp.value, last = text.split('&&').pop().replace(/^\s+/, ''), head = text.slice(0, text.length - last.length), m = /^(\S+)\s+([\s\S]*)$/.exec(last);
       if (st.ask) tips = [['Yes', 'yes', 1], ['No', 'no', 1]];
-      else if (!text.trim()) tips = ['now', 'pause', 'skip', 'open ', 'ssh', 'cloud', 'wisp', 'scan', 'status', 'online', 'help'].filter((t) => can(find(t.trim()).perm)).map((t) => [t.trim(), t, !/ $/.test(t)]);
+      else if (!text.trim()) tips = ['now', 'pause', 'skip', 'open ', 'ssh', 'texts', 'cloud', 'wisp', 'scan', 'status', 'online', 'help'].filter((t) => mine(find(t.trim()))).map((t) => [t.trim(), t, !/ $/.test(t)]);
       else if (!m) tips = allowed().filter((c) => c.name.startsWith(last.toLowerCase())).map((c) => [c.name, head + c.name + (c.args ? ' ' : '')]);
       else {
         const c = find(m[1]), typed = m[2].toLowerCase(); let list = [];
-        if (c && c.names && can(c.perm)) { if (st.names) list = st.names.list.map((u) => u.user); else if (!st.naming) { st.naming = true; people().then(() => suggest(), () => {}).finally(() => { st.naming = false; }); } }
-        else if (c && c.more && can(c.perm)) list = c.more();
+        if (c && !mine(c)) list = [];
+        else if (c && c.names) { if (st.names) list = st.names.list.map((u) => u.user); else if (!st.naming) { st.naming = true; people().then(() => suggest(), () => {}).finally(() => { st.naming = false; }); } }
+        else if (c && c.more) list = c.more();
         tips = list.filter((x) => x.toLowerCase().startsWith(typed) && x.toLowerCase() !== typed).map((x) => [x.trim(), head + m[1] + ' ' + x]);
       }
-      tips = tips.slice(0, 10);
+      tips = tips.slice(0, 11);
       chips.textContent = '';
       tips.forEach((t) => { const b = spEl('button', '', t[0]); b.tabIndex = -1; b.addEventListener('pointerdown', (e) => e.preventDefault()); b.addEventListener('mousedown', (e) => e.preventDefault());
         b.addEventListener('click', () => { inp.value = t[1]; if (t[2]) enter(); else { suggest(); inp.focus(); } }); chips.appendChild(b); });
     }
 
     // ---- Opening and closing ----
-    function wipe() { if (tm.on) tmEnd(''); tm.last = null; st.devices = null; st.computers = null; clearInterval(st.pairWait); if (st.ask) { const f = st.ask; st.ask = null; f(false); } if (st.job) st.job.off = true; Object.assign(st, { user: null, who: null, check: null, job: null, ask: null, hist: [], at: -1, names: null }); out.textContent = ''; inp.value = ''; }
+    function wipe() { if (tm.on) tmEnd(''); txClose(true); clearInterval(tx.wait); tm.last = null; st.devices = null; st.computers = null; clearInterval(st.pairWait); if (st.ask) { const f = st.ask; st.ask = null; f(false); } if (st.job) st.job.off = true; Object.assign(st, { user: null, who: null, check: null, job: null, ask: null, hist: [], at: -1, names: null }); out.textContent = ''; inp.value = ''; }
     function show(on) {
       if (on && (!mayUse() || st.no === currentUser)) return;
       const was = !box.hidden;
@@ -36641,6 +37036,7 @@ let refreshReasoning = () => {};
       if (!on) { if (was && box.contains(root.activeElement)) openBtn.focus(); return; }
       const focus = () => (matchMedia('(pointer: coarse)').matches ? box : tm.on ? tm.ta : inp).focus();   // (a phone's keyboard would cover half of it)
       if (tm.on) { if (!was) { tmShow(true); verify(true); } else focus(); return; }
+      if (tx.on) { if (!was) { txLoop(); verify(true); } if (!matchMedia('(pointer: coarse)').matches) (tx.chat || tx.to ? tx.ta : tx.find).focus(); return; }
       if (was) { focus(); return; }
       if (st.user !== currentUser) { wipe(); st.user = currentUser; line('Type a command, or help to see them all.', 'dim'); }
       whoEl.textContent = currentUser + ' · checking…';
@@ -36653,6 +37049,7 @@ let refreshReasoning = () => {};
       show(true);
       if (box.hidden) return;
       if (tm.on) { showToast('Leave the terminal on ' + tmName() + ' first.'); return; }
+      txClose();
       if (st.ask) st.ask(false);
       inp.value = text; enter();
     };

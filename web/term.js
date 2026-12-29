@@ -23,6 +23,8 @@
 //   One hub    TermHub, a Durable Object per account, holds the sockets of that
 //              account's computers and terminals and passes messages between
 //              them. Nobody else's terminals or computers are in it.
+//   Texts      On a Mac that was set up for it, the owner (nobody else) reads
+//              and sends that Mac's own messages: textsArgs below.
 //   Wisp       A Wisp server started on one of the computers gets a wss://
 //              address here, for the console's Proxy: web/wisp.js.
 // Every pairing, terminal, scan and request to a device is in the Audit log.
@@ -129,6 +131,25 @@ export function atLeast(v, want) {
   const a = String(v || '0').split('.').map(Number), b = want.split('.').map(Number);
   for (let i = 0; i < 3; i++) { if ((a[i] || 0) !== b[i]) return (a[i] || 0) > b[i]; }
   return true;
+}
+// ---- The owner's texts, from the Mac's own Messages (agent/saints-agent.py) ----
+// They pass through here and nothing of them is kept: not in KV, not in the
+// hub, not in the Audit log.
+export const TEXTS_AGENT = '1.5.0';        // the first agent that does this
+export const textsOld = (rec, origin) => 'The agent on ' + rec.name + ' is older and can’t do this. On the Mac itself, in Terminal: ' + textsSetup(origin);
+export const textsSetup = (origin) => 'curl -fsSLo saints-agent.py ' + origin + '/term/agent.py && python3 saints-agent.py --messages';
+// Only what the agent knows, in the sizes it takes; null for anything else.
+export function textsArgs(a) {
+  const id = (v) => Math.max(0, Math.min(2 ** 48, Math.floor(Number(v)) || 0)), s = (v, n) => String(v == null ? '' : v).slice(0, n), what = s(a.do, 10);
+  if (what === 'status') return { do: what };
+  if (what === 'look') return { do: what, chat: id(a.chat), mark: s(a.mark, 40), wait: Math.max(0, Math.min(25, Number(a.wait) || 0)), limit: Math.min(200, id(a.limit) || 50) };
+  if (what === 'older') return { do: what, chat: id(a.chat), before: s(a.before, 20), limit: Math.min(200, id(a.limit) || 50) };
+  if (what === 'chats') return { do: what, limit: Math.min(300, id(a.limit) || 80) };
+  if (what === 'find') return { do: what, q: s(a.q, 120) };
+  if (what === 'photo') return { do: what, id: id(a.id) };
+  // (One character more than fits, so the Mac says that it's too long instead of sending a part.)
+  if (what === 'send') return { do: what, text: s(a.text, 10001), chat: id(a.chat), to: s(a.to, 120), service: a.service === 'SMS' ? 'SMS' : '', ref: s(a.ref, 64) };
+  return null;
 }
 // Why this computer may not look around for the console, or ''.
 export function lanRefusal(rec, info, ice) {
@@ -267,7 +288,7 @@ async function wispPublic(req, env, url, o) {
 
 // The routes behind the console's sign-in (worker.js checks it first: a
 // verified owner or admin, from the web app or the downloaded file).
-// o: { who, json, audit(entry), safeUrl(url) }
+// o: { who, owner, json, audit(entry), safeUrl(url) }
 export async function termApi(req, env, url, o) {
   const path = url.pathname, json = o.json, kv = env && env.TELEMETRY, me = userKey(o.who);
   if (!env.TERM_HUB) return json({ ok: false, error: 'The terminal is not set up on this Worker (TERM_HUB).' }, 503);
@@ -331,7 +352,9 @@ export async function termApi(req, env, url, o) {
     }
     if (path === '/term/ask' && req.method === 'POST') {
       const op = String(b.op || '');
-      if (!['scan', 'http', 'near', 'sessions', 'info', 'tools', 'plan', 'save', 'wisp', 'wisp-stop'].includes(op)) return json({ ok: false, error: 'unknown op' }, 400);
+      if (!['scan', 'http', 'near', 'sessions', 'info', 'tools', 'plan', 'save', 'wisp', 'wisp-stop', 'messages'].includes(op)) return json({ ok: false, error: 'unknown op' }, 400);
+      // The texts on a Mac are the owner's alone: no admin gets here, not even with a Mac of their own.
+      if (op === 'messages' && !o.owner) return json({ ok: false, ownerOnly: true, error: 'Texts are only for the owner.' }, 403);
       const { rec, online } = await pick(b.agent);
       if (!online) return json({ ok: false, offline: true, error: rec.name + ' isn’t connected. Start the agent there: python3 saints-agent.py' }, 409);
       const args = b.args && typeof b.args === 'object' ? b.args : {};
@@ -342,6 +365,19 @@ export async function termApi(req, env, url, o) {
       }
       if (op === 'http') { let host = ''; try { host = new URL(String(args.url || '')).host; } catch (e) { /* the agent says why */ } await audit('term_lan', host || String(args.url || '').slice(0, 80), { agent: rec.id, method: String(args.method || 'GET').slice(0, 8) }); }
       if (op === 'scan') await audit('term_scan', rec.name, { agent: rec.id });
+      if (op === 'messages') {
+        if (rec.cloud || !/^(macOS|Darwin)/i.test((online.info && online.info.os) || '')) return json({ ok: false, error: 'Texts work only through a Mac: it has the Messages app.' }, 409);
+        if (!atLeast(online.info.v, TEXTS_AGENT)) return json({ ok: false, old: true, error: textsOld(rec, url.origin) }, 409);
+        const q = textsArgs(args);
+        if (!q) return json({ ok: false, error: 'unknown' }, 400);
+        // (That they were opened is in the Audit log, once per visit. Never with whom, or what was said.)
+        if (q.do === 'look' && !q.mark) await audit('term_texts', rec.name, { agent: rec.id });
+        const r = await hub(env, me).fetch('https://hub/ask', { method: 'POST', body: JSON.stringify({ agent: rec.id, op, args: q, wait: q.do === 'send' ? 58000 : 45000 }) });
+        const d = await r.json().catch(() => ({ ok: false, error: 'The computer’s answer was garbled.' }));
+        // (No answer to a text that was to be sent: it may have gone out.)
+        if (q.do === 'send' && !d.ok && !d.offline) d.unsure = d.lost = true;
+        return json(d.ok && d.result && d.result.fail ? { ok: false, ...d.result, error: d.result.fail } : d, r.status);
+      }
       if (op.startsWith('wisp') && !atLeast(online.info && online.info.v, WISP_AGENT)) return json({ ok: false, old: true, error: wispOld(rec, url.origin) }, 409);
       const r = await hub(env, me).fetch('https://hub/ask', { method: 'POST', body: JSON.stringify({ agent: rec.id, op, args, wait: op === 'scan' ? 40000 : op === 'save' ? 60000 : 25000 }) });
       const d = await r.json().catch(() => ({ ok: false, error: 'The computer’s answer was garbled.' }));

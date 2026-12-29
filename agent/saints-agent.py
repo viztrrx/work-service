@@ -24,6 +24,10 @@ it can be used from anywhere; --no-wisp turns that off. It runs until you shut i
 down: closing its terminal doesn't end it, and when it ends by itself (a crash,
 this computer restarted, a newer agent) it is started again.
 
+On a Mac, --messages lets the owner read and send that Mac's own texts from the
+console (iMessage and SMS). It's off until you set it up at the Mac, where macOS
+asks you for two permissions; --messages off removes it.
+
 Needs Python 3.8 or newer and nothing else. Linux, macOS and Raspberry Pi OS
 have real terminals; on Windows install "pywinpty" (pip install pywinpty) for
 one, else you get a simple line-by-line shell.
@@ -42,6 +46,7 @@ import ipaddress
 import json
 import os
 import platform
+import plistlib
 import random
 import re
 import select
@@ -53,14 +58,20 @@ import ssl
 import struct
 import subprocess
 import sys
+import tempfile
 import threading
 import time
+import unicodedata
 import urllib.error
 import urllib.parse
 import urllib.request
 import zlib
+try:
+    import sqlite3
+except ImportError:   # (some small Linux systems; it's for a Mac's messages)
+    sqlite3 = None
 
-VERSION = '1.4.0'
+VERSION = '1.5.0'
 DEFAULT_SERVER = ''
 WINDOWS = os.name == 'nt'
 MAC = sys.platform == 'darwin'
@@ -2160,6 +2171,962 @@ class WispLink:
 
 
 # ---------------------------------------------------------------------------
+# Texts: this Mac's own Messages (iMessage and SMS), for the owner's console
+# ---------------------------------------------------------------------------
+# No Apple developer account and no private Apple service: the Mac keeps every
+# message in a database of its own, and the Messages app sends what a script on
+# the same Mac hands it. macOS asks the person at the Mac for both, once:
+#   Full Disk Access        to read ~/Library/Messages/chat.db
+#   Automation → Messages   to send
+# Those switches belong to a program, so there is one just for this: "Saints
+# Messages", a tiny app compiled on the Mac itself (nothing is downloaded), which
+# macOS starts at login and which runs this file with --messages-serve. It only
+# lists, reads and sends texts, over a socket that only this user can open. So
+# the terminals and the rest of the agent never get Full Disk Access. The app is
+# built once and then left alone: macOS ties the switches to that exact program,
+# and a newer agent only replaces the script it runs.
+# It's off until someone at the Mac runs --messages. The Worker passes the
+# owner's requests on and nobody else's (web/term.js), and keeps nothing of them;
+# neither does this file: no name, number or text is ever printed to the log.
+TEXTS_DIR = '~/Library/Application Support/Saints Messages'
+TEXTS_APP = '~/Applications/Saints Messages.app'
+TEXTS_ID = 'com.saints-service.messages'
+TEXTS_BUILD = '1'               # of the little app; a new number means the switches have to be set again
+TEXTS_DB = '~/Library/Messages/chat.db'
+TEXTS_BOOK = '~/Library/Application Support/AddressBook'
+TEXTS_LONGEST = 10000           # characters in one text to send
+TEXTS_ANSWER = 600 * 1024       # an answer's size: older messages are left for the next page
+OSASCRIPT = '/usr/bin/osascript'
+APPLE_2001 = 978307200          # Apple counts time from 2001
+TAPBACKS = {2000: '\u2764\ufe0f', 2001: '\U0001f44d', 2002: '\U0001f44e', 2003: '\U0001f602', 2004: '\u203c\ufe0f', 2005: '\u2753'}
+NO_DISK = 'macOS doesn’t let Saints Messages read the texts yet. On the Mac: System Settings → Privacy & Security → Full Disk Access, turn on Saints Messages.'
+NO_SEND = 'macOS doesn’t let Saints Messages send yet. On the Mac: System Settings → Privacy & Security → Automation → Saints Messages, turn on Messages.'
+
+# What the Messages app is told. The text comes from a file and everything else
+# as arguments, so nothing anyone writes is ever part of the script.
+TEXTS_SEND = '''
+on run argv
+	set thePhase to "before"
+	try
+		set theText to do shell script "/bin/cat " & quoted form of (item 1 of argv) without altering line endings
+		set theWho to item 2 of argv
+		set theService to item 3 of argv
+		set theIds to {}
+		if (count of argv) > 3 then set theIds to items 4 thru -1 of argv
+		set theWay to ""
+		tell application "Messages"
+			repeat with i from 1 to (count of theIds)
+				set theId to item i of theIds
+				try
+					set theTarget to get chat id theId
+					set theWay to "chat"
+					exit repeat
+				on error theError number theNumber
+					if theNumber is in {-1743, -1712, -600, -609} then error theError number theNumber
+				end try
+			end repeat
+			if theWay is "" then
+				if theWho is "" then error "There is no such conversation." number -1728
+				if theService is "SMS" then
+					set theAccounts to (every account whose service type is SMS)
+				else
+					set theAccounts to (every account whose service type is iMessage)
+				end if
+				if (count of theAccounts) is 0 then error "No account." number 20001
+				set theAccount to item 1 of theAccounts
+				repeat with i from 1 to (count of theAccounts)
+					set isOn to true
+					try
+						set isOn to enabled of (item i of theAccounts)
+					end try
+					if isOn then
+						set theAccount to item i of theAccounts
+						exit repeat
+					end if
+				end repeat
+				set theTarget to participant theWho of theAccount
+				set theWay to "person"
+			end if
+			set thePhase to "after"
+			send theText to theTarget
+		end tell
+		return "ok" & tab & theWay
+	on error theError number theNumber
+		return "error" & tab & thePhase & tab & (my plainNumber(theNumber)) & tab & theError
+	end try
+end run
+
+on plainNumber(n)
+	if n < 0 then return "-" & ((0 - n) as text)
+	return n as text
+end plainNumber
+'''
+TEXTS_ALLOW = 'tell application "Messages" to count accounts'
+
+# The little app: it starts one script and waits for it.
+TEXTS_C = '''#include <errno.h>
+#include <signal.h>
+#include <sys/types.h>
+#include <sys/wait.h>
+#include <unistd.h>
+/* Saints Messages. Made on this Mac by saints-agent.py --messages. macOS gives
+   its permissions to this program, and what it starts works under them. */
+static volatile pid_t kid = 0;
+static void stop(int s) { if (kid > 0) kill(kid, s); }
+int main(void) {
+  signal(SIGTERM, stop); signal(SIGINT, stop); signal(SIGHUP, stop);
+  kid = fork();
+  if (kid < 0) return 71;
+  if (kid == 0) { execl("/bin/sh", "sh", START, (char *)0); _exit(127); }
+  int st = 0;
+  while (waitpid(kid, &st, 0) < 0) if (errno != EINTR) return 1;
+  return WIFEXITED(st) ? WEXITSTATUS(st) : 1;
+}
+'''
+
+
+class TextsError(Exception):
+    def __init__(self, text, **more):
+        super().__init__(text)
+        self.more = more
+
+
+def typed_text(blob):
+    """The text in a message's attributedBody (Apple's typedstream), where newer Macs keep it."""
+    b = bytes(blob or b'')
+    if not b.startswith((b'\x04\x0bstreamtyped', b'\x04\x0btypedstream')):
+        return ''
+    order = 'little' if b[2:3] == b's' else 'big'
+    i = b.find(b'\x01+', 13)
+    if i < 0 or i + 2 >= len(b):
+        return ''
+    n, i = b[i + 2], i + 3
+    if n in (0x81, 0x82):
+        w = 2 if n == 0x81 else 4
+        n, i = int.from_bytes(b[i:i + w], order), i + w
+    elif n >= 0x80:
+        return ''
+    return b[i:i + n].decode('utf-8', 'replace') if i + n <= len(b) else ''
+
+
+def apple_ms(t):
+    t = int(t or 0)
+    return 0 if t <= 0 else int((APPLE_2001 + (t / 1e9 if t > 1e11 else t)) * 1000)
+
+
+def handle_key(h):
+    """One key for a phone number however it's written, or an e-mail address."""
+    h = str(h or '').strip()
+    if '@' in h:
+        return h.lower()
+    d = re.sub(r'\D', '', h)
+    return d[-10:] if len(d) >= 10 else d or h.lower()
+
+
+def handle_say(h):
+    """+15551234567 as people write it."""
+    m = re.fullmatch(r'\+1(\d{3})(\d{3})(\d{4})', str(h or ''))
+    return '+1 (%s) %s-%s' % m.groups() if m else str(h or '')
+
+
+def handle_new(q, american=True):
+    """A number or address someone typed, the way Messages wants it; '' when it's neither."""
+    q = str(q or '').strip()
+    if re.fullmatch(r'[^\s@,;<>"\']+@[^\s@,;<>"\']+\.[A-Za-z]{2,}', q):
+        return q.lower()
+    if not re.fullmatch(r'\+?[\d\s().\-\u00a0]{3,24}', q):
+        return ''
+    d = re.sub(r'\D', '', q)
+    if q.startswith('+'):
+        return '+' + d if 7 <= len(d) <= 15 else ''
+    if american and len(d) == 10:
+        return '+1' + d
+    if american and len(d) == 11 and d[0] == '1':
+        return '+' + d
+    return d if 3 <= len(d) <= 6 else ''   # (a short number, as banks text from; anything longer needs its country)
+
+
+class AddressBook:
+    """The names in this Mac's Contacts, read from their files."""
+
+    def __init__(self, folder):
+        self.folder, self.at, self.people, self.by = os.path.expanduser(folder), 0, [], {}
+        self.lock = threading.Lock()
+
+    def load(self):
+        with self.lock:
+            if self.at and time.time() - self.at < 300:
+                return
+            people = []
+            for d in sorted(glob.glob(os.path.join(glob.escape(self.folder), 'Sources', '*'))) + [self.folder]:
+                files = [(int(m.group(1)), f) for f in glob.glob(os.path.join(glob.escape(d), 'AddressBook-v*.abcddb')) for m in [re.search(r'-v(\d+)\.abcddb$', f)] if m]
+                if files:
+                    try:
+                        people += self.read(max(files)[1])
+                    except sqlite3.Error:
+                        pass   # (then its numbers stay numbers)
+            by = {}
+            for p in people:
+                for h in p['handles']:
+                    by.setdefault(handle_key(h), p)
+            self.people, self.by, self.at = people, by, time.time()
+
+    @staticmethod
+    def read(path):
+        con = sqlite3.connect('file:%s?mode=ro' % urllib.parse.quote(path), uri=True, timeout=1)
+        try:
+            cols = {r[1] for r in con.execute('PRAGMA table_info(ZABCDRECORD)')}
+            col = lambda c: c if c in cols else "''"   # noqa: E731
+            out = {}
+            for pk, nick, first, last, org in con.execute('SELECT Z_PK, %s, %s, %s, %s FROM ZABCDRECORD' % tuple(col(c) for c in ('ZNICKNAME', 'ZFIRSTNAME', 'ZLASTNAME', 'ZORGANIZATION'))):
+                full = ' '.join(x.strip() for x in (first, last) if x and x.strip())
+                name = full or (nick or '').strip() or (org or '').strip()
+                if name:
+                    out[pk] = {'name': name[:80], 'nick': (nick or '').strip()[:80], 'handles': []}
+            for table, what in (('ZABCDPHONENUMBER', 'ZFULLNUMBER'), ('ZABCDEMAILADDRESS', 'ZADDRESS')):
+                for pk, h in con.execute('SELECT ZOWNER, %s FROM %s' % (what, table)):
+                    if pk in out and h and str(h).strip():
+                        out[pk]['handles'].append(str(h).strip())
+            return [p for p in out.values() if p['handles']]
+        finally:
+            con.close()
+
+    def person(self, handle):
+        self.load()
+        return self.by.get(handle_key(handle))
+
+    def find(self, q):
+        self.load()
+        w = q.strip().lower()
+        return [p for p in self.people if w and (w in p['name'].lower() or w in p['nick'].lower())]
+
+
+class Texts:
+    """This Mac's texts: a list of conversations, what's in one, and sending. The database is only ever read."""
+
+    def __init__(self, db=TEXTS_DB, book=TEXTS_BOOK):
+        self.path, self.book = os.path.expanduser(db), AddressBook(book)
+        self.lock, self.sending, self.sent = threading.Lock(), threading.Lock(), {}
+        self.american = None
+
+    # -- the database --
+    def open(self):
+        try:
+            with open(self.path, 'rb') as f:
+                f.read(16)
+        except FileNotFoundError:
+            raise TextsError('There are no messages on this Mac. Open the Messages app there and sign in with your Apple Account.', need='messages')
+        except OSError:
+            raise TextsError(NO_DISK, need='disk')
+        try:
+            con = sqlite3.connect('file:%s?mode=ro' % urllib.parse.quote(self.path), uri=True, timeout=3)
+            con.row_factory = sqlite3.Row
+            con.execute('SELECT MAX(ROWID) FROM message').fetchone()
+            return con
+        except sqlite3.Error as e:
+            raise TextsError(NO_DISK if 'authoriz' in str(e) or 'unable to open' in str(e) else 'The Mac’s message database can’t be read: %s' % e, need='disk')
+
+    @staticmethod
+    def cols(con, table):
+        return {r[1] for r in con.execute('PRAGMA table_info(%s)' % table)}
+
+    def name(self, handle):
+        p = self.book.person(handle)
+        return p['name'] if p else handle_say(handle)
+
+    def key(self, handle):
+        # One conversation per person, as in Messages: iMessage and SMS, number and e-mail address together.
+        p = self.book.person(handle)
+        return 'p:%s:%s' % (p['name'].lower(), handle_key(p['handles'][0])) if p else 'h:' + handle_key(handle)
+
+    def rooms(self, con):
+        """Every chat row, with who's in it. Chats with the same person share a key, and a
+        home: the id that conversation has here, whichever of its rows was used last."""
+        who, homes = {}, {}
+        for cid, h in con.execute('SELECT j.chat_id, h.id FROM chat_handle_join j JOIN handle h ON h.ROWID = j.handle_id ORDER BY h.ROWID'):
+            if h not in who.setdefault(cid, []):
+                who[cid].append(h)
+        rooms = {}
+        junk = 'is_filtered = 2' if 'is_filtered' in self.cols(con, 'chat') else '0'
+        for r in con.execute('SELECT ROWID AS id, guid, style, chat_identifier AS ident, service_name AS service, display_name AS title, %s AS junk FROM chat ORDER BY ROWID' % junk):
+            group = r['style'] == 43
+            people = who.get(r['id']) or ([] if group else [r['ident'] or ''])
+            rooms[r['id']] = {'id': r['id'], 'guid': r['guid'] or '', 'ident': r['ident'] or '', 'service': r['service'] or '', 'title': (r['title'] or '').strip(), 'group': group, 'who': people, 'junk': bool(r['junk']),
+                              'key': 'g:%d' % r['id'] if group else self.key(people[0])}
+            rooms[r['id']]['home'] = homes.setdefault(rooms[r['id']]['key'], r['id'])
+        return rooms
+
+    def called(self, room):
+        if not room['group']:
+            return self.name(room['who'][0])
+        if room['title']:
+            return room['title'][:80]
+        names = [self.name(h).split(' ')[0] if self.book.person(h) else self.name(h) for h in room['who']]
+        return (', '.join(names[:4]) + (' and %d more' % (len(names) - 4) if len(names) > 4 else '')) or 'Group'
+
+    def chats(self, con=None, limit=80):
+        own = con is None
+        con = con or self.open()
+        try:
+            rooms, limit = self.rooms(con), max(1, min(300, int(limit or 80)))
+            unread = dict(con.execute('SELECT j.chat_id, COUNT(*) FROM message m JOIN chat_message_join j ON j.message_id = m.ROWID WHERE m.is_read = 0 AND m.is_from_me = 0 AND m.item_type = 0 GROUP BY j.chat_id'))
+            out, seen = [], {}
+            for r in con.execute('SELECT chat_id, MAX(message_date) AS at, message_id AS mid FROM chat_message_join GROUP BY chat_id ORDER BY at DESC LIMIT ?', (limit * 3,)):
+                room = rooms.get(r['chat_id'])
+                if not room or room['junk']:
+                    continue
+                if room['key'] in seen:
+                    seen[room['key']]['unread'] += unread.get(room['id'], 0)
+                    continue
+                if len(out) >= limit:
+                    continue
+                c = {'id': room['home'], 'name': self.called(room), 'group': room['group'], 'who': [handle_say(h) for h in room['who'][:20]], 'service': room['service'], 'titled': bool(room['title']),
+                     'at': apple_ms(r['at']), 'unread': unread.get(room['id'], 0), 'last': self.preview(con, r['mid'], room)}
+                seen[room['key']] = c
+                out.append(c)
+            return out
+        finally:
+            if own:
+                con.close()
+
+    def preview(self, con, mid, room):
+        gone = ' OR '.join('m.%s > 0' % c for c in ('date_retracted', 'date_edited') if c in self.cols(con, 'message')) or '0'
+        m = con.execute('SELECT m.text, m.attributedBody AS body, m.is_from_me AS me, m.cache_has_attachments AS files, h.id AS who, (%s) AS gone FROM message m LEFT JOIN handle h ON h.ROWID = m.handle_id WHERE m.ROWID = ?' % gone, (mid,)).fetchone()
+        if not m:
+            return {'text': '', 'me': False}
+        text = self.said(m['text'], m['body'])
+        return {'text': re.sub(r'\s+', ' ', text)[:140] or ('Attachment' if m['files'] else 'Unsent message' if m['gone'] else 'App message'), 'me': bool(m['me']),
+                **({'from': self.name(m['who']).split(' ')[0]} if room['group'] and not m['me'] and m['who'] else {})}
+
+    @staticmethod
+    def said(text, body):
+        return (text or typed_text(body)).replace('\ufffc', '').replace('\r', '\n').strip('\n')
+
+    def same(self, con, chat):
+        """The conversation's row that was used last, and all of its rows."""
+        rooms = self.rooms(con)
+        room = rooms.get(int(chat or 0))
+        if not room:
+            raise TextsError('That conversation isn’t on the Mac any more.')
+        all_ = [r for r in rooms.values() if r['key'] == room['key']]
+        if len(all_) > 1:
+            last = con.execute('SELECT chat_id FROM chat_message_join WHERE chat_id IN (%s) ORDER BY message_date DESC LIMIT 1' % ','.join('?' * len(all_)), [r['id'] for r in all_]).fetchone()
+            room = rooms[last[0]] if last else room
+        return room, all_
+
+    WANT = ('guid', 'text', 'attributedBody', 'service', 'error', 'is_sent', 'is_delivered', 'date_delivered', 'date_read', 'date_edited', 'date_retracted', 'schedule_type', 'thread_originator_guid')
+
+    def rows(self, con, where, args, order, limit):
+        have = self.cols(con, 'message')
+        pick = ', '.join('m.%s' % c if c in have else 'NULL AS %s' % c for c in self.WANT)
+        return con.execute('SELECT m.ROWID AS id, m.date, m.is_from_me AS me, h.id AS who, %s FROM message m %s ORDER BY %s LIMIT ?' % (pick, where, order), (*args, limit)).fetchall()
+
+    def read(self, chat, before='', limit=50, con=None):
+        own = con is None
+        con = con or self.open()
+        try:
+            room, all_ = self.same(con, chat)
+            limit = max(1, min(200, int(limit or 50)))
+            ids, before = [r['id'] for r in all_], str(before or '')
+            cut = before if re.fullmatch(r'\d{1,20}', before) else ''
+            rows = self.rows(con, 'JOIN chat_message_join j ON j.message_id = m.ROWID LEFT JOIN handle h ON h.ROWID = m.handle_id WHERE j.chat_id IN (%s) AND m.item_type = 0 '
+                             'AND COALESCE(m.associated_message_type, 0) < 1000%s' % (','.join('?' * len(ids)), ' AND j.message_date < ?' if cut else ''),
+                             (*ids, *([int(cut)] if cut else [])), 'j.message_date DESC, m.ROWID DESC', limit)
+            taps, files = self.taps(con, [r['guid'] for r in rows]), self.files(con, [r['id'] for r in rows])
+            quotes = self.quotes(con, [r['thread_originator_guid'] for r in rows if r['thread_originator_guid']])
+            out, size, more = [], 0, len(rows) == limit
+            for r in rows:   # (the newest first: what doesn't fit is older)
+                m = self.message(r, room, files.get(r['id']), taps.get(r['guid']), quotes)
+                size += len(json.dumps(m))
+                if out and size > TEXTS_ANSWER:
+                    more = True
+                    break
+                out.append(m)
+            kept = rows[:len(out)]
+            return {'chat': {'id': room['home'], 'name': self.called(room), 'group': room['group'], 'who': [{'name': self.name(h), 'handle': handle_say(h)} for h in room['who'][:40]],
+                             'service': room['service']}, 'messages': out[::-1], 'before': str(kept[-1]['date']) if kept and more else ''}
+        finally:
+            if own:
+                con.close()
+
+    def message(self, r, room, files=None, taps=None, quotes=None):
+        text = self.said(r['text'], r['attributedBody'])
+        m = {'id': r['id'], 'at': apple_ms(r['date']), 'me': bool(r['me']), 'text': text[:20000], 'service': r['service'] or ''}
+        if room['group'] and not r['me']:
+            m['from'] = self.name(r['who']) if r['who'] else ''
+        if files:
+            m['files'] = files
+        if taps:
+            m['taps'] = taps
+        if r['thread_originator_guid'] and quotes and quotes.get(r['thread_originator_guid']):
+            m['reply'] = quotes[r['thread_originator_guid']]
+        if r['date_retracted'] or (r['date_edited'] and not text and not files):
+            m.update(gone=True, text='')
+        elif r['date_edited']:
+            m['edited'] = True
+        if not text and not files and not m.get('gone'):
+            m['odd'] = True   # (an app's own message: a game, Apple Pay …)
+        if r['me']:
+            m['state'] = 'failed' if r['error'] else 'read' if r['date_read'] else 'delivered' if r['is_delivered'] or r['date_delivered'] else 'sent' if r['is_sent'] else 'later' if r['schedule_type'] == 2 else 'sending'
+            if r['error']:
+                m['error'] = int(r['error'])
+        return m
+
+    def taps(self, con, guids):
+        """Tapbacks on these messages: [{e: '❤️', from: 'Mom'}], the ones taken back left out."""
+        forms = {f + g: g for g in guids if g for f in ('p:0/', 'p:1/', 'p:2/', 'bp:', '')}
+        out, keys = {}, list(forms)
+        emoji = 'm.associated_message_emoji' if 'associated_message_emoji' in self.cols(con, 'message') else 'NULL'
+        for i in range(0, len(keys), 800):
+            part = keys[i:i + 800]
+            for on, kind, me, who, e in con.execute('SELECT m.associated_message_guid, m.associated_message_type, m.is_from_me, h.id, %s FROM message m LEFT JOIN handle h ON h.ROWID = m.handle_id '
+                                                    'WHERE m.associated_message_guid IN (%s) ORDER BY m.date' % (emoji, ','.join('?' * len(part))), part):
+                if kind != 1000 and not 2000 <= (kind or 0) <= 3999:   # (1000: a sticker put on it; 4000: a poll's votes)
+                    continue
+                mine = out.setdefault(forms[on], {})
+                by = 'You' if me else self.name(who) if who else ''
+                if kind >= 3000:
+                    mine.pop(by, None)
+                else:
+                    mine[by] = TAPBACKS.get(kind) or (e or '')[:16] or '\u2728'
+        return {g: [{'e': e, 'from': by} for by, e in t.items()] for g, t in out.items() if t}
+
+    def quotes(self, con, guids):
+        out, guids = {}, list(dict.fromkeys(guids))[:200]
+        if guids:
+            for g, text, body in con.execute('SELECT guid, text, attributedBody FROM message WHERE guid IN (%s)' % ','.join('?' * len(guids)), guids):
+                out[g] = re.sub(r'\s+', ' ', self.said(text, body))[:120] or 'Attachment'
+        return out
+
+    def files(self, con, ids):
+        out = {}
+        if ids:
+            hide = 'a.hide_attachment' if 'hide_attachment' in self.cols(con, 'attachment') else '0'
+            for mid, aid, name, path, mime, size, hidden in con.execute('SELECT j.message_id, a.ROWID, a.transfer_name, a.filename, a.mime_type, a.total_bytes, %s FROM message_attachment_join j JOIN attachment a ON a.ROWID = j.attachment_id '
+                                                                        'WHERE j.message_id IN (%s) ORDER BY a.ROWID' % (hide, ','.join('?' * len(ids))), ids):
+                name = name or os.path.basename(path or '') or 'file'
+                if hidden or name.endswith('.pluginPayloadAttachment'):
+                    continue
+                kind = (mime or '').split('/')[0]
+                out.setdefault(mid, []).append({'id': aid, 'name': name[:120], 'kind': kind if kind in ('image', 'video', 'audio') else 'file', 'size': int(size or 0)})
+        return out
+
+    def photo(self, aid):
+        """A picture someone sent, made small enough for the console."""
+        con = self.open()
+        try:
+            r = con.execute('SELECT filename, mime_type FROM attachment WHERE ROWID = ?', (int(aid or 0),)).fetchone()
+        finally:
+            con.close()
+        if not r or not str(r['mime_type'] or '').startswith('image/'):
+            raise TextsError('That isn’t a picture.')
+        path, home = os.path.realpath(os.path.expanduser(r['filename'] or '')), os.path.realpath(os.path.dirname(self.path))
+        if not path.startswith(home + os.sep) or os.path.dirname(path) == home:   # (a folder in there: not the database beside them)
+            raise TextsError('That picture isn’t with the Mac’s messages.')
+        if not os.path.isfile(path):
+            raise TextsError('That picture is only in iCloud: open the conversation on the Mac once, and it comes.')
+        with tempfile.TemporaryDirectory(prefix='saints-') as tmp:
+            for side, quality in ((1400, 70), (900, 55), (500, 45)):
+                small = os.path.join(tmp, '%d.jpg' % side)
+                try:
+                    subprocess.run(['/usr/bin/sips', '-s', 'format', 'jpeg', '-s', 'formatOptions', str(quality), '-Z', str(side), path, '--out', small], capture_output=True, timeout=25, stdin=subprocess.DEVNULL)
+                except (OSError, subprocess.TimeoutExpired):
+                    break
+                if os.path.isfile(small) and os.path.getsize(small) <= 450 * 1024:
+                    with open(small, 'rb') as f:
+                        return {'type': 'image/jpeg', 'data': base64.b64encode(f.read()).decode()}
+        raise TextsError('The Mac couldn’t make that picture small enough to show.')
+
+    # -- what's new --
+    def marks(self, con, ids):
+        """Changes when a message comes or goes, or when one in this conversation is delivered, read, edited or gets a tapback."""
+        top = con.execute('SELECT MAX(ROWID) FROM message').fetchone()[0] or 0
+        sig = [top, con.execute('SELECT COUNT(*) FROM message WHERE is_read = 0 AND is_from_me = 0 AND item_type = 0').fetchone()[0]]
+        if ids:
+            for r in self.rows(con, 'JOIN chat_message_join j ON j.message_id = m.ROWID LEFT JOIN handle h ON h.ROWID = m.handle_id WHERE j.chat_id IN (%s)' % ','.join('?' * len(ids)), ids, 'j.message_date DESC', 25):
+                sig.append((r['id'], r['error'], r['is_sent'], r['is_delivered'], bool(r['date_read']), r['date_edited'], r['date_retracted']))
+        return hashlib.sha256(repr([tuple(x) if isinstance(x, tuple) else x for x in sig]).encode()).hexdigest()[:24]
+
+    def look(self, chat=0, mark='', wait=0, limit=50):
+        """The list and one conversation; with a mark from last time, only once something changed (or nothing, after a while)."""
+        until = time.time() + max(0, min(25, float(wait or 0)))
+        con = self.open()
+        try:
+            ids = [r['id'] for r in self.same(con, chat)[1]] if chat else []
+            while True:
+                now = self.marks(con, ids)
+                if now != mark:
+                    return {'mark': now, 'chats': self.chats(con), **({'open': self.read(chat, limit=limit, con=con)} if chat else {})}
+                if time.time() >= until:
+                    return {'mark': now, 'same': True}
+                time.sleep(0.7)
+        finally:
+            con.close()
+
+    # -- who's meant --
+    def find(self, q, con=None):
+        """Conversations and people whose name, number or address this could be: the best first."""
+        q = str(q or '').strip()
+        if not q:
+            return []
+        w, key, out, seen = q.lower(), handle_key(q), [], set()
+        for c in self.chats(con, 300):
+            keys = {handle_key(h) for h in c['who']}
+            nick = '' if c['group'] else (self.book.person(c['who'][0]) or {}).get('nick', '').lower()
+            rank = self.rank(w, c['name'].lower(), nick, not c['group'] and key in keys and len(key) > 2)
+            if c['group'] and rank and not c['titled']:   # (a group that's only called by who's in it)
+                rank = max(rank, 4)
+            if rank < 9:
+                out.append((rank, {'chat': c['id'], 'name': c['name'], 'group': c['group'], 'who': c['who'], 'at': c['at']}))
+                if not c['group']:
+                    seen |= keys | {handle_key(h) for h in (self.book.person(c['who'][0]) or {}).get('handles', [])}
+        for p in self.book.find(q):
+            n = p['name'].lower()
+            fresh = [h for h in p['handles'] if handle_key(h) not in seen]
+            if len(fresh) == len(p['handles']):
+                to = next((x for x in (handle_new(h, self.us()) for h in fresh) if x), '')
+                if to:
+                    out.append((self.rank(w, n, p['nick'].lower()), {'to': to, 'name': p['name'], 'group': False, 'who': [handle_say(to)], 'at': 0}))
+        to = handle_new(q, self.us())
+        if to and handle_key(to) not in seen:
+            out.append((0, {'to': to, 'name': self.name(to), 'group': False, 'who': [handle_say(to)], 'at': 0}))
+        out.sort(key=lambda x: (x[0], -x[1]['at']))
+        first = sum(1 for rank, _ in out if rank <= 1) == 1   # (the only one with that first name)
+        return [dict(x, sure=rank == 0 or (rank == 1 and first), exact=rank == 0) for rank, x in out[:12]]
+
+    @staticmethod
+    def rank(w, name, nick, same=False):
+        return (0 if same or w in (name, nick) else 1 if name.split(' ')[0] == w else 2 if name.startswith(w) or nick.startswith(w)
+                else 3 if re.search(r'(^|[\s,])' + re.escape(w), name) else 5 if w in name or w in nick else 9)
+
+    def us(self):
+        if self.american is None:
+            here = run_quiet(['defaults', 'read', '-g', 'AppleLocale']).strip()
+            self.american = not here or bool(re.search(r'_(US|CA|PR)', here))
+        return self.american
+
+    # -- sending --
+    def send(self, text, chat=0, to='', service='', ref=''):
+        text = str(text or '').replace('\r\n', '\n').replace('\r', '\n').replace('\x00', '').strip('\n')
+        if not text.strip():
+            raise TextsError('There’s nothing to send.')
+        if len(text) > TEXTS_LONGEST:
+            raise TextsError('That’s %d characters; one text can have %d.' % (len(text), TEXTS_LONGEST))
+        ref = str(ref or '')[:64]
+        with self.sending:
+            for k in [k for k, v in self.sent.items() if time.time() - v[0] > 6 * 3600]:
+                del self.sent[k]
+            if ref and ref in self.sent:   # (asked twice, because the first answer got lost: it isn't sent twice)
+                if isinstance(self.sent[ref][1], TextsError):
+                    raise self.sent[ref][1]
+                return self.sent[ref][1]
+            try:
+                r = self.send_now(text, chat, to, 'SMS' if str(service).upper() == 'SMS' else '')
+            except TextsError as e:
+                if ref and e.more.get('unsure'):
+                    self.sent[ref] = (time.time(), e)
+                raise
+            if ref:
+                self.sent[ref] = (time.time(), r)
+            return r
+
+    def send_now(self, text, chat, to, service):
+        con = self.open()
+        try:
+            room, ids, who = None, [], ''
+            if chat:
+                room, all_ = self.same(con, chat)
+                if service == 'SMS' and not room['group']:
+                    room = next((r for r in all_ if r['service'] == 'SMS'), dict(room, guid='', service='SMS'))
+                # (macOS 26 keeps "any;-;+1555…", an address its own Messages may not know. And what
+                # isn't found was surely not sent, so the next one may be tried.)
+                kind = room['guid'].split(';', 1)
+                ids = [g for g in dict.fromkeys([room['guid'], *(('%s;%s' % (room['service'] or 'iMessage', kind[1]),) if len(kind) == 2 and kind[0] == 'any' else ())]) if g]
+                who, service = '' if room['group'] else room['who'][0], room['service'] or 'iMessage'
+                rows = [r['id'] for r in all_]
+            else:
+                who = handle_new(to, self.us())
+                if not who:
+                    raise TextsError('“%s” isn’t a phone number or an e-mail address. A number from another country needs its code, like +44 …' % str(to)[:60])
+                service, rows = service or 'iMessage', []
+            before = con.execute('SELECT MAX(ROWID) FROM message').fetchone()[0] or 0
+            self.tell(text, who, 'SMS' if service in ('SMS', 'RCS') else 'iMessage', ids)
+            # It counts as sent when it's in the Mac's own list of messages.
+            until, found = time.time() + 9, None
+            while time.time() < until:
+                found = self.landed(con, before, rows, who, text)
+                if found and (found['error'] or found['is_sent'] or found['is_delivered']):
+                    break
+                time.sleep(0.4)
+            if not found:
+                raise TextsError('Messages took it, but it isn’t in the conversation yet. Look on the Mac or your phone before you send it again.', unsure=True)
+            at = con.execute('SELECT chat_id FROM chat_message_join WHERE message_id = ?', (found['id'],)).fetchone()
+            here = room or (self.rooms(con).get(at[0]) if at else None) or {'group': False, 'home': 0}
+            return {'message': self.message(found, here), 'chat': here['home']}
+        finally:
+            con.close()
+
+    def landed(self, con, before, rows, who, text):
+        new = self.rows(con, 'LEFT JOIN handle h ON h.ROWID = m.handle_id WHERE m.ROWID > ? AND m.is_from_me = 1 AND m.item_type = 0 AND COALESCE(m.associated_message_type, 0) = 0', (before,), 'm.ROWID', 40)
+        plain = lambda s: re.sub(r'\s+', ' ', unicodedata.normalize('NFC', s)).strip()   # noqa: E731
+        for r in new:   # (in the right conversation: macOS 26 sometimes writes a row that's in none, and sends nothing)
+            if plain(self.said(r['text'], r['attributedBody'])) == plain(text):
+                for cid, ident, style in con.execute('SELECT c.ROWID, c.chat_identifier, c.style FROM chat_message_join j JOIN chat c ON c.ROWID = j.chat_id WHERE j.message_id = ?', (r['id'],)):
+                    if cid in rows or (who and style != 43 and handle_key(ident) == handle_key(who)):
+                        return r
+        return None
+
+    def tell(self, text, who, service, ids):
+        with tempfile.TemporaryDirectory(prefix='saints-') as tmp:   # (readable by this user only)
+            f = os.path.join(tmp, 'text')
+            with open(f, 'w', encoding='utf-8', newline='') as out:
+                out.write(text)
+            try:
+                r = subprocess.run([OSASCRIPT, '-e', TEXTS_SEND, f, who, service, *ids], capture_output=True, text=True, errors='replace', timeout=40, stdin=subprocess.DEVNULL)
+            except subprocess.TimeoutExpired:
+                raise TextsError('The Messages app on the Mac didn’t answer. If the Mac asks on its screen whether Saints Messages may control Messages, press Allow there. Look at the conversation before you send it again.', unsure=True)
+        said = (r.stdout or '').strip('\n').split('\t')
+        if said[0] == 'ok':
+            return
+        phase, n = (said[1], said[2]) if said[0] == 'error' and len(said) > 2 else ('before', (re.search(r'\((-?\d+)\)\s*$', r.stderr or '') or [0, ''])[1])
+        if n == '-1743':
+            raise TextsError(NO_SEND, need='send')
+        if n == '20001':
+            raise TextsError('This Mac can’t send SMS yet. On your iPhone: Settings → Apps → Messages → Text Message Forwarding, turn this Mac on.' if service == 'SMS'
+                             else 'iMessage isn’t signed in on this Mac: open Messages there → Settings → iMessage.', need='account')
+        if n == '-1728':
+            raise TextsError('The Messages app doesn’t find that conversation. Open it on the Mac once, then try again.')
+        raise TextsError('The Messages app didn’t send it%s.%s' % (' (error %s)' % n if n else '', ' Look at the conversation before you send it again.' if phase == 'after' else ''), unsure=phase == 'after')
+
+    def allow(self):
+        """Asks macOS for the permission to send: the question comes up on the Mac's screen."""
+        try:
+            r = subprocess.run([OSASCRIPT, '-e', TEXTS_ALLOW], capture_output=True, text=True, errors='replace', timeout=170, stdin=subprocess.DEVNULL)
+        except subprocess.TimeoutExpired:
+            return {'send': False, 'waiting': True}
+        return {'send': r.returncode == 0, **({} if r.returncode == 0 else {'why': NO_SEND if '-1743' in r.stderr else (r.stderr or '').strip()[-200:]})}
+
+    # -- one request --
+    def do(self, q):
+        what = str(q.get('do') or 'look')
+        if what == 'status':
+            try:
+                self.open().close()
+                return {'on': True, 'read': True, 'v': VERSION}
+            except TextsError as e:
+                return {'on': True, 'read': False, 'why': str(e), 'need': e.more.get('need', ''), 'v': VERSION}
+        if what == 'look':
+            return self.look(int(q.get('chat') or 0), str(q.get('mark') or ''), q.get('wait'), q.get('limit') or 50)
+        if what == 'older':
+            return self.read(int(q.get('chat') or 0), q.get('before'), q.get('limit') or 50)
+        if what == 'chats':
+            return {'chats': self.chats(limit=q.get('limit') or 80)}
+        if what == 'find':
+            return {'found': self.find(str(q.get('q') or '')[:120])}
+        if what == 'send':
+            return self.send(q.get('text'), int(q.get('chat') or 0), q.get('to') or '', q.get('service') or '', q.get('ref'))
+        if what == 'photo':
+            return self.photo(q.get('id'))
+        raise TextsError('unknown')
+
+
+def texts_socket():
+    return os.path.join(os.path.expanduser(TEXTS_DIR), 'socket')
+
+
+def texts_serve():
+    """Runs inside the little app, with its permissions: answers one request per connection."""
+    folder, path = os.path.expanduser(TEXTS_DIR), texts_socket()
+    os.makedirs(folder, mode=0o700, exist_ok=True)
+    os.chmod(folder, 0o700)
+    mom, texts = os.getppid(), Texts()
+    if os.path.exists(path):
+        os.remove(path)
+    old = os.umask(0o177)
+    srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    try:
+        srv.bind(path)
+    finally:
+        os.umask(old)
+    srv.listen(16)
+    srv.settimeout(3)
+
+    def one(c):
+        blind = False
+        try:
+            c.settimeout(10)
+            raw = b''
+            while not raw.endswith(b'\n') and len(raw) < 1 << 20:
+                part = c.recv(65536)
+                if not part:
+                    break
+                raw += part
+            q = json.loads(raw.decode('utf-8'))
+            try:
+                a = {'ok': True, 'result': texts.allow() if q.get('do') == 'allow' else texts.do(q)}
+                blind = q.get('do') == 'status' and a['result'].get('need') == 'disk'
+            except TextsError as e:
+                a = {'ok': False, 'error': str(e), **e.more}
+                blind = e.more.get('need') == 'disk'
+            except Exception as e:  # noqa: BLE001 (it goes back as text; the log gets nothing of it)
+                a = {'ok': False, 'error': 'The Mac couldn’t do that: %s' % (str(e)[:200] or e.__class__.__name__)}
+            c.settimeout(20)
+            c.sendall(json.dumps(a).encode() + b'\n')
+        except (OSError, ValueError):
+            pass
+        finally:
+            c.close()
+        if blind:   # macOS looks at that switch when a program starts: this one starts again (launchd does it)
+            os._exit(3)
+
+    log('messages: ready')
+    try:
+        texts.open().close()   # (asking once puts the app in the list in System Settings)
+    except TextsError as e:
+        log('messages: %s' % e)
+    while os.getppid() == mom:
+        try:
+            c, _ = srv.accept()
+        except socket.timeout:
+            continue
+        threading.Thread(target=one, args=(c,), daemon=True).start()
+    return 0
+
+
+def texts_ask(q, timeout=60):
+    """A request to the little app, from the agent or from the command line here."""
+    if not MAC:
+        raise TextsError('Texts work only through a Mac: it has the Messages app.', need='mac')
+    c = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    try:
+        c.settimeout(5)
+        until = time.time() + 8
+        while True:   # (it may be starting again just now)
+            try:
+                c.connect(texts_socket())
+                break
+            except OSError:
+                if not os.path.exists(os.path.expanduser(TEXTS_APP)):
+                    raise TextsError('Texts aren’t set up on this Mac yet.', need='setup')
+                if time.time() > until:
+                    raise TextsError('Saints Messages isn’t running on the Mac. Run the set-up there again.', need='setup')
+                time.sleep(0.5)
+                c.close()
+                c = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+                c.settimeout(5)
+        c.sendall(json.dumps(q).encode() + b'\n')
+        c.settimeout(timeout)
+        raw = b''
+        while not raw.endswith(b'\n'):
+            part = c.recv(1 << 18)
+            if not part:
+                break
+            raw += part
+        a = json.loads(raw.decode('utf-8'))
+    except socket.timeout:
+        raise TextsError('The Mac didn’t answer in time.', unsure=q.get('do') == 'send')
+    except (OSError, ValueError):
+        raise TextsError('Saints Messages stopped while it was answering.', unsure=q.get('do') == 'send')
+    finally:
+        c.close()
+    if not a.get('ok'):
+        raise TextsError(a.get('error') or 'It didn’t work.', **{k: v for k, v in a.items() if k not in ('ok', 'error')})
+    return a['result']
+
+
+# -- setting it up on the Mac --
+def texts_plist():
+    return os.path.expanduser('~/Library/LaunchAgents/%s.plist' % TEXTS_ID)
+
+
+def texts_built():
+    try:
+        with open(os.path.join(os.path.expanduser(TEXTS_APP), 'Contents', 'Info.plist'), 'rb') as f:
+            return plistlib.load(f).get('CFBundleVersion') == TEXTS_BUILD and os.access(os.path.join(os.path.expanduser(TEXTS_APP), 'Contents', 'MacOS', 'saints-messages'), os.X_OK)
+    except (OSError, ValueError, plistlib.InvalidFileException):
+        return False
+
+
+def texts_build():
+    """Compiles and signs the little app. False when Apple's (free) Command Line Tools aren't there."""
+    if not run_quiet(['xcode-select', '-p']).strip():
+        return False
+    app, start = os.path.expanduser(TEXTS_APP), os.path.join(os.path.expanduser(TEXTS_DIR), 'start')
+    shutil.rmtree(app, ignore_errors=True)
+    os.makedirs(os.path.join(app, 'Contents', 'MacOS'))
+    with open(os.path.join(app, 'Contents', 'Info.plist'), 'wb') as f:
+        plistlib.dump({'CFBundleIdentifier': TEXTS_ID, 'CFBundleName': 'Saints Messages', 'CFBundleDisplayName': 'Saints Messages', 'CFBundleExecutable': 'saints-messages',
+                       'CFBundlePackageType': 'APPL', 'CFBundleInfoDictionaryVersion': '6.0', 'CFBundleShortVersionString': '1.0', 'CFBundleVersion': TEXTS_BUILD, 'LSUIElement': True,
+                       'LSMinimumSystemVersion': '11.0', 'NSAppleEventsUsageDescription': 'It sends the texts you write in your Saints Service console.'}, f)
+    with tempfile.TemporaryDirectory(prefix='saints-') as tmp:
+        src = os.path.join(tmp, 'saints-messages.c')
+        with open(src, 'w', encoding='utf-8') as f:
+            f.write('#define START "%s"\n%s' % (re.sub(r'([\\"])', r'\\\1', start).replace('??', '?\\?'), TEXTS_C))
+        r = subprocess.run(['cc', '-O2', '-o', os.path.join(app, 'Contents', 'MacOS', 'saints-messages'), src], capture_output=True, text=True, errors='replace')
+    if r.returncode:
+        raise TextsError('The little app couldn’t be compiled: %s' % (r.stderr or '').strip()[-400:])
+    r = subprocess.run(['codesign', '--force', '--sign', '-', '--identifier', TEXTS_ID, app], capture_output=True, text=True, errors='replace')
+    if r.returncode:
+        raise TextsError('The little app couldn’t be signed: %s' % (r.stderr or '').strip()[-400:])
+    return True
+
+
+def texts_refresh():
+    """The script the little app runs: this version of it. The app itself stays as it is."""
+    folder = os.path.expanduser(TEXTS_DIR)
+    os.makedirs(folder, mode=0o700, exist_ok=True)
+    os.chmod(folder, 0o700)
+    copy, me = os.path.join(folder, 'saints-messages.py'), os.path.abspath(sys.argv[0])
+    if not (os.path.exists(copy) and os.path.samefile(me, copy)):
+        shutil.copyfile(me, copy)
+    with open(os.path.join(folder, 'start'), 'w', encoding='utf-8') as f:
+        f.write('exec %s %s --messages-serve\n' % (shlex.quote(sys.executable), shlex.quote(copy)))
+    plist = texts_plist()
+    os.makedirs(os.path.dirname(plist), exist_ok=True)
+    with open(plist, 'wb') as f:
+        plistlib.dump({'Label': TEXTS_ID, 'ProgramArguments': [os.path.join(os.path.expanduser(TEXTS_APP), 'Contents', 'MacOS', 'saints-messages')], 'RunAtLoad': True, 'KeepAlive': True,
+                       'ThrottleInterval': 3, 'ProcessType': 'Interactive', 'StandardOutPath': '/tmp/saints-messages.log', 'StandardErrorPath': '/tmp/saints-messages.log'}, f)
+    subprocess.run(['launchctl', 'unload', plist], capture_output=True)
+    subprocess.run(['launchctl', 'load', '-w', plist], capture_output=True)
+
+
+def texts_until(q, good, minutes, say=''):
+    """Asks again until the answer is good; the person is pressing switches meanwhile."""
+    until, dots = time.time() + minutes * 60, False
+    while time.time() < until:
+        try:
+            r = texts_ask(q, 180)
+        except TextsError as e:
+            r = {'why': str(e)}
+        if good(r):
+            return r
+        if say and not dots:
+            log(say)
+            dots = True
+        time.sleep(2)
+    return None
+
+
+def texts_on(cfg_path):
+    if not MAC:
+        log('texts work only through a Mac: it has the Messages app')
+        return 1
+    if not os.path.isdir(os.path.dirname(os.path.expanduser(TEXTS_DB))):
+        log('there are no messages on this Mac yet: open the Messages app, sign in with your Apple Account, then run this again')
+        return 1
+    new = not texts_built()
+    try:
+        if new and not texts_build():
+            log('this needs Apple’s Command Line Tools (free, no developer account). A window asks to install them: press Install, wait until it’s done, then run this again.')
+            subprocess.run(['xcode-select', '--install'], capture_output=True)
+            return 1
+    except TextsError as e:
+        log(str(e))
+        return 1
+    if new:
+        log('made the app “Saints Messages” (%s)' % TEXTS_APP)
+    texts_refresh()
+    inside = os.environ.get('SAINTS_AGENT') == '1'
+    if load_config(cfg_path).get('id') and not inside:
+        install(cfg_path, texts=False)   # the agent itself: this version of it, started at login
+    if not (texts_until({'do': 'status'}, lambda r: r.get('on'), 0.5) or {}).get('on'):
+        log('“Saints Messages” doesn’t start. What it said is in /tmp/saints-messages.log')
+        return 1
+    r = texts_until({'do': 'status'}, lambda r: r.get('read') or r.get('need') == 'disk', 0.2)
+    if not (r and r.get('read')):
+        log('1. READING. System Settings opens now, at Full Disk Access: turn on “Saints Messages”.')
+        log('   Not in the list? Press + there, or drag the app in from the Finder window that opens too.')
+        subprocess.run(['open', '-R', os.path.expanduser(TEXTS_APP)], capture_output=True)
+        subprocess.run(['open', 'x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles'], capture_output=True)
+        if not texts_until({'do': 'status'}, lambda r: r.get('read'), 15, '   waiting for that switch… (Ctrl+C stops; run this again any time)'):
+            log('the switch still isn’t on. Is it on in the list? Then turn it off and on once more, and run this again.')
+            return 1
+    log('reading texts works')
+    log('2. SENDING. The Mac asks whether “Saints Messages” may control “Messages”: press Allow (or OK).')
+    r = texts_until({'do': 'allow'}, lambda r: r.get('send') or r.get('why'), 5)
+    if not (r and r.get('send')):
+        subprocess.run(['open', 'x-apple.systempreferences:com.apple.preference.security?Privacy_Automation'], capture_output=True)
+        log('   it was turned down before, so the switch is in System Settings (open now) → Automation → Saints Messages → Messages.')
+        if not texts_until({'do': 'allow'}, lambda r: r.get('send'), 10, '   waiting for that switch…'):
+            log('sending isn’t allowed yet; reading works. Run this again any time.')
+            return 1
+    log('sending texts works')
+    if inside:
+        log('one more step: run this in the Mac’s own Terminal as well, so the agent there is this version')
+    log('done. In the console, signed in as the owner, open the shell (>_) and type: texts')
+    log('for green (SMS) texts: on your iPhone, Settings → Apps → Messages → Text Message Forwarding, turn this Mac on')
+    return 0
+
+
+def texts_off():
+    subprocess.run(['launchctl', 'unload', texts_plist()], capture_output=True)
+    for p in (texts_plist(),):
+        if os.path.exists(p):
+            os.remove(p)
+    shutil.rmtree(os.path.expanduser(TEXTS_APP), ignore_errors=True)
+    shutil.rmtree(os.path.expanduser(TEXTS_DIR), ignore_errors=True)
+    log('texts are off: the app “Saints Messages” is removed. (Your messages are untouched. In System Settings → Privacy & Security you can remove its entries too.)')
+    return 0
+
+
+def texts_cli(words, cfg_path, as_json):
+    """--messages [on | off | status | list | read WHO | find WHO | send WHO TEXT]"""
+    what, rest = (words[0].lower() if words else 'on'), words[1:]
+    if what == 'on':
+        return texts_on(cfg_path)
+    if what == 'off':
+        return texts_off()
+    day = lambda ms: time.strftime('%b %d %H:%M', time.localtime(ms / 1000))   # noqa: E731
+    show = lambda r: print(json.dumps(r, indent=2, ensure_ascii=False))   # noqa: E731
+
+    def who(name):
+        found = texts_ask({'do': 'find', 'q': name})['found']
+        sure = [f for f in found if f['sure']]
+        if len(sure) == 1 or (len(found) == 1 and what == 'read'):
+            return (sure or found)[0]
+        raise TextsError('No conversation or contact is called “%s”.' % name if not found else 'Which one? ' + '; '.join('%s (%s)' % (f['name'], ', '.join(f['who'][:3])) for f in (sure or found)[:8]))
+    try:
+        if what == 'status':
+            r = texts_ask({'do': 'status'})
+            show(r) if as_json else print('reading works' if r['read'] else r['why'])
+            return 0 if r['read'] else 1
+        if what == 'list':
+            r = texts_ask({'do': 'chats', 'limit': int(rest[0]) if rest and rest[0].isdigit() else 30})['chats']
+            if as_json:
+                show(r)
+            for c in [] if as_json else r:
+                print('%s  %s%s: %s%s' % (day(c['at']), c['name'], ' (%d new)' % c['unread'] if c['unread'] else '', 'You: ' if c['last']['me'] else '', c['last']['text']))
+            return 0
+        if what == 'find' and rest:
+            show(texts_ask({'do': 'find', 'q': ' '.join(rest)})['found'])
+            return 0
+        if what == 'read' and rest:
+            to = who(' '.join(rest))
+            if not to.get('chat'):
+                raise TextsError('There are no messages with %s yet.' % to['name'])
+            r = texts_ask({'do': 'older', 'chat': to['chat'], 'limit': 40})
+            if as_json:
+                show(r)
+            for m in [] if as_json else r['messages']:
+                print('%s  %s: %s%s' % (day(m['at']), 'You' if m['me'] else m.get('from') or r['chat']['name'], m['text'] or ('(unsent)' if m.get('gone') else '(app message)' if m.get('odd') else ''), ' '.join(' [%s]' % f['name'] for f in m.get('files', []))))
+            return 0
+        if what == 'send' and len(rest) >= 2:
+            to = who(rest[0])
+            r = texts_ask({'do': 'send', 'text': ' '.join(rest[1:]), **({'chat': to['chat']} if to.get('chat') else {'to': to['to']})}, 90)
+            state = r['message']['state']
+            show(r) if as_json else print('%s to %s' % ('NOT DELIVERED' if state == 'failed' else state, to['name']))
+            return 1 if state == 'failed' else 0
+    except TextsError as e:
+        if as_json:
+            show({'error': str(e), **e.more})
+        else:
+            print(str(e), file=sys.stderr)
+        return 1
+    print('Like: --messages (sets it up), --messages list, --messages read Mom, --messages send Mom "on my way", --messages off', file=sys.stderr)
+    return 2
+
+
+# ---------------------------------------------------------------------------
 # The agent: one connection to the Worker, many terminals
 # ---------------------------------------------------------------------------
 class Agent:
@@ -2177,6 +3144,7 @@ class Agent:
         self.auth = {'Authorization': 'Bearer %s.%s' % (cfg.get('id'), cfg.get('key'))}
         self.wisps = {}          # the Wisp servers here: port → {host, path, port, sid (of the terminal it was started in), at}
         self.wisp_url = ''       # their address on the Worker
+        self.texted = 0          # when the console last asked about this Mac's texts
         self.links = set()
         self.wlock = threading.RLock()
         self.trying, self.not_wisp, self.told = set(), {}, {}
@@ -2350,6 +3318,8 @@ class Agent:
                 if self.no_wisp:
                     raise ValueError('Wisp servers are turned off on this computer (--no-wisp).')
                 result = self.wisp_stop() if op == 'wisp-stop' else self.wisp_state(args)
+            elif op == 'messages':
+                result = self.texts(args)
             elif op == 'save':
                 if not self.cloud:
                     raise ValueError('Only the cloud computer saves itself: your own computer keeps its files anyway.')
@@ -2359,6 +3329,19 @@ class Agent:
             self.send({'t': 'answer', 'id': m.get('id'), 'ok': True, 'result': result})
         except Exception as e:  # noqa: BLE001 (any failure goes back as text)
             self.send({'t': 'answer', 'id': m.get('id'), 'ok': False, 'error': str(e)[:500] or e.__class__.__name__})
+
+    # -- Texts --
+    def texts(self, args):
+        # For the owner only: the Worker lets nobody else's requests come this far.
+        if self.cloud or not MAC:
+            return {'fail': 'Texts work only through a Mac: it has the Messages app.', 'need': 'mac'}
+        if time.time() - self.texted > 1800:
+            log('the console is looking at this Mac’s texts')
+        self.texted = time.time()
+        try:
+            return texts_ask(args, 80 if args.get('do') == 'send' else 45)
+        except TextsError as e:
+            return {'fail': str(e), **e.more}
 
     # -- Wisp servers --
     def wisp_spotted(self, port, s):
@@ -2858,7 +3841,7 @@ class Agent:
 # ---------------------------------------------------------------------------
 # Starting it when you log in
 # ---------------------------------------------------------------------------
-def install(cfg_path):
+def install(cfg_path, texts=True):
     script = os.path.abspath(sys.argv[0])
     py = sys.executable
     if sys.platform.startswith('linux'):
@@ -2886,6 +3869,8 @@ def install(cfg_path):
                     '<string>%s</string><string>%s</string><string>--config</string><string>%s</string></array>'
                     '<key>RunAtLoad</key><true/><key>KeepAlive</key><true/><key>StandardOutPath</key><string>/tmp/saints-agent.log</string>'
                     '<key>StandardErrorPath</key><string>/tmp/saints-agent.log</string></dict></plist>\n' % (py, script, cfg_path))
+        if texts and texts_built():
+            texts_refresh()
         subprocess.run(['launchctl', 'unload', plist], capture_output=True)
         subprocess.run(['launchctl', 'load', '-w', plist])
         log('installed %s (its log: /tmp/saints-agent.log)' % plist)
@@ -2964,6 +3949,8 @@ def main():
     ap.add_argument('--json', action='store_true', help='with --scan: print the result as JSON (for programs, and for Claude Code on this computer)')
     ap.add_argument('--tools', action='store_true', help='list the command-line tools installed here, then stop (with --json: as JSON)')
     ap.add_argument('--plan', metavar='NAME', help='print how “get NAME” would install it here, then stop')
+    ap.add_argument('--messages', metavar='…', nargs='*', help='on a Mac: read and send its texts from the owner’s console. Alone: sets it up. Then: list, read WHO, send WHO TEXT, status, off (with --json: as JSON)')
+    ap.add_argument('--messages-serve', action='store_true', help=argparse.SUPPRESS)   # started by the app “Saints Messages”
     ap.add_argument('--cloud', action='store_true', help=argparse.SUPPRESS)   # inside the cloud computer: the key comes from the environment
     ap.add_argument('--version', action='version', version='saints-agent ' + VERSION)
     a = ap.parse_args()
@@ -2986,6 +3973,10 @@ def main():
             return 1
     if a.cloud:
         return run_cloud()
+    if a.messages_serve:
+        return texts_serve()
+    if a.messages is not None and not a.pair:
+        return texts_cli(a.messages, a.config, a.json)
 
     if a.scan:
         r = scan({})
@@ -3031,6 +4022,8 @@ def main():
         return 1
     elif a.server:
         cfg['server'] = server
+    if a.messages is not None:
+        return texts_cli(a.messages, a.config, a.json)
     if a.install:
         install(a.config)
         return 0

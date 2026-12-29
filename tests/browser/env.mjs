@@ -92,7 +92,7 @@ export async function startEnv({ relay = !!process.env.RELAY_JAR, extraEnv = {},
     await fetch(workerUrl + '/admin/config', { method: 'POST', headers: { Authorization: 'Bearer ' + extraEnv.ADMIN_TOKEN, 'Content-Type': 'application/json' }, body: JSON.stringify({ appStaffOnly: appGate }) }).catch(() => {});
   }
   return {
-    files, filesPort: files.port, echo, echoPort, relayPort, relayProc, mf, workerUrl,
+    files, filesPort: files.port, echo, echoPort, relayPort, relayProc, mf, workerUrl, store,
     async close() {
       await mf.stop();
       fs.rmSync(store, { recursive: true, force: true });

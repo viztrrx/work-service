@@ -11,6 +11,24 @@ list (rounds 1–3) was finished and pushed.
 ## 0. Read this first
 
 ### Status right now
+- **The owner's iMessage and SMS through their Mac (2026-12-29)**, on the branch `claude/mac-messages`,
+  not on `main` yet. README: "Your texts, through your Mac" (#texts). The owner's words: "access my messages
+  send and recieve without apples developer plan … make it owner only since its my personal messages".
+  - Agent 1.5.0: `Texts` reads `~/Library/Messages/chat.db` (read only; text in `attributedBody` with
+    `typed_text`), `TEXTS_SEND` is the AppleScript that sends. macOS gives its permissions to programs, so
+    `--messages` makes an app, "Saints Messages" (`TEXTS_C`, a few lines of C that start this same script
+    with `--messages-serve`), and a LaunchAgent for it; the agent asks it over a socket (`texts_ask`). The
+    app is signed ad hoc: its switches belong to that exact file, so it's **never rebuilt** once made
+    (only the script beside it changes, `texts_refresh`). Changing `TEXTS_BUILD` makes people press them again.
+  - "Sent" means the message is in the right conversation in the database (`landed`): macOS 26 can write a row
+    in none and send nothing. A send isn't repeated unless it surely didn't go out (`ref`, `unsure`).
+  - Worker: `/term/ask` op `messages`, owner only (`o.owner`, `textsArgs` in `web/term.js`). Nothing is stored;
+    Audit gets `term_texts` when they're opened. Console: `tx…` in the admin shell, `.gtx…`.
+  - It isn't in the in-app changelog on purpose: everyone reads that, and it's about the owner's private messages.
+  - Tests: `tests/texts.test.mjs`, `own-computer.mjs texts`, both with a made-up Mac
+    (`tests/fixtures/mac-messages.py`). **Not tried: a real Mac.** So not proven: that macOS gives the app's
+    permissions to what it starts (other projects rely on it; `--messages` tests reading and sending rights
+    before it says it works), and the AppleScript itself.
 - **Wisp servers run until they're shut down (2026-12-29)**,
   pushed to `main` when the owner said so. README: "A Wisp server of your own" (#own-wisp). The owner's
   words: "keep the servers up and running until i press a button that shut down the wisp servers".

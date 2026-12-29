@@ -802,7 +802,7 @@ A command line for **the owner and admins**, in the web app and the downloaded f
 | --- | --- |
 | **Music** | `play [song]` (also `play album …`, `play playlist …`, `… on apple`), `pause`, `resume`, `skip`, `back`, `queue <song>`, `now`, `vol 40`, `seek 1:30`, `seek +15`, `shuffle`, `repeat`, and for Spotify `lyrics`, `eq [preset]`, `mono`, `sleep 30` |
 | **Console** | `open <section>`, `theme <name>`, `ask <question>`, `fullscreen`, `reload`, and in the downloaded file `update` |
-| **Computers** | `pair [name]`, `computers`, `ssh [computer] [command]`, `claude [what to ask]`, `tools`, `get <tool>`, `scan`, `devices`, `lan get <url>`, `lan post <url> <body>`, `unpair <computer>`: see [your own computer](#own-computer); `wisp [computer] [node \| python]`, `wisp stop`, `wisp new`, and in the downloaded file `wisp use <address>`: see [a Wisp server of your own](#own-wisp); `cloud [stop \| save \| reset \| status]`: see [a cloud computer](#cloud-computer) |
+| **Computers** | `pair [name]`, `computers`, `ssh [computer] [command]`, `claude [what to ask]`, `tools`, `get <tool>`, `scan`, `devices`, `lan get <url>`, `lan post <url> <body>`, `unpair <computer>`: see [your own computer](#own-computer); `texts [who]`, `text <who> <message>` (the owner only): see [your texts](#texts); `wisp [computer] [node \| python]`, `wisp stop`, `wisp new`, and in the downloaded file `wisp use <address>`: see [a Wisp server of your own](#own-wisp); `cloud [stop \| save \| reset \| status]`: see [a cloud computer](#cloud-computer) |
 | **Server** | `where`, `curl [-I] <url>`, `dig <name> [type]`, `tcping <host> [port]` |
 | **Site** | `status`, `online`, `users [part of a name]`, `user <name>`, `mute <name> 30m`, `unmute`, `warn`, `kick`, `block`, `unblock`, `check`, `audit 20` |
 | **Site, owner only** | `banner <text>`, `announce <text>`, `feature <name> off` |
@@ -854,6 +854,7 @@ The admin shell can open a real terminal on **your own computer** (a laptop or d
 | `get node` | Installs a tool there; see [Installing tools](#get-tools) |
 | `lan get http://192.168.1.50/` | A request to a device on the Wi-Fi this device is on; also `lan post http://esp32.local/led {"on":true}`, `put`, `delete`. JSON comes back laid out |
 | `wisp` | A Wisp server there, with a `wss://` address for the Proxy; see [below](#own-wisp) |
+| `texts` | Your iMessage and SMS, through your Mac (the owner only); see [below](#texts) |
 | `unpair laptop` | Removes it; its key stops working at once |
 
 ![scan, devices, and lan get/post to an ESP32 at home](docs/screenshots/20-terminal/03-scan-and-lan.png)
@@ -907,6 +908,55 @@ A long line the terminal wrapped is copied as one line. Where the browser doesn'
 ![get cowsay: the command, then it runs in a terminal there](docs/screenshots/20-terminal/07-get.png)
 
 On the computer itself, `python3 saints-agent.py --tools` lists the same, and `--plan node` prints what `get node` would run, without running it.
+
+#### Your texts, through your Mac (owner only) {#texts}
+
+![A conversation in the console, from the Mac's Messages](docs/screenshots/20-terminal/15-texts.png)
+
+`texts` in the shell shows the iMessage and SMS conversations of **your own Mac**, and new ones as they come in; you answer right there, in the web app and the downloaded file. No Apple developer account is involved: a small program on the Mac reads the message list the Messages app keeps there, and asks the Messages app to send. It needs a paired Mac that is on and signed in to Messages.
+
+**Set it up** (once, at the Mac itself or with Screen Sharing, because macOS takes these answers only on its own screen):
+
+1. Pair the Mac if it isn't yet (`pair`, above).
+2. In the Mac's Terminal:
+   ```bash
+   curl -fsSLo saints-agent.py https://donnajbe.viztrrx.workers.dev/term/agent.py && python3 saints-agent.py --messages
+   ```
+   It makes a small app on that Mac, **Saints Messages** (compiled and signed there, with Apple's free Command Line Tools), and updates the agent.
+3. System Settings opens at **Full Disk Access**: turn on *Saints Messages*. This is for reading. If it isn't in the list, press **+** or drag it in from the Finder window that opens too.
+4. The Mac asks whether *Saints Messages* may control *Messages*: press **Allow**. This is for sending.
+5. For green (SMS) texts to people without iMessage, on your iPhone: Settings → Apps → Messages → Text Message Forwarding, turn this Mac on.
+
+**Then:**
+
+| Command | What it does |
+| --- | --- |
+| `texts` | All conversations. The box at the top finds a person, or takes a new number or e-mail address |
+| `texts mom` | That conversation |
+| `text mom on my way` | Sends it without opening anything. It asks first unless the name is exactly one person's; `text "Ada Byron" thanks` for a name with a space |
+
+**What it shows:** names from the Mac's Contacts, groups, photos, replies, reactions, edited and unsent messages, and Sent, Delivered or Read under your last one. A message that isn't delivered says why and offers **Send as SMS**. If the answer gets lost on the way, it says that the message may have been sent and never sends it again by itself; **Try again** is safe then, because the Mac remembers what it was already asked to send.
+
+**What it can't do:** send photos or reactions, delete, or mark messages as read on your devices. Videos and files are named, not shown. A photo that is only in iCloud comes after you open that conversation on the Mac.
+
+**Who can see them.** Only the owner's account: the Worker refuses everyone else, admins included, before the Mac hears of it, and an admin's shell doesn't list the commands. The texts pass through the Worker to your page and are stored nowhere on the way; the Audit log says that they were opened, not with whom or what was said. In the page they are in memory only, gone when you leave `texts` or sign out. Two things to know:
+
+- Whoever is signed in as the owner sees them, so sign out on a shared computer.
+- Full Disk Access is a strong permission. *Saints Messages* runs a script in your own user's folder, so other programs that already run as you on that Mac could use it too. Turn it off when you don't want it: `python3 saints-agent.py --messages off` removes the app and what it runs, and the two switches can go in System Settings.
+
+**In the Mac's Terminal,** and for Claude Code running there, the same works as commands (add `--json` for programs):
+
+```bash
+python3 saints-agent.py --messages list
+```
+```bash
+python3 saints-agent.py --messages read mom
+```
+```bash
+python3 saints-agent.py --messages send mom "on my way"
+```
+
+<img src="docs/screenshots/20-terminal/16-texts-phone.png" alt="The same conversation on a phone" width="300">
 
 #### A Wisp server of your own, with a `wss://` address {#own-wisp}
 
