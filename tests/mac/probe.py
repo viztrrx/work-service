@@ -50,11 +50,42 @@ def _():
     print(run('sw_vers'), 'allowed:', S.allowed(), 'locked:', A.screen_locked(), 'hands off:', A.hands_off(), 'front:', A.front_pid(), run('lsappinfo', 'front'), run('csrutil', 'status'))
 
 
-@part('taking an app to the front and back')
+@part('muting, in the Messages app itself')
 def _():
-    run('open', '-a', 'TextEdit'); time.sleep(4); was = A.front_pid(); print('front', was, A.app_pid('TextEdit'))
-    f = A.FindMy(); f.start(); print('Find My', f.app.pid(), 'front now', A.front_pid())
-    print(f.app.set('AXFrontmost')); time.sleep(1); print('front', A.front_pid()); A.give_back(was, f.app.pid()); time.sleep(1); print('front', A.front_pid())
+    for n in ('Messages', 'imagent', 'IMDPersistenceAgent'):
+        run('killall', n)
+    time.sleep(1); con = M.db(HOME)
+    print([r[0] for r in con.execute("SELECT name FROM sqlite_master WHERE type = 'trigger'")]); print([r[1] for r in con.execute('PRAGMA table_info(chat)')]); print([r[1] for r in con.execute('PRAGMA table_info(message)')])
+    con.create_function('after_delete_message_plugin', -1, lambda *a: None)
+    mom = M.chat(con, 'any;-;' + M.MOM, [M.MOM]); fam = M.chat(con, 'any;+;chat100200300', [M.MOM, M.DAD, M.JAY], 'Family'); ada = M.chat(con, 'iMessage;-;' + M.MAIL, [M.MAIL])
+    for i, (c, who) in enumerate(((mom, M.MOM), (fam, M.DAD), (ada, M.MAIL))):
+        for k in range(3):
+            M.say(con, c, 'made up %d' % k, who, 3600 * (3 - k) + i)
+    cols = {r[1] for r in con.execute('PRAGMA table_info(chat)')}
+    more = {k: v for k, v in {'account_id': '5D5C4F5B-1111-4B5E-9C6E-0A1B2C3D4E5F', 'account_login': 'E:', 'state': 3, 'successful_query': 1}.items() if k in cols}
+    con.execute('UPDATE chat SET ' + ', '.join(k + ' = ?' for k in more), list(more.values())); con.execute('UPDATE chat SET original_group_id = group_id'); con.commit()
+    run('open', '-g', '-a', 'Messages'); time.sleep(12)
+    for w in S.app(A.app_pid('Messages')).get('AXWindows') or []:
+        b = next((e for e in w.walk() if e.get('AXRole') == 'AXButton' and e.label() in ('Cancel', 'Not Now')), None)
+        if b:
+            print('cancel', b.do()); time.sleep(2)
+    for w in S.app(A.app_pid('Messages')).get('AXWindows') or []:
+        tree(w, 60)
+    t = A.Texts(); t.look_at = A.messages_press
+    kept = lambda: [(r[0], r[1] and {k: v for k, v in plistlib.loads(r[1]).items() if 'lert' in k or 'mute' in k.lower()}) for r in con.execute('SELECT chat_identifier, properties FROM chat')]
+    for name, c in (('Mom', mom), ('Family', fam), ('Ada', ada)):
+        for on in (True, False):
+            at = time.time()
+            try:
+                r = t.mute(c, on)
+            except A.TextsError as e:
+                r = (str(e), e.more)
+            print(name, on, '→', r, '%.1f s' % (time.time() - at), run('defaults', 'read', 'com.apple.MobileSMS', 'CKLastSelectedItemIdentifier'), kept(), run('defaults', 'read', 'com.apple.MobileSMS.CKDNDList'), 'front', A.front_pid(), flush=True)
+    for top in S.app(A.app_pid('Messages')).get('AXMenuBar').kids():
+        if top.label() == 'Conversation':
+            print([(m.label(), m.get('AXIdentifier'), m.get('AXEnabled')) for menu in top.kids() for m in menu.kids()])
+    for n in ('Messages', 'imagent', 'IMDPersistenceAgent'):
+        run('killall', n)
 
 
 @part('Find My, signed out')
@@ -96,7 +127,7 @@ def _():
     t = A.Texts(); t.whose = lambda p: None
     t.friends = {'at': time.time(), 'people': [{'id': 'a', 'name': 'Ada', 'place': 'Cupertino, CA', 'address': '1 Infinite Loop, Cupertino, CA 95014, United States'}, {'id': 'b', 'name': 'Bo', 'place': 'Boston, MA'}, {'id': 'c', 'name': 'Cy', 'place': 'Home'}]}
     for who, w, h, dark in ((['a'], 480, 210, True), ([], 640, 480, False)):
-        r = t.map(who, w, h, dark); d = r.pop('data'); print(r, len(d)); print('JPEG', d)
+        r = t.map(who, w, h, dark); print(t.maps({'to': '/tmp/m.jpg', 'lat': 37, 'lon': -122, 'span': 3000, 'w': 200, 'h': 100, 'pins': []})); d = r.pop('data'); print(r, len(d)); print('JPEG', d)
 
 
 @part('Focus: a shortcut like ours, put there by hand')

@@ -2619,7 +2619,7 @@ class FindMy:
                 out['age'] = b
             elif b:
                 words.append(b)
-        if not name or name in ('Me', 'You') or any('can see your' in w for w in words):
+        if not name or name in ('Me', 'You') or 'can see your' in ' '.join([name, *words]):
             return None
         place = ', '.join(words)[:120]
         out['place'] = '' if cls.NOWHERE.search(place) else place
@@ -2939,6 +2939,8 @@ int main(void) {
       o.size = NSMakeSize(w, h);
       o.region = MKCoordinateRegionMakeWithDistance(mid, span * h / w, span);
       o.appearance = [NSAppearance appearanceNamed:[q[@"dark"] boolValue] ? NSAppearanceNameDarkAqua : NSAppearanceNameAqua];
+      // (as sharp as a phone's screen, where this macOS can)
+      if ([o respondsToSelector:NSSelectorFromString(@"setScale:")]) @try { [o setValue:@2 forKey:@"scale"]; } @catch (NSException *e) { }
       __block BOOL done = NO;
       __block MKMapSnapshot *shot = nil;
       __block NSError *bad = nil;
@@ -2946,7 +2948,11 @@ int main(void) {
       [s startWithQueue:dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0) completionHandler:^(MKMapSnapshot *m, NSError *e) { shot = m; bad = e; done = YES; }];
       until(25, ^{ return done; });
       NSBitmapImageRep *rep = shot ? [NSBitmapImageRep imageRepWithData:[shot.image TIFFRepresentation]] : nil;
-      NSData *jpg = [rep representationUsingType:NSBitmapImageFileTypeJPEG properties:@{NSImageCompressionFactor: @0.72}];
+      NSData *jpg = nil;
+      for (NSNumber *fine in @[@0.72, @0.5, @0.3]) {
+        jpg = [rep representationUsingType:NSBitmapImageFileTypeJPEG properties:@{NSImageCompressionFactor: fine}];
+        if (jpg.length < 440 * 1024) break;
+      }
       if ([jpg writeToFile:q[@"to"] atomically:YES]) {
         NSMutableArray *pins = [NSMutableArray array];
         for (NSArray *c in q[@"pins"]) {
@@ -3371,7 +3377,7 @@ class Texts:
                 raise TextsError('The Mac couldn’t draw the map%s.' % (' (%s)' % r['why'] if r.get('why') else ''))
             with open(to, 'rb') as f:
                 data = base64.b64encode(f.read()).decode()
-        return {'type': 'image/jpeg', 'data': data, 'w': w, 'h': h, 'span': span, 'mid': mid, 'pins': [dict(p, x=xy[0], y=xy[1]) for p, xy in zip(pins, r['pins'])]}
+        return {'type': 'image/jpeg', 'data': data, 'w': w, 'h': h, 'span': span, 'mid': mid, 'pins': [dict(p, x=round(xy[0], 1), y=round(h - xy[1], 1)) for p, xy in zip(pins, r['pins'])]}   # (a Mac counts from the bottom)
 
     def called(self, room):
         if not room['group']:

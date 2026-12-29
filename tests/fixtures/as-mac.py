@@ -10,7 +10,8 @@ mac-messages.py): launchctl starts what the agent installs, and starts it again
 when it ends; the message database can only be read when HOME/.allow-disk was
 there as the program started (Full Disk Access), and the Messages app sends only
 with HOME/.allow-send (Automation). What is opened on the screen (System
-Settings, Finder) goes to HOME/.opened.
+Settings, Finder) goes to HOME/.opened. What its apps show (Find My, Messages' menu),
+the Focuses and the maps: tests/fixtures/mac-screen.py.
 """
 import argparse, glob, http.client, ipaddress, os, platform, pty, runpy, selectors, shutil, signal, socket, ssl, struct, subprocess, sys, urllib.request  # noqa: E401,F401 (they look at sys.platform when imported)
 
@@ -72,9 +73,15 @@ PHOTO = ('/9j/4AAQSkZJRgABAQAAAQABAAD/4gHYSUNDX1BST0ZJTEUAAQEAAAHIAAAAAAQwAABtbn
 def texts():
     import builtins, importlib.util, json, plistlib  # noqa: E401
     here, home = os.path.dirname(os.path.abspath(__file__)), os.path.expanduser('~')
-    spec = importlib.util.spec_from_file_location('mac_messages', os.path.join(here, 'mac-messages.py'))
-    mac = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mac)
+
+    def load(name):
+        spec = importlib.util.spec_from_file_location(name.replace('-', '_'), os.path.join(here, name + '.py'))
+        m = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(m)
+        return m
+    mac, screen = load('mac-messages'), load('mac-screen')
+    build = builtins.__build_class__   # (the agent's class Seen talks to macOS: here it gets the made-up one)
+    builtins.__build_class__ = lambda f, name, *bases, **k: screen.seen(home)(build(f, name, *bases, **k)) if name == 'Seen' and f.__module__ in ('__main__', 'agent') else build(f, name, *bases, **k)
     sys.executable = os.path.join(here, 'as-mac-python')   # what the agent starts runs as if on a Mac too
     if not os.path.exists(os.path.join(home, '.allow-disk')):
         real = builtins.open
@@ -88,6 +95,7 @@ def texts():
     def note(argv):
         with open(os.path.join(home, '.opened'), 'a') as f:
             f.write(json.dumps(argv[1:]) + '\n')
+        screen.open_(home, argv[-1])
         return ''
 
     def launchctl(argv):
@@ -116,18 +124,22 @@ def texts():
         with open(argv[argv.index('--out') + 1], 'wb') as f:
             f.write(base64.b64decode(PHOTO))
         return ''
-    COMMANDS.update({'launchctl': launchctl, 'open': note, 'sips': sips, 'codesign': lambda argv: '', 'defaults': lambda argv: 'en_US\n', 'osascript': lambda argv: mac.osascript(home, argv)})
+    COMMANDS.update({'launchctl': launchctl, 'open': note, 'sips': sips, 'codesign': lambda argv: '', 'cc': screen.cc, 'osascript': lambda argv: mac.osascript(home, argv)})
+    GIVEN.update(screen.commands(home))
 
 
 COMMANDS = {'ifconfig': ifconfig, 'arp': arp, 'route': route, 'security': lambda argv: '', 'launchctl': lambda argv: '',
             'xcode-select': lambda argv: '' if BARE else '/usr\n', 'java_home': lambda argv: '' if BARE else '/usr\n'}
 
 
+GIVEN = {}   # (the same, for those that are also given something to read)
+
+
 def as_mac(argv, *a, **k):
-    answer = COMMANDS.get(os.path.basename(argv[0])) if isinstance(argv, (list, tuple)) else None
-    if not answer:
+    name = os.path.basename(argv[0]) if isinstance(argv, (list, tuple)) else ''
+    said = GIVEN[name](argv, k.get('input')) if name in GIVEN else COMMANDS[name](argv) if name in COMMANDS else None
+    if said is None:
         return run(argv, *a, **k)
-    said = answer(argv)
     return subprocess.CompletedProcess(argv, *(said if isinstance(said, tuple) else (0, said or '', '')))
 
 

@@ -40,7 +40,7 @@
 //          isn't delivered, one nobody knows about, photos, a new conversation, in
 //          the web app, the downloaded file and on an iPhone; and that no admin
 //          gets at them, and that the Worker keeps nothing of them.
-//   node tests/browser/own-computer.mjs [outDir] [app | file | phone | typing | touch | cloud | wisp | keep | wifi | texts]
+//   node tests/browser/own-computer.mjs [outDir] [app | file | phone | typing | touch | cloud | wisp | keep | wifi | texts | places]
 // AGENT_PYTHON=python3.15 runs the paired computer's agent with that Python.
 // AGENT_MAC=1 runs it as if on a Mac (tests/fixtures/as-mac.py), started the way
 // a Mac does at login: with a bare PATH.
@@ -60,7 +60,7 @@ import { pointAtWorker } from '../../web/offline.js';
 
 const OUT = path.resolve(process.argv[2] || 'own-computer-out'), PART = process.argv[3] || '';
 fs.mkdirSync(OUT, { recursive: true });
-const MAC = !!process.env.AGENT_MAC || PART === 'texts', AGENT_RUN = [process.env.AGENT_PYTHON || 'python3', ...(MAC ? [path.join(ROOT, 'tests/fixtures/as-mac.py')] : [])];
+const TEXTS = PART === 'texts' || PART === 'places', MAC = !!process.env.AGENT_MAC || TEXTS, AGENT_RUN = [process.env.AGENT_PYTHON || 'python3', ...(MAC ? [path.join(ROOT, 'tests/fixtures/as-mac.py')] : [])];
 const AGENT_PATH = MAC ? '/usr/bin:/bin:/usr/sbin:/sbin' : process.env.PATH;
 const LAB_PY = process.env.LAB_PYTHON || 'python3', LAB = path.join(ROOT, 'tests/browser/lan-lab.py');
 const canLab = () => { try { execFileSync(LAB_PY, ['-c', 'import os, pyroute2; assert os.getuid() == 0'], { stdio: 'ignore' }); return process.platform === 'linux'; } catch (e) { return false; } };
@@ -74,7 +74,7 @@ if (!PART) {
     const c = spawn(process.execPath, [fileURLToPath(import.meta.url), OUT, p], { stdio: ['ignore', 'pipe', 'inherit'] }); let text = '';
     c.stdout.on('data', (d) => { text += d; }); c.on('close', (code) => done({ code, text }));
   });
-  const runs = await Promise.all(['app', 'file', 'phone', 'typing', 'touch', 'cloud', 'texts', ...(canWisp() ? ['wisp'] : []), ...(canLab() ? ['wifi'] : [])].map(part));
+  const runs = await Promise.all(['app', 'file', 'phone', 'typing', 'touch', 'cloud', 'texts', 'places', ...(canWisp() ? ['wisp'] : []), ...(canLab() ? ['wifi'] : [])].map(part));
   if (canWisp()) runs.push(await part('keep'));   // (the same ports as wisp)
   runs.forEach((r) => console.log(r.text.trim()));
   const n = runs.map((r) => /(\d+)\/(\d+) checks passed/.exec(r.text) || [0, 0, 1]);
@@ -138,7 +138,7 @@ async function startAgent(args) {
   const py = path.join(home, 'saints-agent.py');
   if (!fs.existsSync(py)) fs.writeFileSync(py, await (await fetch(W + '/term/agent.py')).text());
   agent = spawn(AGENT_RUN[0], [...AGENT_RUN.slice(1), py, ...args, '--config', path.join(home, 'agent.json'), '--name', 'homepc'], { cwd: home, stdio: ['ignore', 'pipe', 'pipe'],
-    env: { PATH: AGENT_PATH, HOME: home, SHELL: AGENT_SHELL, LANG: 'C.UTF-8', NO_PROXY: '127.0.0.1,localhost', no_proxy: '127.0.0.1,localhost', TZ: 'UTC', ...(PART === 'texts' ? { AS_MAC_TEXTS: '1' } : {}) } });
+    env: { PATH: AGENT_PATH, HOME: home, SHELL: AGENT_SHELL, LANG: 'C.UTF-8', NO_PROXY: '127.0.0.1,localhost', no_proxy: '127.0.0.1,localhost', TZ: 'UTC', ...(TEXTS ? { AS_MAC_TEXTS: '1' } : {}) } });
   agent.exited = new Promise((r) => agent.on('exit', (code) => r(code)));
   agent.stdout.on('data', (d) => { agentLog += d; }); agent.stderr.on('data', (d) => { agentLog += d; });
   return agent;
@@ -1147,13 +1147,14 @@ try {
     site.close(); directHost.close();
   }
 
-  if (PART === 'texts') {
+  if (TEXTS) texts: {
+    const SCREEN = path.join(ROOT, 'tests/fixtures/mac-screen.py'), scene = (o) => JSON.parse(execFileSync('python3', [SCREEN, o ? 'set' : 'get', home, JSON.stringify(o || {})], { encoding: 'utf8' }));
     const FAKE = path.join(ROOT, 'tests/fixtures/mac-messages.py'), mac = (...a) => execFileSync('python3', [FAKE, a[0], home, ...a.slice(1)], { encoding: 'utf8' });
     const allow = (what) => fs.writeFileSync(path.join(home, '.allow-' + what), '');
     const sql = (q) => execFileSync('python3', ['-c', 'import sqlite3, sys, json; print(json.dumps(sqlite3.connect(sys.argv[1]).execute(sys.argv[2]).fetchall()))', path.join(home, 'Library/Messages/chat.db'), q], { encoding: 'utf8' });
     const mine = () => JSON.parse(sql("SELECT ROWID, service, error FROM message WHERE is_from_me = 1 ORDER BY ROWID")).length;
     const asMac = (...a) => new Promise((done) => { const c = spawn('python3', [path.join(ROOT, 'tests/fixtures/as-mac.py'), path.join(home, 'saints-agent.py'), ...a, '--config', path.join(home, 'agent.json')], { cwd: home, env: { PATH: process.env.PATH, HOME: home, AS_MAC_TEXTS: '1', NO_PROXY: '127.0.0.1', TZ: 'UTC' } }); let out = ''; c.stdout.on('data', (d) => { out += d; }); c.stderr.on('data', (d) => { out += d; }); c.on('close', (code) => done({ code, out })); });
-    mac('make');
+    mac('make'); execFileSync('python3', [SCREEN, 'make', home]);
     lab.push(() => { try { process.kill(-Number(fs.readFileSync(path.join(home, 'Library/LaunchAgents/com.saints-service.messages.plist.pid'), 'utf8')), 'SIGTERM'); } catch (e) { /* not started */ } });
     const rows = (p) => R(p, (r) => [...r.querySelectorAll('.gtx-c')].map((e) => e.querySelector('b').textContent + ' | ' + e.querySelector('.gtx-cl').textContent + (e.querySelector('em') ? ' (' + e.querySelector('em').textContent + ')' : '')));
     const thread = (p) => R(p, (r) => [...r.querySelectorAll('.gtx-msgs > *')].map((e) => (e.matches('.me') ? '> ' : e.matches('.gtx-m') ? '< ' : '  ') + e.innerText.replace(/\n+/g, ' / ')).join('\n'));
@@ -1162,6 +1163,23 @@ try {
     const pick = async (p, name) => { await p.click(sr(`.gtx-c:has(b:text-is("${name}"))`)); };
     const say = async (p, t) => { await p.fill(sr('.gtx-f textarea'), t); await p.press(sr('.gtx-f textarea'), 'Enter'); };
     const button = (p, t) => p.click(sr(`.gtx-msgs button:text-is("${t}")`));
+
+    // Someone at the Mac turns on the third switch when it's asked for, and presses Add Shortcut.
+    const presses = async (done) => { let over = false; done.then(() => { over = true; }); while (!over) { const s = scene(); if (!s.access && s.pressed.includes('asked for the switch')) scene({ access: true }); if (s.asked && !s.shortcut) scene({ shortcut: true }); await new Promise((r) => setTimeout(r, 300)); } };
+    if (PART === 'places') {
+      allow('disk'); allow('send');
+      const app = await open(W + '/console/', 'ivan');
+      await R(app, (r) => r.querySelector('#gpa-shell').click()); await ready(app); await pairFromShell(app);
+      const setup = asMac('--messages'); await presses(setup); const made = await setup;
+      check('The set-up, all four steps', made.code === 0 && /Focus works/.test(made.out), made.out);
+      await cmd(app, 'texts mom'); await sees(app, /garden/);
+      await waitFor(app, (r) => !!r.querySelector('.gtx-mini img'), null, 20000);
+      await shot(app, 'chat');
+      await app.click(sr('.gtx-tabs button:nth-child(2)')); await waitFor(app, (r) => !!r.querySelector('.gtx-atlas img'), null, 20000); await app.waitForTimeout(500);
+      await shot(app, 'places');
+      await app.click(sr('.gtx-fo')); await app.waitForTimeout(600); await shot(app, 'focus');
+      break texts;
+    }
 
     const app = await open(W + '/console/', 'ivan');
     await R(app, (r) => r.querySelector('#gpa-shell').click()); await ready(app);
@@ -1173,14 +1191,15 @@ try {
     await shot(app, 'setup');
     const setup = asMac('--messages');
     await app.waitForTimeout(2500); allow('disk'); await app.waitForTimeout(4000); allow('send');
-    const made = await setup;
+    await presses(setup); const made = await setup;
     check('That command makes the app, waits for both switches, and says it works', made.code === 0 && /made the app/.test(made.out) && /reading texts works/.test(made.out) && /sending texts works/.test(made.out), made.out);
+    check('…then the two extra ones: Accessibility for places and muting, and the shortcut for Focus', /3\. LOCATIONS AND MUTING/.test(made.out) && /Find My works: 4 people share their location with you/.test(made.out) && /4\. FOCUS/.test(made.out) && /Focus works/.test(made.out), made.out);
     check('…and the page notices', await waitFor(app, (r) => /Your texts are ready on homepc/.test(r.querySelector('.gsh-out').innerText), null, 25000), await text(app));
     await app.click(sr('.gsh-acts button:text-is("Open them")'));
     check('The conversations: names from Contacts, unread ones marked, junk left out', await lists(app, /Mom/) && (await rows(app)).join('\n').startsWith('Mom | Look who came by the garden (1)\nFamily | Jay: I’ll be a bit late (1)\nJay, +1 (555) 010-0009 | Jay: who has the tickets\n72975 | ') && !(await rows(app)).join().includes('YOU WON'), (await rows(app)).join('\n'));
     await pick(app, 'Mom');
-    check('A conversation: both sides, a reaction, a reply, a photo', await sees(app, /> Yes! Should I bring anything\? \/ ❤️/) && await sees(app, /< Yes! Should I bring anything\? \/ Just yourself 😊 \/ and maybe the blue bowl/) && await sees(app, /< Look who came by the garden$/), await thread(app));
-    check('…with when it was read', /^ {2}Read$/m.test(await thread(app)), await thread(app));
+    check('A conversation: both sides, a reaction, a reply, a photo', await sees(app, /> Yes! Should I bring anything\? \/ ❤️/) && await sees(app, /< Yes! Should I bring anything\? \/ Just yourself 😊 \/ and maybe the blue bowl/) && await sees(app, /< Look who came by the garden$/m), await thread(app));
+    check('…with when it was read', /^ {2}Read \w.* [AP]M$/m.test(await thread(app)), await thread(app));
     check('…the photo made small enough to send here', await waitFor(app, (r) => { const i = r.querySelector('.gtx-pic img'); return !!i && i.src.startsWith('data:image/jpeg'); }), await thread(app));
     check('…the newest in view', await R(app, (r) => { const e = r.querySelector('.gtx-msgs'); return e.scrollHeight - e.scrollTop - e.clientHeight < 40; }));
     check('…and a whole line to write in', await R(app, (r) => r.querySelector('.gtx-f textarea').getBoundingClientRect().height >= 36));
@@ -1200,9 +1219,9 @@ try {
     check('…its address is a link', await R(app, (r) => { const a = [...r.querySelectorAll('.gtx-b a')].at(-1); return !!a && a.href === 'https://example.com/map?x=1&y=2' && a.rel.includes('noopener') && a.target === '_blank'; }));
     check('…and shown once', (await thread(app)).split('On my way').length === 2, await thread(app));
     mac('state', 'On my way 🚗\nsee https://example.com/map?x=1&y=2.', 'delivered');
-    check('…then Delivered', await sees(app, /^ {2}Delivered$/m), await thread(app));
+    check('…then Delivered', await sees(app, /^ {2}Delivered \d+:\d\d [AP]M$/m), await thread(app));
     mac('state', 'On my way 🚗\nsee https://example.com/map?x=1&y=2.', 'read'); mac('tap', 'On my way 🚗\nsee https://example.com/map?x=1&y=2.', '+15550100001', '2001');
-    check('…Read, and a reaction to it', await sees(app, /> On my way 🚗 \/ see \S+ \/ 👍/) && await sees(app, /^ {2}Read$/m), await thread(app));
+    check('…Read, and a reaction to it', await sees(app, /> On my way 🚗 \/ see \S+ \/ 👍/) && await sees(app, /^ {2}Read \d+:\d\d [AP]M$/m), await thread(app));
     // Not on iMessage (an Android phone): it goes as a green text, without asking.
     n = mine(); await say(app, 'nobody there');
     check('A number that isn’t on iMessage gets it as a green text, by itself', await waitFor(app, (r) => [...r.querySelectorAll('.gtx-m.me.sms')].some((e) => /nobody there/.test(e.innerText))) && mine() === n + 2 && (await thread(app)).split('nobody there').length === 2 && !/Not delivered/.test(await thread(app)), await thread(app));
@@ -1444,7 +1463,7 @@ try {
   check('ran to the end', false, (e && e.stack) || e);
 } finally {
   if (agent) { agent.kill('SIGKILL'); }
-  if (PART === 'texts') for (const f of lab) await f();
+  if (TEXTS) for (const f of lab) await f();
   if (PART === 'wifi') { for (const f of lab.reverse()) { try { await f(); } catch (e) { /* gone */ } } try { execFileSync(LAB_PY, [LAB, 'down'], { stdio: 'ignore' }); } catch (e) { /* gone */ } }
   if (cloudHost) {
     for (const b of cloudBox.boxes.values()) { await b.ctx.storage.deleteAlarm(); await b.ctx.container.destroy().catch(() => {}); }

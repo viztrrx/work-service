@@ -3177,11 +3177,19 @@ function modelSupportsReasoning(id) { return /^(gpt-[5-9]|o\d)/i.test((id || '')
       .gsh.texts { height: calc(100% - 52px); }
       .gpa-panel.gpa-narrow .gsh.texts { height: calc(100% - 60px); }
       .gsh-h .gtx-leave { width: auto; padding: 0 11px; font-size: 12.5px; font-weight: 600; border: 1px solid var(--gpa-border); }
-      :is(.gtx-leave, .gtx-full, .gtx-say)[hidden], .gtx[hidden] { display: none; }
+      :is(.gtx-leave, .gtx-full, .gtx-say, .gtx-ask, .gtx-mini, .gtx-at, .gtx-bell, .gtx-focus)[hidden], .gtx[hidden] { display: none; }
       .gtx { position: relative; flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(200px, 32%) minmax(0, 1fr); border-top: 1px solid var(--gpa-border); font-size: 14px; }
       .gtx button { cursor: pointer; }
       .gtx-side, .gtx-main { min-width: 0; min-height: 0; display: flex; flex-direction: column; }
       .gtx-side { border-right: 1px solid var(--gpa-border); }
+      .gtx-tabs { flex: none; display: flex; align-items: center; gap: 8px; padding: 10px 10px 0; }
+      .gtx-tabs > div { flex: 1; min-width: 0; display: flex; padding: 2px; border-radius: 11px; background: var(--gps-soft); }
+      .gtx-tabs > div button { flex: 1; min-width: 0; height: 32px; padding: 0 6px; border: 0; border-radius: 9px; background: none; color: var(--gpa-sub); font: inherit; font-size: 13px; font-weight: 600; }
+      .gtx-tabs > div button[aria-selected="true"] { background: color-mix(in srgb, var(--gpa-text) 15%, var(--gpa-bg)); color: var(--gpa-text); }
+      .gtx-fo { flex: 0 1 auto; min-width: 36px; max-width: 46%; height: 36px; display: flex; align-items: center; justify-content: center; gap: 5px; padding: 0 9px; border: 1px solid var(--gpa-border); border-radius: 11px; background: none; color: var(--gpa-text); font: inherit; font-size: 12.5px; font-weight: 600; }
+      .gtx-fo svg { flex: none; width: 17px; height: 17px; }
+      .gtx-fo span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .gtx-fo span:empty { display: none; }
+      .gtx-fo.on { border-color: var(--tint); background: color-mix(in srgb, var(--tint) 24%, transparent); }
       .gtx-find { flex: none; padding: 10px; }
       .gtx-find input, .gtx-find input:focus, .gtx-f textarea, .gtx-f textarea:focus { width: 100%; height: 38px; padding: 0 13px; border-radius: 19px; border: 1px solid var(--gpa-border); background: var(--gpa-field, transparent); color: var(--gpa-text); font-size: 14px; font-family: inherit; outline: none; box-shadow: none; }
       .gtx-find input:focus, .gtx-f textarea:focus { border-color: var(--gpa-accent); }
@@ -3203,8 +3211,51 @@ function modelSupportsReasoning(id) { return /^(gpt-[5-9]|o\d)/i.test((id || '')
       .gtx-back { display: none; flex: none; width: 40px; height: 40px; place-items: center; padding: 0; border: 0; border-radius: 10px; background: none; color: var(--gpa-text); }
       .gtx-back svg { width: 18px; height: 18px; }
       .gtx-name { min-width: 0; }
-      .gtx-name :is(b, span) { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-      .gtx-name span { font-size: 12px; color: var(--gpa-sub); }
+      .gtx-name { flex: 1; }
+      .gtx-name > div { display: flex; align-items: center; gap: 4px; min-width: 0; }
+      .gtx-name b { flex: 0 1 auto; min-width: 60px; }
+      .gtx-name :is(b, .gtx-sub, .gtx-at span) { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .gtx-sub { font-size: 12px; color: var(--gpa-sub); }
+      .gtx-at { flex: 0 1 auto; min-width: 44px; height: 26px; display: flex; align-items: center; gap: 2px; padding: 0 8px 0 5px; border: 0; border-radius: 9px; background: none; color: color-mix(in srgb, var(--gpa-accent) 65%, var(--gpa-text)); font: inherit; font-size: 13px; }
+      .gtx-at:hover, .gtx-bell:hover { background: var(--gps-soft); }
+      .gtx-at svg { flex: none; width: 15px; height: 15px; }
+      .gtx-bell { flex: none; width: 38px; height: 38px; display: grid; place-items: center; padding: 0; border: 0; border-radius: 10px; background: none; color: var(--gpa-text); }
+      .gtx-bell svg { width: 19px; height: 19px; } .gtx-bell[aria-pressed="true"] { color: var(--gpa-warning); } .gtx-bell.busy { opacity: .45; }
+      .gtx-q { flex: none; align-self: center; width: 14px; height: 14px; color: var(--gpa-sub); } .gtx-q svg { display: block; width: 14px; height: 14px; }
+      .gtx-ask { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; padding: 8px 14px; font-size: 13px; line-height: 1.4; border-bottom: 1px solid var(--gpa-border); background: color-mix(in srgb, var(--gpa-warning) 13%, var(--gpa-bg)); }
+      .gtx-ask span { flex: 1 1 24ch; }
+      :is(.gtx-ask, .gtx-new, .gtx-need, .gtx-ph) button, .gtx-acts :is(button, a) { min-height: 30px; padding: 0 12px; border-radius: 9px; border: 1px solid var(--gpa-border); background: var(--gps-soft); color: var(--gpa-text); font: inherit; font-size: 12.5px; font-weight: 600; }
+      .gtx button:disabled { cursor: default; opacity: .6; }
+      .gtx-new { align-self: flex-start; display: flex; align-items: center; gap: 9px; margin-top: 10px; font-size: 12px; color: var(--gpa-sub); }
+      .gtx-b { cursor: default; }
+      .gtx-mini { position: relative; flex: none; height: clamp(96px, 24%, 150px); border-bottom: 1px solid var(--gpa-border); }
+      .gtx-map { position: absolute; inset: 0; display: grid; place-items: center; overflow: hidden; padding: 10px; background: var(--gps-soft); color: var(--gpa-sub); font-size: 12.5px; text-align: center; }
+      .gtx-map img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: fill; transition: opacity .2s; } .gtx-map.busy img { opacity: .5; }
+      .gtx-pin { position: absolute; width: 30px; height: 30px; margin: -15px 0 0 -15px; display: grid; place-items: center; padding: 0; border-radius: 50%; border: 2px solid #fff; background: #0a6fe8; color: #fff; font: inherit; font-size: 11px; font-weight: 700; box-shadow: 0 1px 5px rgba(0,0,0,.45); }
+      .gtx-pin.about { box-shadow: 0 0 0 13px color-mix(in srgb, #0a6fe8 22%, transparent), 0 1px 5px rgba(0,0,0,.45); } .gtx-pin.on { z-index: 1; background: #b3261e; }
+      .gtx-cap { position: absolute; left: 8px; bottom: 8px; max-width: calc(100% - 16px); padding: 5px 10px; border: 0; border-radius: 10px; background: color-mix(in srgb, var(--gpa-bg) 88%, transparent); color: var(--gpa-text); font: inherit; font-size: 12.5px; text-align: left; }
+      .gtx-cap :is(b, span) { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; } .gtx-cap span { font-size: 11.5px; font-weight: 400; color: var(--gpa-sub); } .gtx-cap span:empty { display: none; }
+      .gtx-people { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 4px 6px 10px; }
+      .gtx-ph { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 8px 6px; font-size: 12.5px; color: var(--gpa-sub); }
+      .gtx-need { margin: 10px 8px; padding: 12px 14px; border: 1px solid var(--gpa-border); border-radius: 14px; background: var(--gps-soft); font-size: 13px; line-height: 1.45; }
+      .gtx-need p { margin: 0; } .gtx-need code { display: block; margin: 8px 0; font-size: 11.5px; overflow-wrap: anywhere; color: var(--gpa-sub); }
+      .gtx-atlas { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+      .gtx-big { position: relative; flex: 1; min-height: 0; }
+      .gtx-zoom { position: absolute; right: 10px; top: 10px; display: grid; gap: 6px; }
+      .gtx-zoom button { width: 36px; height: 36px; padding: 0; border: 1px solid var(--gpa-border); border-radius: 10px; background: var(--gpa-bg); color: var(--gpa-text); font: inherit; font-size: 18px; }
+      .gtx-card { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; padding: 10px 14px calc(12px + env(safe-area-inset-bottom)); border-top: 1px solid var(--gpa-border); }
+      .gtx-card > div:first-child { flex: 1 1 220px; min-width: 0; } .gtx-card p { margin: 2px 0; font-size: 13.5px; line-height: 1.4; user-select: text; -webkit-user-select: text; } .gtx-card span { font-size: 12px; color: var(--gpa-sub); }
+      .gtx-acts { display: flex; flex-wrap: wrap; gap: 7px; } .gtx-acts a { display: inline-flex; align-items: center; text-decoration: none; }
+      .gtx.places :is(.gtx-find, .gtx-list), .gtx:not(.places) :is(.gtx-people, .gtx-atlas), .gtx.places .gtx-main > :not(.gtx-atlas) { display: none; }
+      .gtx-focus { position: absolute; z-index: 4; left: 10px; top: 52px; width: min(320px, calc(100% - 20px)); max-height: calc(100% - 62px); overflow-y: auto; padding: 12px; border: 1px solid var(--gpa-border); border-radius: 16px; background: var(--gpa-bg); box-shadow: 0 12px 34px rgba(0,0,0,.42); outline: none; }
+      .gtx-focus h4 { margin: 0 4px 8px; font-size: 14px; font-weight: 650; }
+      .gtx-mode { width: 100%; min-height: 46px; display: flex; align-items: center; gap: 11px; padding: 5px 8px; border: 0; border-radius: 12px; background: none; color: var(--gpa-text); font: inherit; text-align: left; } .gtx-mode:hover { background: var(--gps-soft); }
+      .gtx-mode i { flex: none; width: 32px; height: 32px; display: grid; place-items: center; border-radius: 50%; background: color-mix(in srgb, var(--tint) 24%, transparent); } .gtx-mode i svg { width: 18px; height: 18px; }
+      .gtx-mode span { flex: 1; min-width: 0; } .gtx-mode :is(b, small) { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .gtx-mode b { font-weight: 600; } .gtx-mode small { font-size: 11.5px; color: var(--gpa-sub); }
+      .gtx-mode u { flex: none; position: relative; width: 40px; height: 24px; border-radius: 12px; background: color-mix(in srgb, var(--gpa-text) 22%, transparent); transition: background .15s; } .gtx-mode u::after { content: ''; position: absolute; left: 3px; top: 3px; width: 18px; height: 18px; border-radius: 50%; background: #fff; transition: transform .15s; }
+      .gtx-mode[aria-checked="true"] u { background: #248a3d; } .gtx-mode[aria-checked="true"] u::after { transform: translateX(16px); }
+      .gtx-focus .gtx-need { margin: 8px 0 0; } .gtx-fine { margin: 8px 6px 2px; font-size: 12px; line-height: 1.45; color: var(--gpa-sub); }
+
       .gtx-say { flex: none; padding: 6px 14px; font-size: 12.5px; color: var(--gpa-warning); }
       .gtx-msgs { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; display: flex; flex-direction: column; padding: 10px 14px; outline: none; }
       .gtx-msgs > :first-child { margin-top: auto; }
@@ -3239,9 +3290,12 @@ function modelSupportsReasoning(id) { return /^(gpt-[5-9]|o\d)/i.test((id || '')
       .gtx-full img { max-width: 100%; max-height: 100%; min-height: 0; border-radius: 10px; object-fit: contain; }
       .gpa-panel.gpa-narrow .gtx { grid-template-columns: minmax(0, 1fr); }
       .gpa-panel.gpa-narrow .gtx-side { border: 0; }
-      .gpa-panel.gpa-narrow :is(.gtx.one .gtx-side, .gtx:not(.one) .gtx-main) { display: none; }
+      .gpa-panel.gpa-narrow :is(.gtx.one:not(.places) .gtx-side, .gtx:not(.one):not(.places) .gtx-main) { display: none; }
+      .gpa-panel.gpa-narrow .gtx.places { grid-template-rows: auto minmax(150px, 46%) minmax(0, 1fr); } .gpa-panel.gpa-narrow .gtx.places .gtx-side { display: contents; }
+      .gpa-panel.gpa-narrow .gtx.places .gtx-tabs { order: 0; padding-bottom: 10px; } .gpa-panel.gpa-narrow .gtx.places .gtx-main { order: 1; } .gpa-panel.gpa-narrow .gtx.places .gtx-people { order: 2; }
       .gpa-panel.gpa-narrow .gtx-back { display: grid; }
       .gpa-panel.gpa-narrow .gtx-top { padding-left: 6px; }
+      @media (pointer: coarse) { .gtx-tabs > div button { height: 40px; } .gtx-fo { height: 44px; min-width: 44px; } .gtx-at { height: 36px; } .gtx-bell { width: 44px; height: 44px; } .gtx-zoom button { width: 44px; height: 44px; } :is(.gtx-ask, .gtx-new, .gtx-need, .gtx-ph) button, .gtx-acts :is(button, a) { min-height: 40px; } .gtx-focus { top: 62px; } }
       @media (pointer: coarse) { .gsh-h .gtx-leave { width: auto; } .gtx-find input, .gtx-find input:focus, .gtx-f textarea, .gtx-f textarea:focus { font-size: 16px; min-height: 44px; border-radius: 22px; } .gtx-f button { width: 44px; height: 44px; } .gtx-back { width: 44px; height: 44px; } .gtx-bad button { min-height: 40px; } }
       /* The terminal (ssh): a grid of cells drawn from web/vt.js. */
       .gsh.term :is(.gsh-out, .gsh-chips, .gsh-f) { display: none; }
@@ -36253,7 +36307,16 @@ let refreshReasoning = () => {};
     // --messages); the Worker lets only the owner ask and keeps nothing. Here they
     // are in memory only, and gone when this view, the shell or the sign-in ends.
     const isOwner = () => { try { return !!currentUser && sessionRole() === 'owner' && (!st.who || st.who.role === 'owner'); } catch (e) { return false; } };
-    const tx = { el: null, on: false, mac: null, chat: 0, to: null, head: null, mark: '', gen: 0, chats: [], msgs: [], before: '', out: [], drafts: new Map(), pics: new Map(), seen: new Map(), found: [], q: '', wait: 0, older: false };
+    const tx = { el: null, on: false, mac: null, chat: 0, to: null, head: null, mark: '', gen: 0, chats: [], msgs: [], before: '', out: [], drafts: new Map(), pics: new Map(), seen: new Map(), found: [], q: '', wait: 0, older: false,
+      friends: null, friendsWhy: null, asked: 0, places: false, sel: '', span: 0, addr: new Map(), maps: new Map(), focus: null, focusWhy: null, about: 0, mini: true, busy: '' };
+    const TX_ICON = {
+      pin: gpsSvg('<path d="M12 21s6.5-6 6.5-11.2A6.5 6.5 0 0 0 5.5 9.8C5.5 15 12 21 12 21z"/><circle cx="12" cy="9.8" r="2.3"/>'), bell: gpsSvg('<path d="M6.5 16.5V11a5.5 5.5 0 0 1 11 0v5.5l1.5 1.5H5zM10 20.5h4"/>'),
+      quiet: gpsSvg('<path d="M8.5 6.8A5.5 5.5 0 0 1 17.5 11v3M6.5 9.5v7L5 18h12M10 20.5h4M4 4l16 16"/>'), moon: gpsSvg('<path d="M19.5 14.2A8 8 0 0 1 9.8 4.5a8 8 0 1 0 9.7 9.7z"/>'),
+      bed: gpsSvg('<path d="M3.5 18.5v-12M3.5 15.5h17v3M20.5 15.5v-2.5a3 3 0 0 0-3-3h-7v5.5"/><circle cx="7" cy="11.5" r="1.7"/>'), person: gpsSvg('<circle cx="12" cy="8.5" r="3.5"/><path d="M5 19.5c1-3.4 3.7-5 7-5s6 1.6 7 5"/>'),
+      work: gpsSvg('<rect x="4" y="8" width="16" height="11" rx="2"/><path d="M9 8V6a1.5 1.5 0 0 1 1.5-1.5h3A1.5 1.5 0 0 1 15 6v2M4 12.5h16"/>'), car: gpsSvg('<path d="M4.5 16.5v-4l2-5.5h11l2 5.5v4zM4.5 12.5h15"/><path d="M7 16.5V18M17 16.5V18"/>'),
+      book: gpsSvg('<path d="M12 6.5c-2-1.3-4.5-1.7-7.5-1.5v12.5c3-.2 5.5.2 7.5 1.5 2-1.3 4.5-1.7 7.5-1.5V5c-3-.2-5.5.2-7.5 1.5zM12 6.5V19"/>'), game: gpsSvg('<rect x="3.5" y="8" width="17" height="9.5" rx="4.7"/><path d="M8.2 11v3.5M6.5 12.8h3.5M15.5 11.8v.1M17.3 13.8v.1"/>'),
+      fit: gpsSvg('<path d="M4 9.5v5M20 9.5v5M7 7v10M17 7v10M7 12h10"/>'), dot: gpsSvg('<circle cx="12" cy="12" r="7.5"/><circle cx="12" cy="12" r="2.5" fill="currentColor" stroke="none"/>')
+    };
     const txAsk = async (args, ms) => (await api('/term/ask', { agent: tx.mac.id, op: 'messages', args }, ms || 50000)).result || {};
     const txNap = (ms) => new Promise((ok) => setTimeout(ok, ms));
     const txSetup = () => 'curl -fsSLo saints-agent.py ' + telemetryEndpoint() + '/term/agent.py && python3 saints-agent.py --messages';
@@ -36343,14 +36406,22 @@ let refreshReasoning = () => {};
     function txMake() {
       if (tx.el) return;
       const el = tx.el = spEl('div', 'gtx'); el.hidden = true;
-      el.innerHTML = '<div class="gtx-side"><div class="gtx-find"><input type="text" aria-label="Find a person, or type a number" placeholder="Name or number" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="go"></div><div class="gtx-list" role="list" aria-label="Conversations"></div></div>'
-        + '<div class="gtx-main"><div class="gtx-top"><button type="button" class="gtx-back" aria-label="All conversations">' + GPS_ICONS.back + '</button><div class="gtx-name"><b></b><span></span></div></div>'
-        + '<div class="gtx-say" role="status" hidden></div><div class="gtx-msgs" role="log" aria-label="Messages" tabindex="0"></div>'
+      el.innerHTML = '<div class="gtx-side"><div class="gtx-tabs"><div role="tablist" aria-label="Texts"><button type="button" role="tab" data-tab="chats">Messages</button><button type="button" role="tab" data-tab="places">Locations</button></div>'
+        + '<button type="button" class="gtx-fo" aria-haspopup="dialog" aria-expanded="false">' + TX_ICON.moon + '<span></span></button></div><div class="gtx-find"><input type="text" aria-label="Find a person, or type a number" placeholder="Name or number" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="go"></div><div class="gtx-list" role="list" aria-label="Conversations"></div><div class="gtx-people" role="list" aria-label="People who share their location with you"></div></div>'
+        + '<div class="gtx-main"><div class="gtx-top"><button type="button" class="gtx-back" aria-label="All conversations">' + GPS_ICONS.back + '</button><div class="gtx-name"><div><b></b><button type="button" class="gtx-at" hidden>' + TX_ICON.pin + '<span></span></button></div><span class="gtx-sub"></span></div><button type="button" class="gtx-bell" hidden></button></div>'
+        + '<div class="gtx-say" role="status" hidden></div><div class="gtx-ask" role="alert" hidden></div><div class="gtx-mini" hidden></div><div class="gtx-atlas"></div><div class="gtx-msgs" role="log" aria-label="Messages" tabindex="0"></div>'
         + '<form class="gtx-f" autocomplete="off"><textarea rows="1" aria-label="Your message" placeholder="Message" enterkeyhint="send"></textarea><button type="submit" aria-label="Send">' + GPS_ICONS.send + '</button></form></div>'
-        + '<div class="gtx-full" role="dialog" aria-label="Photo" tabindex="-1" hidden></div>';
+        + '<div class="gtx-focus" role="dialog" aria-label="Focus" tabindex="-1" hidden></div><div class="gtx-full" role="dialog" aria-label="Photo" tabindex="-1" hidden></div>';
       box.appendChild(el);
       const q = (s) => el.querySelector(s);
-      Object.assign(tx, { list: q('.gtx-list'), find: q('.gtx-find input'), msgsEl: q('.gtx-msgs'), say: q('.gtx-say'), ta: q('.gtx-f textarea'), full: q('.gtx-full'), nameEl: q('.gtx-name b'), subEl: q('.gtx-name span') });
+      Object.assign(tx, { list: q('.gtx-list'), find: q('.gtx-find input'), msgsEl: q('.gtx-msgs'), say: q('.gtx-say'), ta: q('.gtx-f textarea'), full: q('.gtx-full'), nameEl: q('.gtx-name b'), subEl: q('.gtx-sub'),
+        placeEl: q('.gtx-at'), bell: q('.gtx-bell'), askEl: q('.gtx-ask'), miniEl: q('.gtx-mini'), atlas: q('.gtx-atlas'), peopleEl: q('.gtx-people'), foBtn: q('.gtx-fo'), foEl: q('.gtx-focus') });
+      try { tx.mini = localStorage.getItem('saintsTextsMap') !== 'off'; } catch (e) { /* it shows */ }
+      el.querySelectorAll('[data-tab]').forEach((b) => b.addEventListener('click', () => txTab(b.dataset.tab === 'places')));
+      tx.foBtn.addEventListener('click', () => txFocusBox(tx.foEl.hidden));
+      el.addEventListener('pointerdown', (e) => { if (!tx.foEl.hidden && !tx.foEl.contains(e.target) && !tx.foBtn.contains(e.target)) txFocusBox(false); });
+      tx.bell.addEventListener('click', () => txMute());
+      tx.placeEl.addEventListener('click', () => { tx.mini = !tx.mini; try { localStorage.setItem('saintsTextsMap', tx.mini ? 'on' : 'off'); } catch (e) { /* until the page closes */ } txMini(); });
       const leave = tx.leave = spEl('button', 'gtx-leave', 'Done'); leave.title = 'Back to the command line'; leave.hidden = true; leave.addEventListener('click', () => txClose());
       box.querySelector('.gsh-h').insertBefore(leave, $('.gsh-big'));
       let later = 0;
@@ -36369,7 +36440,7 @@ let refreshReasoning = () => {};
         if (e.key === 'Enter' && e.target === tx.find) { e.preventDefault(); const b = tx.list.querySelector('button'); if (b) b.click(); return; }
         if (e.key !== 'Escape' || e.isComposing) return;
         e.preventDefault();
-        if (!tx.full.hidden) txFull(null); else if (tx.find.value) { tx.find.value = ''; tx.q = ''; txList(); } else if ((tx.chat || tx.to) && panel.classList.contains('gpa-narrow')) txPick(null); else txClose();
+        if (!tx.foEl.hidden) { txFocusBox(false); tx.foBtn.focus(); } else if (!tx.full.hidden) txFull(null); else if (tx.places) txTab(false); else if (tx.find.value) { tx.find.value = ''; tx.q = ''; txList(); } else if ((tx.chat || tx.to) && panel.classList.contains('gpa-narrow')) txPick(null); else txClose();
       });
       tx.full.addEventListener('click', () => txFull(null));
       tx.msgsEl.addEventListener('scroll', () => { tx.low = tx.msgsEl.scrollHeight - tx.msgsEl.scrollTop - tx.msgsEl.clientHeight < 60; if (tx.msgsEl.scrollTop < 80) txOlder(); }, { passive: true });
@@ -36386,16 +36457,17 @@ let refreshReasoning = () => {};
       tx.on = true; tx.el.hidden = false; tx.leave.hidden = false; box.classList.add('texts');
       if (box.hidden) show(true);
       whoEl.textContent = 'Texts on ' + tx.mac.name;
-      txPick(f, true);
+      txPick(f, true); txMore();
     }
     // Everything of them goes from the page.
     function txClose(quiet) {
       if (!tx.on) return;
-      tx.on = false; tx.gen++; clearInterval(tx.wait);
+      tx.on = false; tx.gen++; clearInterval(tx.wait); clearInterval(tx.tick);
       if (tx.eye) tx.eye.disconnect();
       if (tx.ro) tx.ro.disconnect();
       tx.el.remove(); tx.leave.remove(); tx.el = null; box.classList.remove('texts');
-      Object.assign(tx, { chat: 0, to: null, head: null, mark: '', chats: [], msgs: [], before: '', out: [], found: [], q: '', older: false, help: null }); tx.drafts.clear(); tx.pics.clear(); tx.seen.clear();
+      Object.assign(tx, { chat: 0, to: null, head: null, mark: '', chats: [], msgs: [], before: '', out: [], found: [], q: '', older: false, help: null, friends: null, friendsWhy: null, asked: 0, places: false, sel: '', span: 0, focus: null, focusWhy: null, about: 0, busy: '' });
+      [tx.drafts, tx.pics, tx.seen, tx.addr, tx.maps].forEach((m) => m.clear());
       if (quiet) return;
       whoEl.textContent = currentUser + (st.who ? ' · ' + st.who.role : ''); sync();
       if (!box.hidden) inp.focus({ preventScroll: true });
@@ -36404,10 +36476,10 @@ let refreshReasoning = () => {};
     // f: a conversation (id or chat), someone new ({ to }), or null for the list.
     function txPick(f, first) {
       if (!first) tx.drafts.set(txKey(), tx.ta.value);
-      Object.assign(tx, { chat: f ? f.id || f.chat || 0 : 0, to: f && f.to ? f : null, head: f, msgs: [], before: '', mark: '', older: false, low: true, help: null });
-      tx.el.classList.toggle('one', !!f);
+      Object.assign(tx, { chat: f ? f.id || f.chat || 0 : 0, to: f && f.to ? f : null, head: f, msgs: [], before: '', mark: '', older: false, low: true, help: null, about: 0 });
+      tx.el.classList.toggle('one', !!f); txTell(); if (tx.places) txTab(false, true);
       tx.ta.value = tx.drafts.get(txKey()) || ''; txGrow();
-      txDraw(); txLoop();
+      txDraw(); txLoop(); txPlace();
       if (!matchMedia('(pointer: coarse)').matches) (f ? tx.ta : tx.find).focus({ preventScroll: true });
     }
     function txGrow() { tx.ta.style.height = 'auto'; tx.ta.style.height = Math.min(132, tx.ta.scrollHeight + 2) + 'px'; }
@@ -36489,7 +36561,9 @@ let refreshReasoning = () => {};
       const mid = spEl('span', 'gtx-cm'), top = spEl('span', 'gtx-ct');
       // (Reading here doesn't mark them read on the Mac: what was seen here doesn't count.)
       const was = tx.seen.get(c.id), n = on || (c.last && c.last.me) || (was && c.at <= was.at) ? 0 : was && c.unread > was.n ? c.unread - was.n : c.unread;
-      top.append(spEl('b', '', c.name), spEl('time', '', c.at ? txDay(c.at, true) : ''));
+      top.append(spEl('b', '', c.name));
+      if (c.muted) { const q = spEl('span', 'gtx-q'); q.innerHTML = TX_ICON.quiet; q.title = 'Muted on the Mac'; q.setAttribute('role', 'img'); q.setAttribute('aria-label', 'Muted'); top.append(q); }
+      top.append(spEl('time', '', c.at ? txDay(c.at, true) : ''));
       mid.append(top, spEl('span', 'gtx-cl', c.last ? (c.last.me ? 'You: ' : c.last.from ? c.last.from + ': ' : '') + c.last.text : (c.who || []).join(', ')));
       b.append(face, mid);
       if (n) { const em = spEl('em', '', String(n)); em.setAttribute('aria-label', n + ' unread'); b.append(em); }
@@ -36527,24 +36601,31 @@ let refreshReasoning = () => {};
       return w;
     }
     const TX_STATE = { sending: 'Sending…', sent: 'Sent', delivered: 'Delivered', read: 'Read', later: 'Scheduled' };
+    // “Read 3:42 PM”, with the day when it wasn't today.
+    const txWhen = (t) => (t ? (txDay(t) === 'Today' ? '' : txDay(t) + ' ') + txAt(t) : '');
+    const txState = (m) => [TX_STATE[m.state] || '', m.state === 'read' ? txWhen(m.read) : m.state === 'delivered' ? txWhen(m.came) : ''].filter(Boolean).join(' ');
+    const txTimes = (m) => (m.me ? [['Sent', m.at], ['Delivered', m.came], ['Read', m.read]].filter((x) => x[1]).map((x) => x[0] + ' ' + txWhen(x[1])).join(' · ') : (tx.head && tx.head.group && m.from ? m.from + ', ' : '') + txWhen(m.at));
     function txThread() {
       const el = tx.msgsEl, rows = document.createDocumentFragment(), group = !!(tx.head && tx.head.group);
       if (!tx.chat && !tx.to) { el.replaceChildren(spEl('div', 'gtx-none', 'Pick a conversation, or type a name or number to start one.')); return; }
       let prev = null;
       if (tx.before) rows.append(spEl('div', 'gtx-day', 'Older messages are coming…'));
-      const lastMine = tx.msgs.filter((m) => m.me && !m.gone).pop();
+      const mine = tx.msgs.filter((m) => m.me && !m.gone), lastMine = mine[mine.length - 1], lastRead = mine.filter((m) => m.state === 'read').pop();
       tx.msgs.forEach((m) => {
         // One that failed and went out again (as a green text, say) shows once: the last try.
         if (m.state === 'failed' && m.text && tx.msgs.some((x) => x.me && x.id > m.id && x.text === m.text)) return;
         if (!prev || m.at - prev.at > 3600000 || txDay(m.at) !== txDay(prev.at)) { rows.append(spEl('div', 'gtx-day', txDay(m.at) + ' ' + txAt(m.at))); prev = null; }
-        const w = txBubble(m, prev, group); w.title = txAt(m.at);
+        const w = txBubble(m, prev, group); w.title = txTimes(m);
+        // Pressing a text shows when it was sent, delivered and read.
+        const b = w.querySelector('.gtx-b'); if (b) b.addEventListener('click', (e) => { if (e.target.closest('a') || String(window.getSelection() || '')) return; tx.about = tx.about === m.id ? 0 : m.id; txThread(); });
         rows.append(w);
         if (m.state === 'failed') {
           const again = () => { const o = { text: m.text, ref: sid(), chat: tx.chat, after: m.id, sms: !group }; tx.out.push(o); txSend(o); };
           rows.append(txNote('Not delivered: ' + txWhy(m) + '.', [...(txGreen(m) ? [['How to fix it', () => txHelp(m.id)]] : []), ...(m.text && (txGreen(m) || !group) ? [[txGreen(m) ? 'Try again' : 'Send as SMS', again]] : [])]));
           if (tx.help && tx.helpAt === m.id) rows.append(tx.help);
         }
-        else if (m === lastMine) rows.append(spEl('div', 'gtx-st', (TX_STATE[m.state] || '') + (m.edited ? ' · Edited' : '')));
+        else if (m.id === tx.about) rows.append(spEl('div', 'gtx-st' + (m.me ? '' : ' in'), txTimes(m) + (m.edited ? ' · Edited' : '')));
+        else if (m === lastMine || m === lastRead) rows.append(spEl('div', 'gtx-st', txState(m) + (m.edited ? ' · Edited' : '')));
         else if (m.edited) rows.append(spEl('div', 'gtx-st' + (m.me ? '' : ' in'), 'Edited'));
         prev = m;
       });
@@ -36553,6 +36634,13 @@ let refreshReasoning = () => {};
         const drop = ['Remove', () => { tx.out = tx.out.filter((x) => x !== o); txThread(); }];
         rows.append(o.state === 'sending' ? spEl('div', 'gtx-st', 'Sending…') : txNote(o.why, o.state !== 'unsure' ? [['Try again', () => txSend(o)], drop] : [drop]));
       });
+      // Theirs that the Mac still counts as new: it's up to you when they see “Read”.
+      const cur = tx.chats.find((c) => c.id === tx.chat), last = tx.msgs[tx.msgs.length - 1];
+      if (cur && cur.unread && cur.muted !== undefined && last && !last.me) {
+        const n = spEl('div', 'gtx-new'), b = spEl('button', '', tx.busy === 'seen' ? 'Marking…' : 'Mark as read'); b.type = 'button'; b.disabled = !!tx.busy;
+        b.title = 'Opens it in Messages on the Mac for a moment. If your read receipts are on, ' + (group ? 'they' : tx.head.name) + ' can see that you read it.'; b.addEventListener('click', () => txSeen());
+        n.append(spEl('span', '', cur.unread === 1 ? '1 new' : cur.unread + ' new'), b); rows.append(n);
+      }
       if (!rows.childNodes.length) rows.append(spEl('div', 'gtx-none', tx.to ? 'Your first message to ' + tx.to.name + '.' : 'Getting the messages…'));
       if (tx.eye) tx.eye.disconnect();
       const top = el.scrollTop; el.replaceChildren(rows); el.scrollTop = tx.low ? el.scrollHeight : top;
@@ -36576,7 +36664,9 @@ let refreshReasoning = () => {};
       tx.subEl.textContent = !h ? '' : h.group ? who.join(', ') : who.length && h.who[0].handle && h.who[0].handle !== h.name ? h.who[0].handle : typeof (h.who || [])[0] === 'string' && h.who[0] !== h.name ? h.who[0] : '';
       tx.ta.placeholder = /^(SMS|RCS)$/.test(h && h.service) ? 'Text message' : 'Message';
       const cur = tx.chats.find((c) => c.id === tx.chat); if (cur) tx.seen.set(cur.id, { at: cur.at, n: cur.unread });
-      txList(); txThread();
+      const quiet = tx.head && tx.head.muted; tx.bell.hidden = !tx.chat || quiet === undefined; tx.bell.innerHTML = quiet ? TX_ICON.quiet : TX_ICON.bell; tx.bell.disabled = !!tx.busy;
+      tx.bell.setAttribute('aria-pressed', String(!!quiet)); tx.bell.title = tx.busy === 'mute' ? 'One moment…' : quiet ? 'Muted on the Mac. Press to get alerts again.' : 'Mute (Hide Alerts on the Mac)'; tx.bell.setAttribute('aria-label', quiet ? 'Muted: turn alerts back on' : 'Mute');
+      txList(); txThread(); txHere();
     }
     const txPicIn = (b) => { const i = spEl('img'); i.src = tx.pics.get(b.pic); i.alt = b.getAttribute('aria-label'); i.addEventListener('load', () => { if (tx.on && tx.low) tx.msgsEl.scrollTop = tx.msgsEl.scrollHeight; }); b.replaceChildren(i); };
     async function txPic(b) {
@@ -36596,6 +36686,199 @@ let refreshReasoning = () => {};
       tx.full.hidden = !src; tx.full.replaceChildren();
       if (!src) { tx.ta.focus({ preventScroll: true }); return; }
       const i = spEl('img'); i.src = src; i.alt = 'Photo'; tx.full.append(i); tx.full.focus();
+    }
+    // -- one line above the messages: what went wrong, or a question --
+    function txTell(what, buttons) {
+      tx.askEl.hidden = !what; tx.askEl.replaceChildren();
+      if (!what) return;
+      tx.askEl.append(spEl('span', '', what));
+      [...(buttons || []), [buttons ? 'Cancel' : 'OK', null]].forEach(([label, fn]) => { const b = spEl('button', '', label); b.type = 'button'; b.addEventListener('click', () => { txTell(); if (fn) fn(); }); tx.askEl.append(b); });
+    }
+    // What the Mac needs for something new, with the command to copy.
+    const txNeeds = (e) => { const d = e.data || {}; return { why: d.old || e.message === 'unknown' ? 'This is new: the Mac needs the newest Saints Messages for it. In its Terminal, run the set-up again:' : e.message, cmd: d.old || e.message === 'unknown' || /^(maps|shortcut|access)$/.test(d.need || '') ? txSetup() : '', need: d.need || '' }; };
+    function txNeed(x) {
+      const n = spEl('div', 'gtx-need'); n.append(spEl('p', '', x.why));
+      if (x.cmd) { const b = spEl('button', '', 'Copy the command'); b.type = 'button'; b.addEventListener('click', () => tmCopy(x.cmd).then((ok) => showToast(ok ? 'Copied.' : 'The browser didn’t allow copying.'))); n.append(spEl('code', '', x.cmd), b); }
+      return n;
+    }
+    async function txMute(sure) {
+      const h = tx.head, chat = tx.chat, on = !h.muted, cur = tx.chats.find((c) => c.id === chat);
+      if (tx.busy || !chat) return;
+      if (!sure && cur && cur.unread && !h.group) { txTell((on ? 'Muting' : 'Unmuting') + ' opens this conversation in Messages on the Mac for a moment, so ' + h.name + ' may see that you read it.', [[on ? 'Mute' : 'Unmute', () => txMute(true)]]); return; }
+      tx.busy = 'mute'; tx.bell.classList.add('busy'); txDraw();
+      try {
+        const r = await txAsk({ do: 'mute', chat, on }, 60000);
+        if (!tx.on) return;
+        tx.chats.forEach((c) => { if (c.id === r.chat) c.muted = r.muted; }); if (tx.chat === chat && tx.head) tx.head.muted = r.muted;
+        showToast(on ? h.name + ' is muted on ' + tx.mac.name + '. Your iPhone has its own Hide Alerts.' : 'Alerts from ' + h.name + ' are on again on ' + tx.mac.name + '.');
+      } catch (e) { if (tx.on && tx.chat === chat) { const n = txNeeds(e); txTell(n.why, n.cmd ? [['Copy the command', () => tmCopy(n.cmd)]] : null); } }
+      if (tx.on) { tx.busy = ''; tx.bell.classList.remove('busy'); txDraw(); }
+    }
+    async function txSeen() {
+      const chat = tx.chat; if (tx.busy || !chat) return;
+      tx.busy = 'seen'; txThread();
+      try { await txAsk({ do: 'seen', chat }, 60000); if (tx.on) tx.chats.forEach((c) => { if (c.id === chat) c.unread = 0; }); } catch (e) { if (tx.on && tx.chat === chat) txTell(e.message); }
+      if (tx.on) { tx.busy = ''; txDraw(); }
+    }
+
+    // -- Locations: who shares theirs with you in Find My, as the Mac's own app shows it --
+    // They're asked for while this view is open, and nothing of them is kept.
+    function txMore() {
+      clearInterval(tx.tick);
+      const go = () => { if (tx.on && !box.hidden && document.visibilityState !== 'hidden') { txPeople(); txFocusGet(); } };
+      tx.tick = setInterval(go, 60000); go();
+    }
+    async function txPeople(wake) {
+      if (tx.asking) return;
+      tx.asking = true; tx.waking = !!wake; if (wake || !tx.friends) txPlaces();
+      try {
+        const r = await txAsk({ do: 'people', wake: !!wake }, 60000);
+        if (!tx.on) return;
+        tx.friends = r; tx.friendsWhy = null;
+        if (wake) { tx.addr.clear(); tx.maps.clear(); if (r.busy) showToast('Someone is using the Mac, so Find My stayed in the background there. These are its last places.'); }
+      } catch (e) { if (tx.on) { tx.friendsWhy = txNeeds(e); if (!e.offline && e.status !== 504) tx.friends = null; } } finally { tx.asking = false; tx.waking = false; }
+      if (tx.on) { txPlaces(); txPlace(); }
+    }
+    const txPeopleHere = () => (tx.friends ? tx.friends.people.filter((p) => p.place && (tx.to ? p.to === tx.to.to : tx.chat && (p.in || []).includes(tx.chat))) : []);
+    const txAge = (p) => (/^(now|just now|live)$/i.test(p.age) ? 'now' : /^paused$/i.test(p.age) ? 'not up to date' : p.age);
+    const txPlaceOf = (p) => tx.addr.get(p.id + p.place) || p.address || p.place;
+    // Next to the name: where they are.
+    function txHere() {
+      const some = txPeopleHere(), one = some.length === 1 ? some[0] : null, group = tx.head && tx.head.group;
+      tx.placeEl.hidden = !some.length; if (!some.length) { tx.miniEl.hidden = true; tx.miniKey = ''; return; }
+      tx.placeEl.querySelector('span').textContent = one ? (group ? one.name.split(' ')[0] + ': ' : '') + one.place : some.length + ' locations';
+      tx.placeEl.title = (tx.mini ? 'Hide' : 'Show') + ' the map' + (one && one.age ? ' (' + txAge(one) + ')' : ''); tx.placeEl.setAttribute('aria-expanded', String(tx.mini));
+      txMini();
+    }
+    // The whole address, once per place: the Mac opens their entry in Find My for it.
+    async function txAddress(p) {
+      const key = p.id + p.place;
+      if (p.address) tx.addr.set(key, p.address);
+      if (tx.addr.has(key)) return tx.addr.get(key);
+      const job = txAsk({ do: 'where', who: p.id }, 60000).then((r) => (r.person && r.person.address) || '', () => '');
+      tx.addr.set(key, ''); const a = await job; if (tx.on) tx.addr.set(key, a); return a;
+    }
+    async function txPlace() {
+      if (!tx.on || tx.places) return;
+      txHere();
+      const some = txPeopleHere().slice(0, 6), chat = txKey();
+      for (const p of some) { if (!tx.on || txKey() !== chat || tx.places) return; if (tx.mini && !tx.addr.has(p.id + p.place)) { await txAddress(p); if (tx.on && txKey() === chat) txMini(); } }
+    }
+    function txMini() {
+      const some = txPeopleHere(), show = tx.mini && some.length > 0 && !tx.places && !!(tx.chat || tx.to);
+      tx.miniEl.hidden = !show; tx.placeEl.setAttribute('aria-expanded', String(show)); if (!show) { tx.miniKey = ''; return; }
+      const one = some.length === 1 ? some[0] : null;
+      const cap = spEl('button', 'gtx-cap'); cap.type = 'button'; cap.title = 'Open the map'; cap.append(spEl('b', '', one ? txPlaceOf(one) : some.map((p) => p.name.split(' ')[0]).join(', ')), spEl('span', '', one ? [one.away && one.away + ' away', txAge(one)].filter(Boolean).join(' · ') : ''));
+      cap.addEventListener('click', () => { tx.sel = one ? one.id : ''; txTab(true); });
+      txMap(tx.miniEl, some, {}, [cap]);
+    }
+    // One picture of a map, drawn by the Mac, with a pin for each of them.
+    async function txMap(el, some, o, more) {
+      const w = Math.round(Math.max(80, Math.min(900, el.clientWidth || 320))), h = Math.round(Math.max(60, Math.min(700, el.clientHeight || 130)));
+      const dark = !/light/.test(getComputedStyle(panel).colorScheme || '') , key = JSON.stringify([some.map((p) => p.id + txPlaceOf(p)), Math.round(w / 24), Math.round(h / 24), o.span || 0, dark]);
+      let pic = el.querySelector('.gtx-map');
+      if (!pic) { pic = spEl('div', 'gtx-map'); el.replaceChildren(pic); }
+      [...el.children].forEach((k) => { if (k !== pic) k.remove(); }); el.append(...(more || []));
+      if (pic.key === key) return;
+      pic.key = key; if (!pic.querySelector('img')) pic.replaceChildren(spEl('span', '', 'Getting the map…')); pic.classList.add('busy');
+      let r = tx.maps.get(key);
+      try {
+        if (!r) { r = txAsk({ do: 'map', who: some.map((p) => p.id), w, h, dark, span: o.span || 0, mid: o.mid || null }, 60000); tx.maps.set(key, r); if (tx.maps.size > 24) tx.maps.delete(tx.maps.keys().next().value); }
+        r = await r;
+        if (!tx.on || pic.key !== key) return;
+        const img = spEl('img'); img.alt = 'Map: ' + some.map((p) => p.name + ', ' + txPlaceOf(p)).join('; '); img.src = 'data:image/jpeg;base64,' + r.data;
+        pic.replaceChildren(img, ...r.pins.map((x) => {
+          const p = some.find((s) => s.id === x.id) || { name: '' }, b = spEl(o.pick ? 'button' : 'span', 'gtx-pin' + (x.exact ? '' : ' about') + (o.sel === x.id ? ' on' : ''), txFace(p.name));
+          b.style.left = (100 * x.x / r.w) + '%'; b.style.top = (100 * x.y / r.h) + '%'; b.title = p.name + ': ' + txPlaceOf(p) + (x.exact ? '' : ' (roughly)');
+          if (o.pick) { b.type = 'button'; b.setAttribute('aria-label', b.title); b.addEventListener('click', () => o.pick(x.id)); }
+          return b;
+        }));
+        pic.got = r; pic.classList.remove('busy'); if (o.then) o.then(r);
+      } catch (e) { tx.maps.delete(key); if (tx.on && pic.key === key) { pic.key = ''; pic.classList.remove('busy'); pic.replaceChildren(spEl('span', '', txNeeds(e).why)); if (!o.quiet) pic.key = key; } }
+    }
+
+    // -- the Locations tab --
+    function txTab(places, quiet) {
+      tx.places = places; tx.el.classList.toggle('places', places); txFocusBox(false);
+      tx.el.querySelectorAll('[data-tab]').forEach((b) => b.setAttribute('aria-selected', String((b.dataset.tab === 'places') === places)));
+      if (places) { tx.span = 0; if (!tx.friends && !tx.asking) txPeople(); txPlaces(); txAll(); } else { if (!quiet) txDraw(); txPlace(); }
+    }
+    // Their addresses one after another, so the pins are where they are and not in the middle of town.
+    async function txAll() {
+      for (const p of (tx.friends ? tx.friends.people : []).filter((x) => x.place && !x.twice).slice(0, 12)) {
+        if (!tx.on || !tx.places) return;
+        if (!tx.addr.has(p.id + p.place)) { await txAddress(p); if (tx.on && tx.places) txPlaces(); }
+      }
+    }
+    function txPlaces() {
+      tx.el.querySelectorAll('[data-tab]').forEach((b) => b.setAttribute('aria-selected', String((b.dataset.tab === 'places') === tx.places)));
+      if (!tx.places) return;
+      const rows = document.createDocumentFragment(), f = tx.friends, some = f ? f.people : [], here = some.filter((p) => p.place);
+      if (here.length && !here.some((p) => p.id === tx.sel)) tx.sel = '';
+      const head = spEl('div', 'gtx-ph'), again = spEl('button', '', tx.waking ? 'Asking…' : 'Refresh'); again.type = 'button'; again.disabled = !!tx.asking; again.title = 'Brings Find My to the front on the Mac for a few seconds, so it asks again';
+      again.addEventListener('click', () => txPeople(true).then(() => { if (tx.on && tx.places) txAll(); }));
+      head.append(spEl('span', '', f ? (some.length === 1 ? '1 person shares with you' : some.length + ' people share with you') : 'Find My'), again); rows.append(head);
+      some.forEach((p) => {
+        const b = spEl('button', 'gtx-c' + (p.id === tx.sel ? ' on' : '')); b.type = 'button'; b.disabled = !p.place;
+        const face = spEl('i', 'gtx-face', txFace(p.name)), mid = spEl('span', 'gtx-cm'), top = spEl('span', 'gtx-ct'); face.setAttribute('aria-hidden', 'true');
+        top.append(spEl('b', '', p.name), spEl('time', '', p.away)); mid.append(top, spEl('span', 'gtx-cl', p.place ? [p.place, txAge(p)].filter(Boolean).join(' · ') : 'No location right now'));
+        b.append(face, mid); b.addEventListener('click', () => { tx.sel = tx.sel === p.id ? '' : p.id; tx.span = 0; txPlaces(); }); rows.append(b);
+      });
+      if (!f) rows.append(tx.friendsWhy ? txNeed(tx.friendsWhy) : spEl('div', 'gtx-none', 'Asking the Mac’s Find My…'));
+      else if (!some.length) rows.append(spEl('div', 'gtx-none', 'Nobody shares their location with this Mac’s Apple Account in Find My.'));
+      const top = tx.peopleEl.scrollTop; tx.peopleEl.replaceChildren(rows); tx.peopleEl.scrollTop = top;
+      if (!here.length) { tx.atlas.replaceChildren(spEl('div', 'gtx-none', f ? 'No locations to show on a map.' : 'The map comes with the locations.')); return; }
+      const p = here.find((x) => x.id === tx.sel), zoom = spEl('div', 'gtx-zoom'), old = tx.atlas.querySelector('.gtx-map');
+      let big = tx.atlas.querySelector('.gtx-big'); if (!big || !old) { big = spEl('div', 'gtx-big'); tx.atlas.replaceChildren(big); }
+      [...tx.atlas.children].forEach((k) => { if (k !== big) k.remove(); });
+      const by = (n, label, sign) => { const b = spEl('button', '', sign); b.type = 'button'; b.title = label; b.setAttribute('aria-label', label); b.addEventListener('click', () => { const g = tx.atlas.querySelector('.gtx-map').got; if (g) { tx.span = Math.max(300, Math.min(10000000, g.span * n)); txPlaces(); } }); zoom.append(b); };
+      by(0.4, 'Zoom in', '+'); by(2.5, 'Zoom out', '−');
+      if (p) {
+        const c = spEl('div', 'gtx-card'), t = spEl('div', ''), a = txPlaceOf(p), q = encodeURIComponent(a), acts = spEl('div', 'gtx-acts');
+        t.append(spEl('b', '', p.name), spEl('p', '', a), spEl('span', '', [p.away && p.away + ' away from the Mac', txAge(p)].filter(Boolean).join(' · ')));
+        if (p.chat || p.to) { const m = spEl('button', '', 'Message'); m.type = 'button'; m.addEventListener('click', () => { const cc = tx.chats.find((x) => x.id === p.chat); txPick(cc || (p.chat ? { chat: p.chat, name: p.name, who: [] } : { to: p.to, name: p.name, who: [] })); }); acts.append(m); }
+        // (Opening one tells that map which address you look at; until then nobody is told.)
+        [['Apple Maps', 'https://maps.apple.com/?q=' + q], ['Google Maps', 'https://www.google.com/maps/search/?api=1&query=' + q]].forEach(([label, href]) => { const l = spEl('a', '', label); l.href = href; l.target = '_blank'; l.rel = 'noopener noreferrer'; acts.append(l); });
+        c.append(t, acts); tx.atlas.append(c);
+      }
+      txMap(big, p ? [p] : here, { span: tx.span, sel: tx.sel, pick: (id) => { tx.sel = tx.sel === id ? '' : id; tx.span = 0; txPlaces(); } }, [zoom]);
+    }
+
+    // -- Focus: Do Not Disturb and your own ones, on the Mac (and with it on your other devices) --
+    const TX_TINT = { systemIndigoColor: '#7d7aff', systemPurpleColor: '#bf5af2', systemTealColor: '#40c8e0', systemMintColor: '#63e6e2', systemBlueColor: '#3b9bff', systemCyanColor: '#64d2ff', systemGreenColor: '#30d158', systemOrangeColor: '#ff9f0a', systemYellowColor: '#e8bd00', systemRedColor: '#ff5a50', systemPinkColor: '#ff5c86', systemGrayColor: '#98989d', systemBrownColor: '#b59469' };
+    const txMode = (m) => { const i = m.icon || '', k = [[/moon|zzz/, 'moon'], [/bed/, 'bed'], [/briefcase|building|case/, 'work'], [/car|steering|road/, 'car'], [/book|graduation|pencil/, 'book'], [/game|puzzle/, 'game'], [/run|dumbbell|figure|heart/, 'fit'], [/person|people/, 'person']].find((x) => x[0].test(i)); return TX_ICON[k ? k[1] : 'dot']; };
+    async function txFocusGet() {
+      try { const r = await txAsk({ do: 'focus' }, 40000); if (!tx.on) return; if (tx.busy !== 'focus') { tx.focus = r; tx.focusWhy = null; } } catch (e) { if (!tx.on) return; if (!e.offline) tx.focusWhy = txNeeds(e); }
+      txFocusDraw();
+    }
+    function txFocusBox(open) {
+      if (tx.foEl.hidden === !open) return;
+      tx.foEl.hidden = !open; tx.foBtn.setAttribute('aria-expanded', String(open)); txFocusDraw();
+      if (open) { tx.foEl.focus({ preventScroll: true }); txFocusGet(); }
+    }
+    function txFocusDraw() {
+      const f = tx.focus, on = f && f.modes.find((m) => m.id === f.on);
+      tx.foBtn.classList.toggle('on', !!on); tx.foBtn.innerHTML = (on ? txMode(on) : TX_ICON.moon) + '<span></span>'; tx.foBtn.querySelector('span').textContent = on ? on.name : ''; tx.foBtn.title = on ? 'Focus: ' + on.name + ' is on' : 'Focus and Do Not Disturb'; tx.foBtn.setAttribute('aria-label', tx.foBtn.title);
+      tx.foBtn.style.setProperty('--tint', on ? TX_TINT[on.tint] || 'var(--gpa-accent)' : '');
+      if (tx.foEl.hidden) return;
+      const had = document.activeElement && tx.foEl.contains(document.activeElement) ? document.activeElement.mode : '', rows = [spEl('h4', '', 'Focus')];
+      if (f) f.modes.forEach((m) => {
+        const b = spEl('button', 'gtx-mode'), i = spEl('i', ''), t = spEl('span', ''), is = m.id === f.on; b.type = 'button'; b.mode = m.id; b.setAttribute('role', 'switch'); b.setAttribute('aria-checked', String(is)); b.disabled = !!tx.busy;
+        i.innerHTML = txMode(m); b.style.setProperty('--tint', TX_TINT[m.tint] || 'var(--gpa-accent)');
+        t.append(spEl('b', '', m.name)); if (is || tx.turning === m.id) t.append(spEl('small', '', tx.turning === m.id ? 'One moment…' : f.since ? 'On since ' + txWhen(f.since) : 'On'));
+        b.append(i, t, spEl('u', '')); b.addEventListener('click', () => txFocusSet(m, !is)); rows.push(b);
+      });
+      if (tx.focusWhy) rows.push(txNeed(tx.focusWhy)); else if (!f) rows.push(spEl('div', 'gtx-none', 'Asking the Mac…'));
+      else if (!f.ready) rows.push(txNeed({ why: 'You can see them here. To switch them, the Mac needs one shortcut (“Saints Focus”). In its Terminal, run the set-up again and press Add Shortcut:', cmd: txSetup() }));
+      else rows.push(spEl('p', 'gtx-fine', 'Switches this Mac, and your iPhone with it when “Share Across Devices” is on in its Focus settings.'));
+      tx.foEl.replaceChildren(...rows);
+      if (had) { const b = [...tx.foEl.querySelectorAll('.gtx-mode')].find((x) => x.mode === had); if (b) b.focus({ preventScroll: true }); }
+    }
+    async function txFocusSet(m, on) {
+      if (tx.busy) return;
+      tx.busy = 'focus'; tx.turning = m.id; txFocusDraw();
+      try { const r = await txAsk({ do: 'focus', id: m.id, on }, 60000); if (tx.on) { tx.focus = r; tx.focusWhy = null; } } catch (e) { if (tx.on) tx.focusWhy = txNeeds(e); }
+      tx.turning = ''; if (tx.on) { tx.busy = ''; txFocusDraw(); txDraw(); }
     }
     const kindOf = (d) => d.kind || (d.gateway ? 'Router' : '');
     // ---- The Wi-Fi this device is on ----

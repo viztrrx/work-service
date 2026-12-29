@@ -41,8 +41,8 @@ def handle(con, h, service='iMessage'):
 
 def chat(con, guid, who, title=None, service='iMessage', filtered=0):
     group = ';+;' in guid
-    c = con.execute('INSERT INTO chat (guid, style, chat_identifier, service_name, display_name, is_filtered) VALUES (?, ?, ?, ?, ?, ?)',
-                    (guid, 43 if group else 45, guid.split(';')[2], service, title, filtered)).lastrowid
+    c = con.execute('INSERT INTO chat (guid, style, chat_identifier, service_name, display_name, is_filtered, group_id) VALUES (?, ?, ?, ?, ?, ?, ?)',
+                    (guid, 43 if group else 45, guid.split(';')[2], service, title, filtered, str(uuid.uuid4()).upper())).lastrowid
     for h in who:
         con.execute('INSERT INTO chat_handle_join VALUES (?, ?)', (c, handle(con, h, service)))
     return c
@@ -80,7 +80,7 @@ def make(home):
     con.executescript('''
       CREATE TABLE handle (ROWID INTEGER PRIMARY KEY AUTOINCREMENT UNIQUE, id TEXT NOT NULL, country TEXT, service TEXT NOT NULL, uncanonicalized_id TEXT, UNIQUE (id, service));
       CREATE TABLE chat (ROWID INTEGER PRIMARY KEY AUTOINCREMENT, guid TEXT UNIQUE NOT NULL, style INTEGER, state INTEGER, account_id TEXT, chat_identifier TEXT, service_name TEXT, room_name TEXT, account_login TEXT,
-        is_archived INTEGER DEFAULT 0, last_addressed_handle TEXT, display_name TEXT, group_id TEXT, is_filtered INTEGER DEFAULT 0);
+        is_archived INTEGER DEFAULT 0, last_addressed_handle TEXT, display_name TEXT, group_id TEXT, is_filtered INTEGER DEFAULT 0, properties BLOB, original_group_id TEXT);
       CREATE TABLE message (ROWID INTEGER PRIMARY KEY AUTOINCREMENT, guid TEXT UNIQUE NOT NULL, text TEXT, handle_id INTEGER DEFAULT 0, subject TEXT, attributedBody BLOB, service TEXT, error INTEGER DEFAULT 0, date INTEGER,
         date_read INTEGER, date_delivered INTEGER, is_delivered INTEGER DEFAULT 0, is_finished INTEGER DEFAULT 0, is_from_me INTEGER DEFAULT 0, is_read INTEGER DEFAULT 0, is_sent INTEGER DEFAULT 0,
         cache_has_attachments INTEGER DEFAULT 0, item_type INTEGER DEFAULT 0, group_title TEXT, associated_message_guid TEXT, associated_message_type INTEGER DEFAULT 0, balloon_bundle_id TEXT,

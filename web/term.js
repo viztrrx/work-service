@@ -136,6 +136,8 @@ export function atLeast(v, want) {
 // They pass through here and nothing of them is kept: not in KV, not in the
 // hub, not in the Audit log.
 export const TEXTS_AGENT = '1.5.0';        // the first agent that does this
+export const TEXTS_MORE = '1.6.0';         // … and the first with places (Find My), muting and Focus
+const MORE_OPS = ['people', 'where', 'map', 'mute', 'seen', 'focus'];
 export const textsOld = (rec, origin) => 'The agent on ' + rec.name + ' is older and can’t do this. On the Mac itself, in Terminal: ' + textsSetup(origin);
 export const textsSetup = (origin) => 'curl -fsSLo saints-agent.py ' + origin + '/term/agent.py && python3 saints-agent.py --messages';
 // Only what the agent knows, in the sizes it takes; null for anything else.
@@ -148,6 +150,19 @@ export function textsArgs(a) {
   if (what === 'chats') return { do: what, limit: Math.min(300, id(a.limit) || 80) };
   if (what === 'find') return { do: what, q: s(a.q, 120) };
   if (what === 'photo') return { do: what, id: id(a.id) };
+  // Hide Alerts, and marking as read: pressed in the Mac's Messages app.
+  if (what === 'mute') return { do: what, chat: id(a.chat), on: a.on === true };
+  if (what === 'seen') return { do: what, chat: id(a.chat) };
+  // Who shares their location with the owner (Find My). A person is an id the Mac gave.
+  const who = (v) => (/^[0-9a-f]{12}$/.test(String(v || '')) ? String(v) : ''), num = (v, lo, hi) => Math.max(lo, Math.min(hi, Number(v) || 0));
+  if (what === 'people') return { do: what, wake: a.wake === true };
+  if (what === 'where') return who(a.who) ? { do: what, who: who(a.who) } : null;
+  if (what === 'map') {
+    const mid = Array.isArray(a.mid) && a.mid.length === 2 && a.mid.every((v) => Number.isFinite(v)) ? [num(a.mid[0], -85, 85), num(a.mid[1], -180, 180)] : null;
+    return { do: what, who: (Array.isArray(a.who) ? a.who : []).map(who).filter(Boolean).slice(0, 40), w: num(a.w, 80, 900), h: num(a.h, 60, 700), dark: a.dark === true, span: num(a.span, 0, 12000000), mid };
+  }
+  // The Focuses; with an id, that one is turned on or off.
+  if (what === 'focus') return { do: what, id: s(a.id, 120), on: a.on === true };
   // (One character more than fits, so the Mac says that it's too long instead of sending a part.)
   if (what === 'send') return { do: what, text: s(a.text, 10001), chat: id(a.chat), to: s(a.to, 120), service: a.service === 'SMS' ? 'SMS' : '', ref: s(a.ref, 64) };
   return null;
@@ -368,11 +383,12 @@ export async function termApi(req, env, url, o) {
       if (op === 'scan') await audit('term_scan', rec.name, { agent: rec.id });
       if (op === 'messages') {
         if (rec.cloud || !/^(macOS|Darwin)/i.test((online.info && online.info.os) || '')) return json({ ok: false, error: 'Texts work only through a Mac: it has the Messages app.' }, 409);
-        if (!atLeast(online.info.v, TEXTS_AGENT)) return json({ ok: false, old: true, error: textsOld(rec, url.origin) }, 409);
         const q = textsArgs(args);
         if (!q) return json({ ok: false, error: 'unknown' }, 400);
+        if (!atLeast(online.info.v, MORE_OPS.includes(q.do) ? TEXTS_MORE : TEXTS_AGENT)) return json({ ok: false, old: true, error: textsOld(rec, url.origin) }, 409);
         // (That they were opened is in the Audit log, once per visit. Never with whom, or what was said.)
         if (q.do === 'look' && !q.mark) await audit('term_texts', rec.name, { agent: rec.id });
+        if (q.do === 'focus' && q.id) await audit('term_focus', rec.name, { agent: rec.id });
         const r = await hub(env, me).fetch('https://hub/ask', { method: 'POST', body: JSON.stringify({ agent: rec.id, op, args: q, wait: q.do === 'send' ? 58000 : 45000 }) });
         const d = await r.json().catch(() => ({ ok: false, error: 'The computer’s answer was garbled.' }));
         // (No answer to a text that was to be sent: it may have gone out.)
