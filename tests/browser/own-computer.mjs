@@ -88,7 +88,7 @@ const TOKEN = 'test-admin-token-0123456789abcdef', OWNER_CODE = 'owner-code-test
 const ADA = 'ada' + run, SAM = 'sam' + run;
 // The script as the Worker fetches it (CONSOLE_SCRIPT_URL). The file part
 // gets it as it is in the repo, so the Worker can make files from it itself.
-const scriptHost = await serve((rq, rs) => { rs.setHeader('Content-Type', 'text/plain'); const code = fs.readFileSync(path.join(ROOT, 'script.js'), 'utf8'); rs.end(['file', 'wifi', 'wisp', 'keep', 'texts'].includes(PART) ? code : pointAtWorker(code, env.workerUrl)); });
+const scriptHost = await serve((rq, rs) => { rs.setHeader('Content-Type', 'text/plain'); const code = fs.readFileSync(path.join(ROOT, 'script.js'), 'utf8'); rs.end(['file', 'wifi', 'wisp', 'keep', 'texts', 'places'].includes(PART) ? code : pointAtWorker(code, env.workerUrl)); });
 // The cloud computer's Worker (part "cloud"), at an address of its own.
 const cloudBox = { ns: null, boxes: new Map(), snaps: new Map(), made: [], log: '', rang: 0 };
 const cloudHost = ['cloud', 'wisp', 'keep'].includes(PART) ? await startCloud() : null;
@@ -1167,17 +1167,156 @@ try {
     // Someone at the Mac turns on the third switch when it's asked for, and presses Add Shortcut.
     const presses = async (done) => { let over = false; done.then(() => { over = true; }); while (!over) { const s = scene(); if (!s.access && s.pressed.includes('asked for the switch')) scene({ access: true }); if (s.asked && !s.shortcut) scene({ shortcut: true }); await new Promise((r) => setTimeout(r, 300)); } };
     if (PART === 'places') {
+      // Who shares their location, the map, muting, Mark as read, Focus. (The rest of the texts: the part "texts".)
+      const at = (p) => R(p, (r) => { const e = r.querySelector('.gtx-at'); return e.hidden ? '' : e.innerText; });
+      const quiet = (p) => R(p, (r) => { const e = r.querySelector('.gtx-bell'); return e.hidden ? '' : e.getAttribute('aria-label'); });
+      const tab = (p, name) => p.click(sr(`.gtx-tabs [role="tab"]:text-is("${name}")`));
+      const person = (p, name) => p.click(sr(`.gtx-people .gtx-c:has(b:text-is("${name}"))`));
+      const mute = async (p) => { await p.click(sr('.gtx-bell')); const b = sr('.gtx-ask button:text-matches("^(Mute|Unmute)$")'); if (await p.isVisible(b)) await p.click(b); };
+      const muted = (p, on, ms = 20000) => waitFor(p, (r, on) => r.querySelector('.gtx-bell').getAttribute('aria-label') === (on ? 'Muted: turn alerts back on' : 'Mute') && !r.querySelector('.gtx-bell.busy'), on, ms);
+      const people = (p) => R(p, (r) => [...r.querySelectorAll('.gtx-people .gtx-c')].map((e) => e.querySelector('b').textContent + ' | ' + e.querySelector('.gtx-cl').textContent + ' | ' + e.querySelector('time').textContent));
+      const pins = (p, sel) => R(p, (r, s) => [...r.querySelectorAll(s + ' .gtx-pin')].map((e) => { const b = e.getBoundingClientRect(), m = e.parentElement.getBoundingClientRect(); return { t: e.title, x: (b.x + b.width / 2 - m.x) / m.width, y: (b.y + b.height / 2 - m.y) / m.height, px: b.x, py: b.y }; }), sel);
+      const mapped = (p, sel, ms = 25000) => waitFor(p, (r, s) => { const i = r.querySelector(s + ' .gtx-map:not(.busy) img'); return !!i && i.naturalWidth > 0; }, sel, ms);
+      const focuses = (p) => R(p, (r) => [...r.querySelectorAll('.gtx-focus .gtx-mode')].map((e) => e.querySelector('b').textContent + (e.getAttribute('aria-checked') === 'true' ? ' (on)' : '')).join(', '));
+      const flip = (p, name) => p.click(sr(`.gtx-mode:has(b:text-is("${name}"))`));
+      const fits = (p) => R(p, (r) => [...r.querySelectorAll('.gtx-tabs button, .gtx-top button, .gtx-top b, .gtx-ph button, .gtx-acts > *, .gtx-zoom button, .gtx-mode')].filter((e) => e.offsetParent).filter((e) => { const b = e.getBoundingClientRect(); return b.left < -0.5 || b.right > innerWidth + 0.5 || b.width < 20; }).map((e) => e.className + ' ' + e.textContent));
+
       allow('disk'); allow('send');
       const app = await open(W + '/console/', 'ivan');
       await R(app, (r) => r.querySelector('#gpa-shell').click()); await ready(app); await pairFromShell(app);
-      const setup = asMac('--messages'); await presses(setup); const made = await setup;
-      check('The set-up, all four steps', made.code === 0 && /Focus works/.test(made.out), made.out);
+      // Set up as before this came, without the third switch: everything else works, and it says what's missing.
+      let kid; const half = new Promise((done) => { kid = spawn('python3', [path.join(ROOT, 'tests/fixtures/as-mac.py'), path.join(home, 'saints-agent.py'), '--messages', '--config', path.join(home, 'agent.json')], { cwd: home, env: { PATH: process.env.PATH, HOME: home, AS_MAC_TEXTS: '1', NO_PROXY: '127.0.0.1', TZ: 'UTC' } }); let out = '', hit = 0; const got = (d) => { out += d; if (!hit && /3\. LOCATIONS AND MUTING/.test(out)) { hit = 1; setTimeout(() => { kid.kill('SIGINT'); setTimeout(() => kid.kill('SIGINT'), 4000); }, 1500); } }; kid.stdout.on('data', got); kid.stderr.on('data', got); kid.on('close', (code) => done({ code, out })); });
+      const first = await half;
+      check('Ctrl+C at the extra steps leaves the texts set up', /sending texts works/.test(first.out) && /3\. LOCATIONS AND MUTING/.test(first.out), first.out);
       await cmd(app, 'texts mom'); await sees(app, /garden/);
-      await waitFor(app, (r) => !!r.querySelector('.gtx-mini img'), null, 20000);
-      await shot(app, 'chat');
-      await app.click(sr('.gtx-tabs button:nth-child(2)')); await waitFor(app, (r) => !!r.querySelector('.gtx-atlas img'), null, 20000); await app.waitForTimeout(500);
-      await shot(app, 'places');
-      await app.click(sr('.gtx-fo')); await app.waitForTimeout(600); await shot(app, 'focus');
+      check('Without the third switch the conversation has no place beside the name, and no complaint', await at(app) === '' && await R(app, (r) => r.querySelector('.gtx-say').hidden && r.querySelector('.gtx-ask').hidden));
+      await tab(app, 'Locations');
+      check('…the Locations tab says which switch, and the command that sets it up', await waitFor(app, (r) => /Accessibility/.test((r.querySelector('.gtx-need') || {}).innerText) && /--messages/.test(r.querySelector('.gtx-need').innerText)), await R(app, (r) => r.querySelector('.gtx-side').innerText));
+      await tab(app, 'Messages'); await app.click(sr('.gtx-bell'));
+      check('Muting would open it on the Mac, and she may see “Read”: it asks first', await waitFor(app, (r) => /so Mom may see that you read it/.test(r.querySelector('.gtx-ask').innerText)), await R(app, (r) => r.querySelector('.gtx-ask').innerText));
+      await app.click(sr('.gtx-ask button:text-is("Mute")'));
+      check('…and so does Mute, without muting', await waitFor(app, (r) => /Accessibility/.test(r.querySelector('.gtx-ask').innerText)) && !scene().pressed.includes('hide alerts'), await R(app, (r) => r.querySelector('.gtx-main').innerText.slice(0, 500)));
+      await shot(app, 'switch');
+      const setup = asMac('--messages'); await presses(setup); const made = await setup;
+      check('The set-up again: both extra steps, and what each is for', made.code === 0 && /Find My works: 4 people/.test(made.out) && /Focus works/.test(made.out), made.out);
+      await app.press(sr('.gtx-f textarea'), 'Escape'); if (await R(app, (r) => !!r.querySelector('.gtx'))) await app.press(sr('.gtx-f textarea'), 'Escape');
+
+      // In a conversation: the place beside the name, and the small map.
+      await cmd(app, 'texts mom'); await sees(app, /garden/);
+      check('Open someone who shares their location: the place is next to their name', await waitFor(app, (r) => /Springfield, IL/.test(r.querySelector('.gtx-at').innerText)) && await R(app, (r) => { const a = r.querySelector('.gtx-name b').getBoundingClientRect(), b = r.querySelector('.gtx-at').getBoundingClientRect(); return b.left - a.right < 14 && b.left >= a.right && Math.abs(a.y + a.height / 2 - b.y - b.height / 2) < 6; }), await at(app));
+      check('…with a small map under it: their pin, the address, how far and how long ago', await mapped(app, '.gtx-mini') && await waitFor(app, (r) => /100 Example Ave.*\n2 mi away · now/.test(r.querySelector('.gtx-cap').innerText)), await R(app, (r) => r.querySelector('.gtx-mini').innerText));
+      await mapped(app, '.gtx-mini'); let p = await pins(app, '.gtx-mini');
+      check('…the pin in the middle', p.length === 1 && Math.abs(p[0].x - 0.5) < 0.02 && Math.abs(p[0].y - 0.5) < 0.03 && !/roughly/.test(p[0].t), JSON.stringify(p));
+      check('…and the newest message still in view', await waitFor(app, (r) => { const e = r.querySelector('.gtx-msgs'); return e.scrollHeight - e.scrollTop - e.clientHeight < 40; }, null, 4000));
+      check('Your messages say when they were read', /^ {2}Read \w.* [AP]M$/m.test(await thread(app)), await thread(app));
+      await R(app, (r) => [...r.querySelectorAll('.gtx-m.me .gtx-b')].at(-1).click());
+      check('…and a click on one tells sent, delivered and read', await waitFor(app, (r) => [...r.querySelectorAll('.gtx-st')].some((e) => /^Sent .* · Delivered .* · Read /.test(e.innerText))), await thread(app));
+      await app.waitForTimeout(300); await shot(app, 'chat', '17-texts-place');
+      await app.click(sr('.gtx-at'));
+      check('A click on the place puts the map away…', await R(app, (r) => r.querySelector('.gtx-mini').hidden && !r.querySelector('.gtx-at').hidden));
+      await pick(app, 'Family'); check('…for other conversations too; a group says how many share', await waitFor(app, (r) => /2 locations/.test(r.querySelector('.gtx-at').innerText)) && await R(app, (r) => r.querySelector('.gtx-mini').hidden), await at(app));
+      await app.click(sr('.gtx-at')); await mapped(app, '.gtx-mini'); p = await pins(app, '.gtx-mini');
+      check('…and back: both of them on one map', p.length === 2 && /Mom/.test(p[0].t) && /Jay Kim/.test(p[1].t) && p[1].x > p[0].x, JSON.stringify(p));
+      await pick(app, '72975'); await sees(app, /your code/);
+      check('Someone who shares nothing: no place, no map', await at(app) === '' && await R(app, (r) => r.querySelector('.gtx-mini').hidden));
+
+      // Mute.
+      await pick(app, 'Mom'); await sees(app, /garden/);
+      check('The bell offers to mute', await quiet(app) === 'Mute', await quiet(app));
+      await mute(app);
+      check('Mute: the Mac’s Messages hides their alerts, and the bell and the list show it', await muted(app, true) && scene().mutes['+15550100001'] > 0 && await waitFor(app, (r) => !!r.querySelector('.gtx-c.on .gtx-q')), await quiet(app) + JSON.stringify(scene().mutes));
+      await shot(app, 'muted');
+      check('…nothing else was pressed there', scene().pressed.filter((x) => !/map|geocode|asked/.test(x)).join() === 'hide alerts', scene().pressed.join());
+      await mute(app);
+      check('…and off again', await muted(app, false) && !scene().mutes['+15550100001'], await quiet(app));
+      scene({ mutes: { '+15550100001': 64092211200 } });
+      check('Muted at the Mac itself: it shows here by itself', await muted(app, true, 15000), await quiet(app));
+      scene({ mutes: {}, idle: 1 }); await muted(app, false, 15000); await mute(app);
+      check('While someone types at the Mac nothing is pressed, and it says so', await waitFor(app, (r) => /Someone is using the Mac/.test(r.querySelector('.gtx-ask').innerText), null, 25000) && !Object.keys(scene().mutes).length, await R(app, (r) => r.querySelector('.gtx-main').innerText.slice(0, 400)));
+      scene({ idle: 600 });
+
+      // Mark as read: only when it's pressed.
+      mac('from', '+15550100001', 'Did you see this?'); await sees(app, /Did you see this\?/);
+      const unread = () => JSON.parse(sql("SELECT COUNT(*) FROM message WHERE is_read = 0 AND is_from_me = 0 AND ROWID IN (SELECT message_id FROM chat_message_join WHERE chat_id IN (SELECT ROWID FROM chat WHERE chat_identifier = '+15550100001'))"))[0][0];
+      check('Reading here doesn’t tell them: it stays unread on the Mac, and there’s a button for it', unread() >= 1 && await waitFor(app, (r) => /Mark as read/i.test(r.querySelector('.gtx-main').innerText)), await thread(app));
+      await app.click(sr('.gtx-main button:text-is("Mark as read")'));
+      check('Mark as read marks it on the Mac', await waitFor(app, (r) => !r.querySelector('.gtx-new'), null, 25000) && unread() === 0, await thread(app) + unread());
+
+      // The tab.
+      await app.click(sr('.gtx-cap'));
+      check('The small map opens the Locations tab at that person', await waitFor(app, (r) => /Mom/.test((r.querySelector('.gtx-card') || {}).innerText)) && await R(app, (r) => r.querySelector('.gtx-tabs [aria-selected="true"]').textContent) === 'Locations', await R(app, (r) => r.querySelector('.gtx').innerText.slice(0, 300)));
+      check('Everyone who shares with you, where, how far, how long ago', (await people(app)).join('\n') === 'Mom | Springfield, IL · now | 2 mi\nJay Kim | Boston, MA · 12 min. ago | 1,210 mi\nDana Lopez | No location right now | \nRobin Vale | Home · 1 hr. ago | 3 mi', (await people(app)).join('\n'));
+      await mapped(app, '.gtx-atlas'); await app.waitForTimeout(400); await shot(app, 'person');
+      const links = await R(app, (r) => [...r.querySelectorAll('.gtx-card a')].map((a) => a.href + ' ' + a.rel));
+      check('…with links to open it in a map app', links.length === 2 && links.every((l) => /^https:\/\/(maps\.apple\.com|www\.google\.com)\/.*100%20Example%20Ave.*noopener noreferrer$/.test(l)), links.join());
+      await person(app, 'Mom');
+      check('Everyone on one map: each has a pin, none hides another', await waitFor(app, (r) => r.querySelectorAll('.gtx-atlas .gtx-map:not(.busy) .gtx-pin').length === 3, null, 30000) && await (async () => { const q = await pins(app, '.gtx-atlas'); return q.every((a, i) => q.every((b, j) => i === j || Math.hypot(a.px - b.px, a.py - b.py) > 20)); })(), JSON.stringify(await pins(app, '.gtx-atlas')));
+      await app.waitForTimeout(300); await shot(app, 'places', '18-texts-places');
+      const wide = await R(app, (r) => r.querySelector('.gtx-atlas .gtx-map').got.span);
+      await app.click(sr('.gtx-zoom button:first-child')); await waitFor(app, (r, w) => { const m = r.querySelector('.gtx-atlas .gtx-map'); return !m.classList.contains('busy') && m.got.span < w; }, wide);
+      check('Closer, and further away', await R(app, (r) => r.querySelector('.gtx-atlas .gtx-map').got.span) < wide);
+      await app.click(sr('.gtx-atlas .gtx-pin[title*="Jay"]'));
+      check('A click on a pin shows who it is, and Message opens the conversation', await waitFor(app, (r) => /Jay Kim\n+20 Sample St/.test((r.querySelector('.gtx-card') || {}).innerText)), await R(app, (r) => (r.querySelector('.gtx-card') || {}).innerText));
+      await app.click(sr('.gtx-acts button:text-is("Message")'));
+      check('…with them', await waitFor(app, (r) => r.querySelector('.gtx-name b').textContent === 'Jay Kim' && r.querySelector('.gtx-main .gtx-f').offsetParent !== null), await R(app, (r) => r.querySelector('.gtx-main').innerText.slice(0, 200)));
+      scene({ asleep: true, people: scene().people.map((x) => (x.name === 'Mom' ? { ...x, place: 'Boston, MA', address: '20 Sample St\nBoston, MA 02108\nUnited States' } : x)) });
+      await tab(app, 'Locations'); await app.click(sr('.gtx-ph button'));
+      check('Refresh asks Find My again', await waitFor(app, (r) => /Boston, MA · now/.test(r.querySelector('.gtx-people').innerText) && r.querySelector('.gtx-ph button').textContent === 'Refresh', null, 30000), (await people(app)).join('\n'));
+      check('…and what was in front on the Mac still is', scene().front === 940, String(scene().front));
+
+      // Focus.
+      await app.click(sr('.gtx-fo'));
+      check('Focus: Do Not Disturb and the ones you made', await waitFor(app, (r) => r.querySelectorAll('.gtx-mode').length === 6) && await focuses(app) === 'Do Not Disturb, Sleep, Work, Gym, Deep Work, Gaming', await focuses(app));
+      await flip(app, 'Gym');
+      check('…one goes on, on the Mac, and its name is on the button', await waitFor(app, (r) => /Gym/.test(r.querySelector('.gtx-fo').innerText), null, 20000) && await focuses(app) === 'Do Not Disturb, Sleep, Work, Gym (on), Deep Work, Gaming' && /custom1/.test(fs.readFileSync(path.join(home, 'Library/DoNotDisturb/DB/Assertions.json'), 'utf8')), await focuses(app));
+      await app.waitForTimeout(250); await shot(app, 'focus', '19-texts-focus');
+      await flip(app, 'Deep Work');
+      check('…another takes its place', await waitFor(app, (r) => /Deep Work/.test(r.querySelector('.gtx-fo').innerText), null, 20000) && await focuses(app) === 'Do Not Disturb, Sleep, Work, Gym, Deep Work (on), Gaming', await focuses(app));
+      await flip(app, 'Deep Work');
+      check('…and off', await waitFor(app, (r) => !r.querySelector('.gtx-mode[aria-checked="true"]') && !r.querySelector('.gtx-fo.on'), null, 20000), await focuses(app));
+      await app.keyboard.press('Escape');
+      check('Esc closes that first, not the texts', await R(app, (r) => r.querySelector('.gtx-focus').hidden && !!r.querySelector('.gtx')));
+      // In a light theme too.
+      await tab(app, 'Messages'); await pick(app, 'Mom');
+      // Nothing of it stays: not in the page, the browser, the Worker or its log.
+      await app.press(sr('.gtx-f textarea'), 'Escape'); await waitFor(app, (r) => !r.querySelector('.gtx'));
+      const place = /Example Ave|Sample St|Springfield|Boston|Robin Vale/;
+      check('Closed: no place is left in the page or the browser’s storage', !(await R(app, (r, x) => new RegExp(x).test(r.querySelector('#gsh').textContent), place.source)) && !place.test(await app.evaluate(() => JSON.stringify({ ...localStorage, ...sessionStorage }))));
+      const log = JSON.stringify(await admin('/admin/audit?limit=300'));
+      check('The Audit log says that a Focus was switched, never where anyone is', /term_focus/.test(log) && !place.test(log) && !/\+1555|Mom/.test(log), log.slice(0, 500));
+      const kept = fs.readdirSync(env.store, { recursive: true, withFileTypes: true }).filter((e) => e.isFile()).map((e) => fs.readFileSync(path.join(e.parentPath || e.path, e.name), 'latin1')).join('\n');
+      check('Nothing of it is in the Worker’s storage, nor in the Mac’s log', kept.length > 500 && !place.test(kept) && !place.test(agentLog));
+      // Only the owner.
+      const macId = (await term(await login('ivan'), '/term/agents')).agents.find((a) => a.name === 'homepc').id;
+      for (const args of [{ do: 'people' }, { do: 'where', who: '0123456789ab' }, { do: 'map' }, { do: 'mute', chat: 1, on: true }, { do: 'seen', chat: 1 }, { do: 'focus' }, { do: 'focus', id: 'com.apple.focus.work', on: true }]) for (const [s, code] of [[ADA_S, 403], [SAM_S, 403], ['', 401]]) {
+        const a = await term(s, '/term/ask', { agent: macId, op: 'messages', args }); if (a.status !== code || a.result) check('Refused to anyone else', false, JSON.stringify([args, code, a]));
+      }
+      check('Everyone else is refused, admins too: places, maps, muting, Focus', !Object.keys(scene().mutes).length);
+      await app.context().close();
+
+      // The downloaded file, and an iPhone.
+      const file = path.join(OUT, 'places-console.html');
+      fs.writeFileSync(file, await (await fetch(W + '/download/saints-service.html')).text());
+      const f = await open(pathToFileURL(file).href, 'ivan', DESK);
+      await R(f, (r) => r.querySelector('#gpa-shell').click()); await ready(f);
+      await cmd(f, 'texts mom');
+      check('The downloaded file: the place, the map', await mapped(f, '.gtx-mini') && /Boston, MA/.test(await at(f)), await at(f));
+      await f.context().close();
+      const ph = await open(W + '/console/', 'ivan', { ...PHONES['iPhone 13'] });
+      await R(ph, (r) => r.querySelector('#gpa-shell').click()); await ready(ph);
+      await cmd(ph, 'texts'); await lists(ph, /Mom/); await ph.waitForTimeout(400); await shot(ph, 'phone-list');
+      check('On a phone: both tabs and Focus above the list', !(await fits(ph)).length, (await fits(ph)).join());
+      await ph.tap(sr('.gtx-c:has(b:text-is("Mom"))'));
+      check('…the place beside the name, and the map', await mapped(ph, '.gtx-mini') && /Boston, MA/.test(await at(ph)) && !(await fits(ph)).length, (await fits(ph)).join());
+      await ph.waitForTimeout(500); await shot(ph, 'phone-chat', '20-texts-phone-place');
+      await ph.tap(sr('.gtx-back')); await ph.tap(sr('.gtx-tabs [role="tab"]:text-is("Locations")'));
+      check('…Locations: the map above the people', await mapped(ph, '.gtx-atlas') && await R(ph, (r) => r.querySelector('.gtx-atlas').getBoundingClientRect().bottom <= r.querySelector('.gtx-people').getBoundingClientRect().top + 1) && !(await fits(ph)).length, (await fits(ph)).join());
+      await ph.waitForTimeout(500); await shot(ph, 'phone-places');
+      await ph.tap(sr('.gtx-people .gtx-c:has(b:text-is("Jay Kim"))')); await waitFor(ph, (r) => !!r.querySelector('.gtx-card')); await mapped(ph, '.gtx-atlas'); await ph.waitForTimeout(500); await shot(ph, 'phone-person');
+      check('…and one of them with what you can do', !(await fits(ph)).length && await R(ph, (r) => { const c = r.querySelector('.gtx-card').getBoundingClientRect(), a = r.querySelector('.gtx-atlas').getBoundingClientRect(); return c.bottom <= a.bottom + 1 && c.top > a.top + 40; }), (await fits(ph)).join());
+      await ph.tap(sr('.gtx-fo')); await waitFor(ph, (r) => r.querySelectorAll('.gtx-mode').length === 6); await ph.waitForTimeout(300); await shot(ph, 'phone-focus');
+      check('…Focus fits', !(await fits(ph)).length && await R(ph, (r) => { const b = r.querySelector('.gtx-focus').getBoundingClientRect(); return b.left >= 0 && b.right <= innerWidth && b.bottom <= innerHeight; }), (await fits(ph)).join());
+      await ph.context().close();
       break texts;
     }
 

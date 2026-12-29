@@ -30,6 +30,14 @@ def state(home, change=None):
         with open(p + '.new', 'w', encoding='utf-8') as f:
             json.dump(s, f)
         os.replace(p + '.new', p)
+        mutes = os.path.join(home, 'Library/Preferences/com.apple.MobileSMS.CKDNDList.plist')   # (macOS keeps it here)
+        if s['mutes'] or os.path.exists(mutes):
+            os.makedirs(os.path.dirname(mutes), exist_ok=True)
+            was = open(mutes, 'rb').read() if os.path.exists(mutes) else b''   # noqa: SIM115
+            now = plistlib.dumps({'CKDNDListKey': s['mutes']})
+            if now != was:
+                with open(mutes, 'wb') as f:
+                    f.write(now)
     return s
 
 

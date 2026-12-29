@@ -2939,15 +2939,15 @@ int main(void) {
       o.size = NSMakeSize(w, h);
       o.region = MKCoordinateRegionMakeWithDistance(mid, span * h / w, span);
       o.appearance = [NSAppearance appearanceNamed:[q[@"dark"] boolValue] ? NSAppearanceNameDarkAqua : NSAppearanceNameAqua];
-      // (as sharp as a phone's screen, where this macOS can)
-      if ([o respondsToSelector:NSSelectorFromString(@"setScale:")]) @try { [o setValue:@2 forKey:@"scale"]; } @catch (NSException *e) { }
       __block BOOL done = NO;
       __block MKMapSnapshot *shot = nil;
       __block NSError *bad = nil;
       MKMapSnapshotter *s = [[MKMapSnapshotter alloc] initWithOptions:o];
       [s startWithQueue:dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0) completionHandler:^(MKMapSnapshot *m, NSError *e) { shot = m; bad = e; done = YES; }];
       until(25, ^{ return done; });
-      NSBitmapImageRep *rep = shot ? [NSBitmapImageRep imageRepWithData:[shot.image TIFFRepresentation]] : nil;
+      NSBitmapImageRep *rep = nil;   // (there may be one for plain screens and one for sharp ones: the sharp one)
+      for (NSImageRep *r in shot ? [NSBitmapImageRep imageRepsWithData:[shot.image TIFFRepresentation]] : @[])
+        if ([r isKindOfClass:[NSBitmapImageRep class]] && r.pixelsWide > rep.pixelsWide) rep = (NSBitmapImageRep *)r;
       NSData *jpg = nil;
       for (NSNumber *fine in @[@0.72, @0.5, @0.3]) {
         jpg = [rep representationUsingType:NSBitmapImageFileTypeJPEG properties:@{NSImageCompressionFactor: fine}];

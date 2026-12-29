@@ -3213,10 +3213,10 @@ function modelSupportsReasoning(id) { return /^(gpt-[5-9]|o\d)/i.test((id || '')
       .gtx-name { min-width: 0; }
       .gtx-name { flex: 1; }
       .gtx-name > div { display: flex; align-items: center; gap: 4px; min-width: 0; }
-      .gtx-name b { flex: 0 1 auto; min-width: 60px; }
+      .gtx-name b { flex: 0 1 auto; min-width: 26px; }
       .gtx-name :is(b, .gtx-sub, .gtx-at span) { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
       .gtx-sub { font-size: 12px; color: var(--gpa-sub); }
-      .gtx-at { flex: 0 1 auto; min-width: 44px; height: 26px; display: flex; align-items: center; gap: 2px; padding: 0 8px 0 5px; border: 0; border-radius: 9px; background: none; color: color-mix(in srgb, var(--gpa-accent) 65%, var(--gpa-text)); font: inherit; font-size: 13px; }
+      .gtx-at { flex: 0 3 auto; min-width: 44px; height: 26px; display: flex; align-items: center; gap: 2px; padding: 0 8px 0 5px; border: 0; border-radius: 9px; background: none; color: color-mix(in srgb, var(--gpa-accent) 65%, var(--gpa-text)); font: inherit; font-size: 13px; }
       .gtx-at:hover, .gtx-bell:hover { background: var(--gps-soft); }
       .gtx-at svg { flex: none; width: 15px; height: 15px; }
       .gtx-bell { flex: none; width: 38px; height: 38px; display: grid; place-items: center; padding: 0; border: 0; border-radius: 10px; background: none; color: var(--gpa-text); }
@@ -3247,7 +3247,7 @@ function modelSupportsReasoning(id) { return /^(gpt-[5-9]|o\d)/i.test((id || '')
       .gtx-card > div:first-child { flex: 1 1 220px; min-width: 0; } .gtx-card p { margin: 2px 0; font-size: 13.5px; line-height: 1.4; user-select: text; -webkit-user-select: text; } .gtx-card span { font-size: 12px; color: var(--gpa-sub); }
       .gtx-acts { display: flex; flex-wrap: wrap; gap: 7px; } .gtx-acts a { display: inline-flex; align-items: center; text-decoration: none; }
       .gtx.places :is(.gtx-find, .gtx-list), .gtx:not(.places) :is(.gtx-people, .gtx-atlas), .gtx.places .gtx-main > :not(.gtx-atlas) { display: none; }
-      .gtx-focus { position: absolute; z-index: 4; left: 10px; top: 52px; width: min(320px, calc(100% - 20px)); max-height: calc(100% - 62px); overflow-y: auto; padding: 12px; border: 1px solid var(--gpa-border); border-radius: 16px; background: var(--gpa-bg); box-shadow: 0 12px 34px rgba(0,0,0,.42); outline: none; }
+      .gtx-focus { position: absolute; z-index: 4; left: max(10px, calc(32% - 330px)); top: 52px; width: min(320px, calc(100% - 20px)); max-height: calc(100% - 62px); overflow-y: auto; padding: 12px; border: 1px solid var(--gpa-border); border-radius: 16px; background: var(--gpa-bg); box-shadow: 0 12px 34px rgba(0,0,0,.42); outline: none; }
       .gtx-focus h4 { margin: 0 4px 8px; font-size: 14px; font-weight: 650; }
       .gtx-mode { width: 100%; min-height: 46px; display: flex; align-items: center; gap: 11px; padding: 5px 8px; border: 0; border-radius: 12px; background: none; color: var(--gpa-text); font: inherit; text-align: left; } .gtx-mode:hover { background: var(--gps-soft); }
       .gtx-mode i { flex: none; width: 32px; height: 32px; display: grid; place-items: center; border-radius: 50%; background: color-mix(in srgb, var(--tint) 24%, transparent); } .gtx-mode i svg { width: 18px; height: 18px; }
@@ -36421,7 +36421,7 @@ let refreshReasoning = () => {};
       tx.foBtn.addEventListener('click', () => txFocusBox(tx.foEl.hidden));
       el.addEventListener('pointerdown', (e) => { if (!tx.foEl.hidden && !tx.foEl.contains(e.target) && !tx.foBtn.contains(e.target)) txFocusBox(false); });
       tx.bell.addEventListener('click', () => txMute());
-      tx.placeEl.addEventListener('click', () => { tx.mini = !tx.mini; try { localStorage.setItem('saintsTextsMap', tx.mini ? 'on' : 'off'); } catch (e) { /* until the page closes */ } txMini(); });
+      tx.placeEl.addEventListener('click', () => { tx.mini = !tx.mini; try { localStorage.setItem('saintsTextsMap', tx.mini ? 'on' : 'off'); } catch (e) { /* until the page closes */ } txPlace(); });
       const leave = tx.leave = spEl('button', 'gtx-leave', 'Done'); leave.title = 'Back to the command line'; leave.hidden = true; leave.addEventListener('click', () => txClose());
       box.querySelector('.gsh-h').insertBefore(leave, $('.gsh-big'));
       let later = 0;
@@ -36443,7 +36443,9 @@ let refreshReasoning = () => {};
         if (!tx.foEl.hidden) { txFocusBox(false); tx.foBtn.focus(); } else if (!tx.full.hidden) txFull(null); else if (tx.places) txTab(false); else if (tx.find.value) { tx.find.value = ''; tx.q = ''; txList(); } else if ((tx.chat || tx.to) && panel.classList.contains('gpa-narrow')) txPick(null); else txClose();
       });
       tx.full.addEventListener('click', () => txFull(null));
-      tx.msgsEl.addEventListener('scroll', () => { tx.low = tx.msgsEl.scrollHeight - tx.msgsEl.scrollTop - tx.msgsEl.clientHeight < 60; if (tx.msgsEl.scrollTop < 80) txOlder(); }, { passive: true });
+      // (only scrolling up leaves the newest: a picture that loads or the map above moves the end too)
+      let was = 0;
+      tx.msgsEl.addEventListener('scroll', () => { const e = tx.msgsEl, up = e.scrollTop < was - 1; was = e.scrollTop; if (e.scrollHeight - e.scrollTop - e.clientHeight < 60) tx.low = true; else if (up) tx.low = false; if (e.scrollTop < 80) txOlder(); }, { passive: true });
       // A photo is fetched when it comes into view.
       tx.eye = window.IntersectionObserver ? new IntersectionObserver((all) => all.forEach((x) => { if (x.isIntersecting) { tx.eye.unobserve(x.target); txPic(x.target); } }), { root: tx.msgsEl, rootMargin: '200px 0px' }) : null;
       // Bigger or smaller: the newest message stays in view.
@@ -36772,6 +36774,14 @@ let refreshReasoning = () => {};
       cap.addEventListener('click', () => { tx.sel = one ? one.id : ''; txTab(true); });
       txMap(tx.miniEl, some, {}, [cap]);
     }
+    // Pins that would cover each other (one home, or a map of the whole country) stand side by side.
+    function txApart(pins, kx, ky) {
+      const sets = [];
+      pins.forEach((p, i) => { const x = p.x * kx, y = p.y * ky, s = sets.find((g) => Math.hypot(g.x - x, g.y - y) < 28); if (s) s.of.push([i, x, y]); else sets.push({ x, y, of: [[i, x, y]] }); });
+      const to = [];
+      sets.forEach((g) => { const n = g.of.length, wide = Math.min(n, 5); g.of.forEach(([i, x, y], k) => { to[i] = n === 1 ? [0, 0] : [Math.round(g.x + ((k % 5) - (wide - 1) / 2) * 27 - x), Math.round(g.y + Math.floor(k / 5) * 27 - y)]; }); });
+      return to;
+    }
     // One picture of a map, drawn by the Mac, with a pin for each of them.
     async function txMap(el, some, o, more) {
       const w = Math.round(Math.max(80, Math.min(900, el.clientWidth || 320))), h = Math.round(Math.max(60, Math.min(700, el.clientHeight || 130)));
@@ -36779,22 +36789,23 @@ let refreshReasoning = () => {};
       let pic = el.querySelector('.gtx-map');
       if (!pic) { pic = spEl('div', 'gtx-map'); el.replaceChildren(pic); }
       [...el.children].forEach((k) => { if (k !== pic) k.remove(); }); el.append(...(more || []));
-      if (pic.key === key) return;
-      pic.key = key; if (!pic.querySelector('img')) pic.replaceChildren(spEl('span', '', 'Getting the map…')); pic.classList.add('busy');
+      if (pic.key === key && !(pic.bad && Date.now() - pic.bad > 45000)) return;
+      pic.key = key; pic.bad = 0; if (!pic.querySelector('img')) pic.replaceChildren(spEl('span', '', 'Getting the map…')); pic.classList.add('busy');
       let r = tx.maps.get(key);
       try {
         if (!r) { r = txAsk({ do: 'map', who: some.map((p) => p.id), w, h, dark, span: o.span || 0, mid: o.mid || null }, 60000); tx.maps.set(key, r); if (tx.maps.size > 24) tx.maps.delete(tx.maps.keys().next().value); }
         r = await r;
         if (!tx.on || pic.key !== key) return;
         const img = spEl('img'); img.alt = 'Map: ' + some.map((p) => p.name + ', ' + txPlaceOf(p)).join('; '); img.src = 'data:image/jpeg;base64,' + r.data;
-        pic.replaceChildren(img, ...r.pins.map((x) => {
+        const at = txApart(r.pins, w / r.w, h / r.h);
+        pic.replaceChildren(img, ...r.pins.map((x, i) => {
           const p = some.find((s) => s.id === x.id) || { name: '' }, b = spEl(o.pick ? 'button' : 'span', 'gtx-pin' + (x.exact ? '' : ' about') + (o.sel === x.id ? ' on' : ''), txFace(p.name));
-          b.style.left = (100 * x.x / r.w) + '%'; b.style.top = (100 * x.y / r.h) + '%'; b.title = p.name + ': ' + txPlaceOf(p) + (x.exact ? '' : ' (roughly)');
+          b.style.left = 'calc(' + (100 * x.x / r.w) + '% + ' + at[i][0] + 'px)'; b.style.top = 'calc(' + (100 * x.y / r.h) + '% + ' + at[i][1] + 'px)'; b.title = p.name + ': ' + txPlaceOf(p) + (x.exact ? '' : ' (roughly)');
           if (o.pick) { b.type = 'button'; b.setAttribute('aria-label', b.title); b.addEventListener('click', () => o.pick(x.id)); }
           return b;
         }));
         pic.got = r; pic.classList.remove('busy'); if (o.then) o.then(r);
-      } catch (e) { tx.maps.delete(key); if (tx.on && pic.key === key) { pic.key = ''; pic.classList.remove('busy'); pic.replaceChildren(spEl('span', '', txNeeds(e).why)); if (!o.quiet) pic.key = key; } }
+      } catch (e) { tx.maps.delete(key); if (tx.on && pic.key === key) { pic.bad = Date.now(); pic.classList.remove('busy'); pic.replaceChildren(spEl('span', '', txNeeds(e).why)); } }
     }
 
     // -- the Locations tab --
@@ -36846,7 +36857,7 @@ let refreshReasoning = () => {};
 
     // -- Focus: Do Not Disturb and your own ones, on the Mac (and with it on your other devices) --
     const TX_TINT = { systemIndigoColor: '#7d7aff', systemPurpleColor: '#bf5af2', systemTealColor: '#40c8e0', systemMintColor: '#63e6e2', systemBlueColor: '#3b9bff', systemCyanColor: '#64d2ff', systemGreenColor: '#30d158', systemOrangeColor: '#ff9f0a', systemYellowColor: '#e8bd00', systemRedColor: '#ff5a50', systemPinkColor: '#ff5c86', systemGrayColor: '#98989d', systemBrownColor: '#b59469' };
-    const txMode = (m) => { const i = m.icon || '', k = [[/moon|zzz/, 'moon'], [/bed/, 'bed'], [/briefcase|building|case/, 'work'], [/car|steering|road/, 'car'], [/book|graduation|pencil/, 'book'], [/game|puzzle/, 'game'], [/run|dumbbell|figure|heart/, 'fit'], [/person|people/, 'person']].find((x) => x[0].test(i)); return TX_ICON[k ? k[1] : 'dot']; };
+    const txMode = (m) => { const i = m.icon || '', k = [[/moon|zzz/, 'moon'], [/bed/, 'bed'], [/briefcase|building|lanyard|^case/, 'work'], [/(^|\.)car(\.|$)|steering|road/, 'car'], [/book|graduation|pencil/, 'book'], [/game|puzzle/, 'game'], [/run|dumbbell|figure|heart/, 'fit'], [/person|people/, 'person']].find((x) => x[0].test(i)); return TX_ICON[k ? k[1] : 'dot']; };
     async function txFocusGet() {
       try { const r = await txAsk({ do: 'focus' }, 40000); if (!tx.on) return; if (tx.busy !== 'focus') { tx.focus = r; tx.focusWhy = null; } } catch (e) { if (!tx.on) return; if (!e.offline) tx.focusWhy = txNeeds(e); }
       txFocusDraw();
@@ -36861,9 +36872,9 @@ let refreshReasoning = () => {};
       tx.foBtn.classList.toggle('on', !!on); tx.foBtn.innerHTML = (on ? txMode(on) : TX_ICON.moon) + '<span></span>'; tx.foBtn.querySelector('span').textContent = on ? on.name : ''; tx.foBtn.title = on ? 'Focus: ' + on.name + ' is on' : 'Focus and Do Not Disturb'; tx.foBtn.setAttribute('aria-label', tx.foBtn.title);
       tx.foBtn.style.setProperty('--tint', on ? TX_TINT[on.tint] || 'var(--gpa-accent)' : '');
       if (tx.foEl.hidden) return;
-      const had = document.activeElement && tx.foEl.contains(document.activeElement) ? document.activeElement.mode : '', rows = [spEl('h4', '', 'Focus')];
+      const at = tx.foEl.getRootNode().activeElement, inside = !!at && tx.foEl.contains(at), had = inside ? at.mode || '' : '', rows = [spEl('h4', '', 'Focus')];
       if (f) f.modes.forEach((m) => {
-        const b = spEl('button', 'gtx-mode'), i = spEl('i', ''), t = spEl('span', ''), is = m.id === f.on; b.type = 'button'; b.mode = m.id; b.setAttribute('role', 'switch'); b.setAttribute('aria-checked', String(is)); b.disabled = !!tx.busy;
+        const b = spEl('button', 'gtx-mode'), i = spEl('i', ''), t = spEl('span', ''), is = m.id === f.on; b.type = 'button'; b.mode = m.id; b.setAttribute('role', 'switch'); b.setAttribute('aria-checked', String(is)); if (tx.busy) b.setAttribute('aria-disabled', 'true');
         i.innerHTML = txMode(m); b.style.setProperty('--tint', TX_TINT[m.tint] || 'var(--gpa-accent)');
         t.append(spEl('b', '', m.name)); if (is || tx.turning === m.id) t.append(spEl('small', '', tx.turning === m.id ? 'One moment…' : f.since ? 'On since ' + txWhen(f.since) : 'On'));
         b.append(i, t, spEl('u', '')); b.addEventListener('click', () => txFocusSet(m, !is)); rows.push(b);
@@ -36872,7 +36883,7 @@ let refreshReasoning = () => {};
       else if (!f.ready) rows.push(txNeed({ why: 'You can see them here. To switch them, the Mac needs one shortcut (“Saints Focus”). In its Terminal, run the set-up again and press Add Shortcut:', cmd: txSetup() }));
       else rows.push(spEl('p', 'gtx-fine', 'Switches this Mac, and your iPhone with it when “Share Across Devices” is on in its Focus settings.'));
       tx.foEl.replaceChildren(...rows);
-      if (had) { const b = [...tx.foEl.querySelectorAll('.gtx-mode')].find((x) => x.mode === had); if (b) b.focus({ preventScroll: true }); }
+      if (inside) ([...tx.foEl.querySelectorAll('.gtx-mode')].find((x) => x.mode === had) || tx.foEl).focus({ preventScroll: true });
     }
     async function txFocusSet(m, on) {
       if (tx.busy) return;

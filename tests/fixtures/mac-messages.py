@@ -44,7 +44,7 @@ def chat(con, guid, who, title=None, service='iMessage', filtered=0):
     c = con.execute('INSERT INTO chat (guid, style, chat_identifier, service_name, display_name, is_filtered, group_id) VALUES (?, ?, ?, ?, ?, ?, ?)',
                     (guid, 43 if group else 45, guid.split(';')[2], service, title, filtered, str(uuid.uuid4()).upper())).lastrowid
     for h in who:
-        con.execute('INSERT INTO chat_handle_join VALUES (?, ?)', (c, handle(con, h, service)))
+        con.execute('INSERT INTO chat_handle_join (chat_id, handle_id) VALUES (?, ?)', (c, handle(con, h, service)))
     return c
 
 
@@ -56,7 +56,7 @@ def say(con, c, text, who=None, ago=0.0, old=False, service=None, read=1, **more
            'date': at, 'is_from_me': 0 if who else 1, 'is_read': read if who else 0, 'is_sent': 0 if who else 1, 'is_finished': 1, 'is_delivered': 1, 'date_delivered': 0 if who else at, **more}
     mid = con.execute('INSERT INTO message (%s) VALUES (%s)' % (', '.join(row), ', '.join('?' * len(row))), list(row.values())).lastrowid
     if c:
-        con.execute('INSERT INTO chat_message_join VALUES (?, ?, ?)', (c, mid, at))
+        con.execute('INSERT INTO chat_message_join (chat_id, message_id, message_date) VALUES (?, ?, ?)', (c, mid, at))
     return mid, row['guid']
 
 

@@ -66,7 +66,11 @@ def _():
 #import <objc/runtime.h>
 int main(void) { @autoreleasepool { unsigned n; for (NSString *c in @[@"MKMapSnapshotOptions", @"MKMapSnapshotter", @"VKMapSnapshotCreator"]) { Class k = NSClassFromString(c); printf("%s\\n", c.UTF8String);
   Method *m = class_copyMethodList(k, &n); for (unsigned i = 0; i < n; i++) printf("%s ", sel_getName(method_getName(m[i]))); Ivar *v = class_copyIvarList(k, &n); for (unsigned i = 0; i < n; i++) printf("[%s] ", ivar_getName(v[i])); printf("\\n"); }
-  printf("screen %f\\n", NSScreen.mainScreen.backingScaleFactor); } return 0; }"""
+  printf("screen %f\\n", NSScreen.mainScreen.backingScaleFactor);
+  MKMapSnapshotOptions *o = [MKMapSnapshotOptions new]; o.size = NSMakeSize(200, 100); o.region = MKCoordinateRegionMakeWithDistance(CLLocationCoordinate2DMake(37.33, -122.03), 1000, 2000); __block BOOL done = NO;
+  [[[MKMapSnapshotter alloc] initWithOptions:o] startWithQueue:dispatch_get_global_queue(0, 0) completionHandler:^(MKMapSnapshot *m, NSError *e) { for (NSImageRep *r in m.image.representations) printf("rep %s %ldx%ld\\n", object_getClassName(r), (long)r.pixelsWide, (long)r.pixelsHigh);
+    CGImageRef c = [m.image CGImageForProposedRect:NULL context:nil hints:@{NSImageHintCTM: ({ NSAffineTransform *t = [NSAffineTransform transform]; [t scaleBy:2]; t; })}]; printf("cg %zu %s\\n", CGImageGetWidth(c), e.description.UTF8String ?: ""); done = YES; }];
+  for (int i = 0; i < 400 && !done; i++) [[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.05]]; } return 0; }"""
     with open('/tmp/o.m', 'w') as f:
         f.write(src)
     print(run('cc', '-fobjc-arc', '-framework', 'AppKit', '-framework', 'MapKit', '-o', '/tmp/o', '/tmp/o.m')); print(run('/tmp/o')); print(run('system_profiler', 'SPDisplaysDataType'))
