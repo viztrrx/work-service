@@ -935,7 +935,15 @@ On the computer itself, `python3 saints-agent.py --tools` lists the same, and `-
 | `texts mom` | That conversation |
 | `text mom on my way` | Sends it without opening anything. It asks first unless the name is exactly one person's; `text "Ada Byron" thanks` for a name with a space |
 
-**What it shows:** names from the Mac's Contacts, groups, photos, replies, reactions, edited and unsent messages, and Sent, Delivered or Read under your last one. A message that isn't delivered says why and offers **Send as SMS**. If the answer gets lost on the way, it says that the message may have been sent and never sends it again by itself; **Try again** is safe then, because the Mac remembers what it was already asked to send.
+**What it shows:** names from the Mac's Contacts, groups, photos, replies, reactions, edited and unsent messages, and Sent, Delivered or Read under your last one. A message that isn't delivered says why. If the answer gets lost on the way, it says that the message may have been sent and never sends it again by itself; **Try again** is safe then, because the Mac remembers what it was already asked to send.
+
+**Texts to Android phones (green).** A number that isn't on iMessage gets the message as a text message by itself, like on an iPhone, and so do the next ones. A Mac has no phone line: your iPhone sends these for it, so your carrier's prices apply. If one says **Not delivered: your iPhone didn't send this text for the Mac**, press **How to fix it**. It asks the Mac what's wrong and lists what to check:
+
+1. On your iPhone: Settings → Apps → Messages → Text Message Forwarding, turn this Mac on. If it isn't in the list, sign in to the same Apple Account on both, with iMessage on.
+2. Already on? Turn it off and on again. The iPhone has to be on and online, and able to send a text to that person itself.
+3. On the Mac: Messages → Settings → iMessage. Your phone number must be ticked, and chosen at "Start new conversations from".
+
+`python3 saints-agent.py --messages check` says the same in the Mac's Terminal: only counts and settings, no names or texts. If a green text sent in the Mac's own Messages app fails too, it's one of these three and not this console.
 
 **What it can't do:** send photos or reactions, delete, or mark messages as read on your devices. Videos and files are named, not shown. A photo that is only in iCloud comes after you open that conversation on the Mac.
 

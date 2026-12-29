@@ -13,6 +13,7 @@ osascript(home, argv) is what tests/fixtures/as-mac.py calls for the Messages ap
 import os, sqlite3, struct, sys, time, uuid  # noqa: E401
 
 MOM, DAD, JAY, BANK, NEW, MAIL = '+15550100001', '+15550100002', '+15550100003', '72975', '+15550100009', 'ada@example.com'
+ANDROID = '+15550100066'   # isn't on iMessage
 
 
 def body(text):
@@ -149,6 +150,10 @@ def find(con, text):
 def osascript(home, argv):
     """What the Messages app does with the agent's script: (exit code, what it prints, what it complains)."""
     allowed = os.path.exists(os.path.join(home, '.allow-send'))
+    off = os.path.exists(os.path.join(home, '.sms-off'))   # Text Message Forwarding: off for this Mac
+    if len(argv) == 3 and 'every account' in argv[2]:
+        sms = '' if os.path.exists(os.path.join(home, '.no-sms')) else 'sms\t%s\n' % ('off\tdown' if off else 'on\tup')
+        return (0, 'imessage\ton\tup\n' + sms, '') if allowed else (1, '', '0:44: execution error: Not authorized to send Apple events to Messages. (-1743)\n')
     if len(argv) == 3:   # the question alone: may this program control Messages?
         return (0, '1\n', '') if allowed else (1, '', '0:44: execution error: Not authorized to send Apple events to Messages. (-1743)\n')
     f, who, service, ids = argv[3], argv[4], argv[5], argv[6:]
@@ -159,7 +164,7 @@ def osascript(home, argv):
     con = db(home)
     try:
         # (As macOS 26: the app doesn't know the "any;-;" addresses its own database has.)
-        at = next((c for g in ids if not g.startswith('any;-;') for c in [con.execute('SELECT ROWID FROM chat WHERE guid = ? OR guid = ?', (g, g.replace('iMessage;+;', 'any;+;'))).fetchone()] if c), None)
+        at = next((c for g in ids if not g.startswith('any;-;') and not (g.startswith('SMS;') and os.path.exists(os.path.join(home, '.no-sms'))) for c in [con.execute('SELECT ROWID FROM chat WHERE guid = ? OR guid = ?', (g, g.replace('iMessage;+;', 'any;+;'))).fetchone()] if c), None)
         way = 'chat'
         if not at:
             if not who:
@@ -167,14 +172,16 @@ def osascript(home, argv):
             if service == 'SMS' and os.path.exists(os.path.join(home, '.no-sms')):
                 return 0, 'error\tbefore\t20001\tNo account.\n', ''
             way, at = 'person', con.execute('SELECT ROWID FROM chat WHERE style = 45 AND chat_identifier = ? AND service_name = ? ORDER BY ROWID DESC', (who, service)).fetchone()
+            if not at and service == 'SMS':   # (macOS 26: green and blue in one)
+                at = con.execute("SELECT ROWID FROM chat WHERE guid = ?", ('any;-;' + who,)).fetchone()
             at = at or (chat(con, 'any;-;' + who if service == 'iMessage' else 'SMS;-;' + who, [who], service=service),)
         if text == 'ghost':       # sent, says the app, and it's in no conversation
             say(con, None, None, None)
         elif text == 'stuck':
             return 0, 'error\tafter\t-1712\tAppleEvent timed out.\n', ''
         else:
-            bad = text == 'nobody there' and service == 'iMessage'
-            say(con, at[0], text, None, **({'error': 22, 'is_sent': 0, 'is_delivered': 0, 'date_delivered': 0} if bad else {'is_delivered': 0, 'date_delivered': 0}))
+            bad = 22 if service == 'iMessage' and who in (ANDROID, MOM) and (who == ANDROID or text == 'nobody there') else 4 if service == 'SMS' and off else 0
+            say(con, at[0], text, None, service='SMS' if service == 'SMS' else None, **({'error': bad, 'is_sent': 0, 'is_delivered': 0, 'date_delivered': 0} if bad else {'is_delivered': 0, 'date_delivered': 0}))
         con.commit()
         return 0, 'ok\t%s\n' % way, ''
     finally:

@@ -3227,6 +3227,8 @@ function modelSupportsReasoning(id) { return /^(gpt-[5-9]|o\d)/i.test((id || '')
       .gtx-st.in { align-self: flex-start; }
       .gtx-bad { align-self: flex-end; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 6px 8px; max-width: 90%; padding: 4px 0 2px; font-size: 12.5px; color: var(--gpa-danger); text-align: right; }
       .gtx-bad button { min-height: 28px; padding: 0 11px; border-radius: 9px; border: 1px solid var(--gpa-border); background: var(--gps-soft); color: var(--gpa-text); font-size: 12.5px; font-weight: 600; }
+      .gtx-help { align-self: flex-end; max-width: min(90%, 560px); margin-top: 6px; padding: 10px 14px; border: 1px solid var(--gpa-border); border-radius: 14px; background: var(--gps-soft); font-size: 13px; line-height: 1.45; }
+      .gtx-help p { margin: 0 0 7px; } .gtx-help p:last-child { margin: 0; }
       .gtx-f { flex: none; display: flex; align-items: flex-end; gap: 8px; margin: 0; padding: 8px 14px calc(10px + env(safe-area-inset-bottom)); }
       .gtx-f textarea, .gtx-f textarea:focus { flex: 1; min-width: 0; padding: 8px 14px; line-height: 1.4; resize: none; }
       .gtx-f button { flex: none; width: 38px; height: 38px; display: grid; place-items: center; padding: 0; border: 0; border-radius: 50%; background: #0a6fe8; color: #fff; }
@@ -36312,14 +36314,30 @@ let refreshReasoning = () => {};
         const r = await txAsk({ do: 'send', text: what, ref, ...(f.chat ? { chat: f.chat } : { to: f.to }), ...(f.sms ? { service: 'SMS' } : {}) }, 70000), g = r.message || {};
         if (g.state !== 'failed') { o.line((g.state === 'delivered' ? 'Delivered to ' : 'Sent to ') + f.name + '.', 'good'); return; }
         o.line('Not delivered: ' + txWhy(g) + '.', 'bad');
-        if (!f.group && !f.sms) o.acts([['Send as SMS', () => { send({ ...f, sms: true }, { line, acts }).catch((e) => line(e.message, 'bad')); }]]);
+        if (txGreen(g)) (await txFixes(r.chat)).forEach((s) => o.line(s, 'dim'));
+        else if (!f.group && !f.sms) o.acts([['Send as SMS', () => { send({ ...f, sms: true }, { line, acts }).catch((e) => line(e.message, 'bad')); }]]);
       };
       const f = await txFind(m[1], io, (x) => send(x, { line, acts }).catch((e) => line(e.message, 'bad')));
       if (!f) return;
       if (!f.exact && !(await io.ask('Send it to ' + txWho(f) + '?'))) { io.line('Nothing was sent.', 'dim'); return; }
       await send(f, io);
     }
-    const txWhy = (m) => (m.error === 22 ? 'this number or address isn’t on iMessage' : 'Messages on the Mac says error ' + (m.error || '?'));
+    // (Green texts, SMS and RCS, go out through the iPhone: a Mac has no phone line.)
+    const txGreen = (m) => /^(SMS|RCS)$/.test(m.service || '');
+    const txWhy = (m) => (m.error === 22 && !txGreen(m) ? 'this number or address isn’t on iMessage' : txGreen(m) ? 'your iPhone didn’t send this text for the Mac (error ' + (m.error || '?') + ')' : 'Messages on the Mac says error ' + (m.error || '?'));
+    // What to do about green texts that don't go out: what the Mac itself says, then the switches.
+    async function txFixes(chat) {
+      const mac = tx.mac, out = [];
+      let r = null;
+      try { r = await txAsk({ do: 'check', chat }, 45000); } catch (e) { /* an older Saints Messages can't say; the switches are the same */ }
+      const sms = r && r.accounts && r.accounts.filter((a) => a.kind === 'sms'), on = sms && sms.filter((a) => a.on !== false), name = mac ? mac.name : 'this Mac';
+      if (sms) out.push(!on.length ? 'The Mac says: text messages are off. So it’s step 1.' : !on.some((a) => a.up !== false) ? 'The Mac says: text messages are on, but the iPhone isn’t connected. So it’s step 2.' : 'The Mac says: text messages are on. The iPhone can still say no, so check these in order.');
+      out.push('1. On your iPhone: Settings → Apps → Messages → Text Message Forwarding, turn on ' + name + '. If it isn’t in the list, sign in to the same Apple Account on both, with iMessage on.',
+        '2. Already on? Turn it off and on again. The iPhone has to be on and online, and able to send a text to that person itself.',
+        '3. On the Mac: Messages → Settings → iMessage. Your phone number must be ticked, and chosen at “Start new conversations from”.');
+      if (r && r.noplusHere) out.push('This conversation has your own number stored without its “+” on the Mac. Someone else’s Mac failed with error 4 because of that. If the steps don’t help, that may be why.');
+      return out;
+    }
 
     // The view: conversations on the left, one of them on the right (on a phone, one at a time).
     function txMake() {
@@ -36377,7 +36395,7 @@ let refreshReasoning = () => {};
       if (tx.eye) tx.eye.disconnect();
       if (tx.ro) tx.ro.disconnect();
       tx.el.remove(); tx.leave.remove(); tx.el = null; box.classList.remove('texts');
-      Object.assign(tx, { chat: 0, to: null, head: null, mark: '', chats: [], msgs: [], before: '', out: [], found: [], q: '', older: false }); tx.drafts.clear(); tx.pics.clear(); tx.seen.clear();
+      Object.assign(tx, { chat: 0, to: null, head: null, mark: '', chats: [], msgs: [], before: '', out: [], found: [], q: '', older: false, help: null }); tx.drafts.clear(); tx.pics.clear(); tx.seen.clear();
       if (quiet) return;
       whoEl.textContent = currentUser + (st.who ? ' · ' + st.who.role : ''); sync();
       if (!box.hidden) inp.focus({ preventScroll: true });
@@ -36386,7 +36404,7 @@ let refreshReasoning = () => {};
     // f: a conversation (id or chat), someone new ({ to }), or null for the list.
     function txPick(f, first) {
       if (!first) tx.drafts.set(txKey(), tx.ta.value);
-      Object.assign(tx, { chat: f ? f.id || f.chat || 0 : 0, to: f && f.to ? f : null, head: f, msgs: [], before: '', mark: '', older: false, low: true });
+      Object.assign(tx, { chat: f ? f.id || f.chat || 0 : 0, to: f && f.to ? f : null, head: f, msgs: [], before: '', mark: '', older: false, low: true, help: null });
       tx.el.classList.toggle('one', !!f);
       tx.ta.value = tx.drafts.get(txKey()) || ''; txGrow();
       txDraw(); txLoop();
@@ -36516,10 +36534,16 @@ let refreshReasoning = () => {};
       if (tx.before) rows.append(spEl('div', 'gtx-day', 'Older messages are coming…'));
       const lastMine = tx.msgs.filter((m) => m.me && !m.gone).pop();
       tx.msgs.forEach((m) => {
+        // One that failed and went out again (as a green text, say) shows once: the last try.
+        if (m.state === 'failed' && m.text && tx.msgs.some((x) => x.me && x.id > m.id && x.text === m.text)) return;
         if (!prev || m.at - prev.at > 3600000 || txDay(m.at) !== txDay(prev.at)) { rows.append(spEl('div', 'gtx-day', txDay(m.at) + ' ' + txAt(m.at))); prev = null; }
         const w = txBubble(m, prev, group); w.title = txAt(m.at);
         rows.append(w);
-        if (m.state === 'failed') rows.append(txNote('Not delivered: ' + txWhy(m) + '.', !group && m.text && m.service !== 'SMS' && !tx.msgs.some((x) => x.me && x.id > m.id && x.text === m.text) ? [['Send as SMS', () => { const o = { text: m.text, ref: sid(), chat: tx.chat, after: m.id, sms: true }; tx.out.push(o); txSend(o); }]] : []));
+        if (m.state === 'failed') {
+          const again = () => { const o = { text: m.text, ref: sid(), chat: tx.chat, after: m.id, sms: !group }; tx.out.push(o); txSend(o); };
+          rows.append(txNote('Not delivered: ' + txWhy(m) + '.', [...(txGreen(m) ? [['How to fix it', () => txHelp(m.id)]] : []), ...(m.text && (txGreen(m) || !group) ? [[txGreen(m) ? 'Try again' : 'Send as SMS', again]] : [])]));
+          if (tx.help && tx.helpAt === m.id) rows.append(tx.help);
+        }
         else if (m === lastMine) rows.append(spEl('div', 'gtx-st', (TX_STATE[m.state] || '') + (m.edited ? ' · Edited' : '')));
         else if (m.edited) rows.append(spEl('div', 'gtx-st' + (m.me ? '' : ' in'), 'Edited'));
         prev = m;
@@ -36533,6 +36557,13 @@ let refreshReasoning = () => {};
       if (tx.eye) tx.eye.disconnect();
       const top = el.scrollTop; el.replaceChildren(rows); el.scrollTop = tx.low ? el.scrollHeight : top;
       el.querySelectorAll('.gtx-pic').forEach((b) => { if (tx.eye && typeof tx.pics.get(b.pic) !== 'string') tx.eye.observe(b); });
+    }
+    async function txHelp(id) {
+      if (tx.help && tx.helpAt === id) { tx.help = null; txThread(); return; }
+      const h = tx.help = spEl('div', 'gtx-help', 'Asking the Mac…'), chat = tx.chat; tx.helpAt = id; tx.low = true; txThread();
+      const list = await txFixes(chat);
+      if (tx.help !== h) return;
+      h.replaceChildren(...list.map((s) => spEl('p', '', s))); if (tx.low) tx.msgsEl.scrollTop = tx.msgsEl.scrollHeight;
     }
     function txNote(why, buttons) {
       const n = spEl('div', 'gtx-bad'); n.append(spEl('span', '', why));

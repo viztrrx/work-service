@@ -26,9 +26,15 @@ list (rounds 1–3) was finished and pushed.
     Audit gets `term_texts` when they're opened. Console: `tx…` in the admin shell, `.gtx…`.
   - It isn't in the in-app changelog on purpose: everyone reads that, and it's about the owner's private messages.
   - Tests: `tests/texts.test.mjs`, `own-computer.mjs texts`, both with a made-up Mac
-    (`tests/fixtures/mac-messages.py`). **Not tried: a real Mac.** So not proven: that macOS gives the app's
-    permissions to what it starts (other projects rely on it; `--messages` tests reading and sending rights
-    before it says it works), and the AppleScript itself.
+    (`tests/fixtures/mac-messages.py`). On the owner's real Mac (their screenshot, 2026-12-29) set-up, reading
+    and sending work; a green text to an Android phone failed there with error 4.
+  - **Green texts (agent 1.5.1, branch `claude/green-texts`).** Error 22 = not on iMessage: `send_now` then sends it
+    as SMS by itself, and `way()` starts with SMS for the next ones. Error 4 on SMS/RCS: Apple documents it nowhere;
+    the Mac handed it over and it didn't go out. Usual cause: Text Message Forwarding (iPhone) off or stuck. One
+    person on MacRumors traced it to their own number stored without "+" in `chat.last_addressed_handle` and
+    corrected Apple's database; we only count those (`check`), and never write there. Not proven which one the owner has.
+  - The live site answers from some containers now. `launch()` in `tests/browser/harness.mjs` keeps every test
+    browser away from it: before, test sign-ins went there and the suites ended with "Please sign in again".
 - **Wisp servers run until they're shut down (2026-12-29)**,
   pushed to `main` when the owner said so. README: "A Wisp server of your own" (#own-wisp). The owner's
   words: "keep the servers up and running until i press a button that shut down the wisp servers".

@@ -78,7 +78,7 @@ def go(*a, **k):
     except A.TextsError as e: return [str(e)[:40], e.more, n() - a0]
 A.time.sleep, real = (lambda s: real(min(s, .01))), A.time.sleep
 a = go('hello', mom, ref='r1'); b = go('hello', mom, ref='r1'); c = go('hello', mom, ref='r2')
-bad = go('nobody there', mom, ref='r3')
+open(os.path.join(home, '.no-sms'), 'w').close(); bad = go('nobody there', mom, ref='r3'); os.remove(os.path.join(home, '.no-sms'))
 now = time.time; t0 = now(); A.time.time = lambda: t0 + (now() - t0) * 200
 ghost = go('ghost', mom, ref='r4'); A.time.time = now; again = go('ghost', mom, ref='r4')
 out([a, b, c, bad, ghost, again, go('  ', mom), go('x' * 10001, mom)[2], go('hi', 0, 'not a number')[2]])`);
@@ -89,6 +89,39 @@ out([a, b, c, bad, ghost, again, go('  ', mom), go('x' * 10001, mom)[2], go('hi'
   assert.deepEqual([r[4][1], r[4][2]], [{ unsure: true }, 1], 'a row that’s in no conversation isn’t “sent”');
   assert.deepEqual([r[5][1], r[5][2]], [{ unsure: true }, 0], '…and asking again sends nothing');
   assert.deepEqual(r.slice(6).flat().filter((x) => typeof x === 'number'), [0, 0, 0]);
+});
+
+test('to someone without iMessage: a green text by itself, and from then on; back to blue once they answer in blue', () => {
+  const r = py(`
+t = mac(); flag = lambda f, on: open(os.path.join(home, f), 'w').close() if on else os.remove(os.path.join(home, f))
+rows = lambda: [list(x) for x in M.db(home).execute('SELECT m.service, m.error FROM message m JOIN chat_message_join j ON j.message_id = m.ROWID JOIN chat c ON c.ROWID = j.chat_id WHERE c.chat_identifier = ? ORDER BY m.ROWID', (M.ANDROID,))]
+got = []
+def go(**k):
+    r = t.send('hi %d' % len(got), ref='', **k); got.append([r['message']['service'], r['message']['state'], r['message'].get('error', 0)]); return r['chat']
+c = go(to=M.ANDROID); go(chat=c); way = t.read(c)['chat']['service']
+flag('.sms-off', True); go(chat=c); off = t.check(c); flag('.sms-off', False); go(chat=c)
+con = M.db(home); at = con.execute('SELECT ROWID FROM chat WHERE chat_identifier = ?', (M.ANDROID,)).fetchone()[0]
+before = rows(); M.say(con, at, 'got an iPhone', M.ANDROID, -1, service='iMessage'); con.commit()
+mail = next(x for x in t.chats() if x['name'] == 'Ada Byron')['id']; go(chat=mail)
+out([got, way, before, t.read(c)['chat']['service'], off, t.check(c)])`);
+  assert.deepEqual(r[0], [['SMS', 'sent', 0], ['SMS', 'sent', 0], ['SMS', 'failed', 4], ['SMS', 'sent', 0], ['iMessage', 'sent', 0]]);
+  assert.equal(r[1], 'SMS');
+  assert.deepEqual(r[2], [['iMessage', 22], ['SMS', 0], ['SMS', 0], ['SMS', 4], ['SMS', 0]], 'iMessage is tried once');
+  assert.equal(r[3], 'iMessage');
+  assert.deepEqual(r[4].accounts, [{ kind: 'imessage', on: true, up: true }, { kind: 'sms', on: false, up: false }]);
+  assert.deepEqual([r[4].month.failed, r[5].accounts[1]], [{ 4: 1 }, { kind: 'sms', on: true, up: true }]);
+  assert.doesNotMatch(JSON.stringify(r[4]), /555|hi \d|Mom/, 'the check names nobody');
+});
+
+test('the check notices an own number stored without its “+”, and says everything in plain words', () => {
+  const r = py(`
+t = mac(); con = M.db(home); mom = t.chats()[0]['id']; a = t.check(mom)
+con.execute("UPDATE chat SET last_addressed_handle = '15550109000' WHERE chat_identifier = ?", (M.MOM,)); con.execute("UPDATE chat SET last_addressed_handle = '+15550109000' WHERE chat_identifier <> ?", (M.MOM,)); con.commit()
+b = t.check(mom); os.remove(os.path.join(home, '.allow-send')); c = t.check()
+out([a['noplus'], a['noplusHere'], b['noplus'], b['noplusHere'], c.get('accounts'), bool(c['why']), A.texts_say(b), A.texts_say({'os': '27.2', 'v': '1.5.1', 'accounts': [], 'month': {'received': 0, 'sent': 0, 'failed': {'4': 2}}})])`);
+  assert.deepEqual(r.slice(0, 6), [0, false, 2, true, null, true]);
+  assert.match(r[6].join('\n'), /Messages app: on\n[\s\S]*without its “\+”: 2 \(this one too\)/);
+  assert.match(r[7].join('\n'), /not there: Text Message Forwarding is off[\s\S]*2 with error 4/);
 });
 
 test('only pictures from Messages’ own folder are read, wherever the database points', () => {

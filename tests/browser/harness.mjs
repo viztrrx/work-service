@@ -29,11 +29,19 @@ export function serve(handler) {
 export const HOST_PAGE = '<!doctype html><html><head><meta charset="utf-8"><title>Host page</title></head>'
   + '<body style="font:16px serif;margin:40px"><h1>Some ordinary page</h1><p>The console gets injected here.</p></body></html>';
 
+// The live site is never part of a test: script.js names its address, and where this
+// computer can reach it, a test's made-up sign-in would be sent there (and refused:
+// "Please sign in again"). So no browser started here finds it, by itself or through a
+// proxy. (Tests that stand in for it with route() still do: that comes before.)
+const LIVE_HOST = 'donnajbe.viztrrx.workers.dev';
 export async function launch(opts = {}) {
+  const none = [process.env.NO_PROXY || process.env.no_proxy, LIVE_HOST].filter(Boolean).join(',');
+  const args = opts.args || ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--autoplay-policy=no-user-gesture-required'];
   return chromium.launch({
     executablePath: process.env.CHROMIUM || undefined,
-    args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--autoplay-policy=no-user-gesture-required'],
-    ...opts
+    ...opts,
+    args: [...args, `--host-resolver-rules=MAP ${LIVE_HOST} ~NOTFOUND`],
+    env: { ...process.env, ...opts.env, NO_PROXY: none, no_proxy: none }
   });
 }
 

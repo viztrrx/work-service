@@ -71,7 +71,7 @@ try:
 except ImportError:   # (some small Linux systems; it's for a Mac's messages)
     sqlite3 = None
 
-VERSION = '1.5.0'
+VERSION = '1.5.1'
 DEFAULT_SERVER = ''
 WINDOWS = os.name == 'nt'
 MAC = sys.platform == 'darwin'
@@ -2262,6 +2262,39 @@ on plainNumber(n)
 end plainNumber
 '''
 TEXTS_ALLOW = 'tell application "Messages" to count accounts'
+# Its accounts, without their names: a line each, "sms|imessage|other <tab> on|off|? <tab> up|down|?".
+TEXTS_ACCOUNTS = '''
+set theOut to ""
+tell application "Messages"
+	set theAccounts to every account
+	repeat with i from 1 to (count of theAccounts)
+		set theAccount to item i of theAccounts
+		set theKind to "other"
+		try
+			if service type of theAccount is SMS then set theKind to "sms"
+			if service type of theAccount is iMessage then set theKind to "imessage"
+		end try
+		set isOn to "?"
+		try
+			if enabled of theAccount then
+				set isOn to "on"
+			else
+				set isOn to "off"
+			end if
+		end try
+		set isUp to "?"
+		try
+			if connection status of theAccount is connected then
+				set isUp to "up"
+			else
+				set isUp to "down"
+			end if
+		end try
+		set theOut to theOut & theKind & tab & isOn & tab & isUp & linefeed
+	end repeat
+end tell
+return theOut
+'''
 
 # The little app: it starts one script and waits for it.
 TEXTS_C = '''#include <errno.h>
@@ -2544,7 +2577,7 @@ class Texts:
                 out.append(m)
             kept = rows[:len(out)]
             return {'chat': {'id': room['home'], 'name': self.called(room), 'group': room['group'], 'who': [{'name': self.name(h), 'handle': handle_say(h)} for h in room['who'][:40]],
-                             'service': room['service']}, 'messages': out[::-1], 'before': str(kept[-1]['date']) if kept and more else ''}
+                             'service': self.way(con, room, all_)}, 'messages': out[::-1], 'before': str(kept[-1]['date']) if kept and more else ''}
         finally:
             if own:
                 con.close()
@@ -2706,6 +2739,20 @@ class Texts:
         return self.american
 
     # -- sending --
+    def way(self, con, room, all_):
+        """iMessage or SMS: as the last message that got through, and SMS for a number that isn't on iMessage.
+        (The conversation's own row isn't enough: newer Macs keep both in one, called iMessage.)"""
+        if room['group']:
+            return room['service'] or 'iMessage'
+        phone = '@' not in room['who'][0]
+        for r in con.execute('SELECT m.service, m.error FROM message m JOIN chat_message_join j ON j.message_id = m.ROWID WHERE j.chat_id IN (%s) AND m.item_type = 0 ORDER BY j.message_date DESC, m.ROWID DESC LIMIT 40'
+                             % ','.join('?' * len(all_)), [r['id'] for r in all_]):
+            if not r['error'] and r['service']:
+                return r['service']
+            if r['error'] == 22 and phone:
+                return 'SMS'
+        return room['service'] or 'iMessage'
+
     def send(self, text, chat=0, to='', service='', ref=''):
         text = str(text or '').replace('\r\n', '\n').replace('\r', '\n').replace('\x00', '').strip('\n')
         if not text.strip():
@@ -2733,38 +2780,77 @@ class Texts:
     def send_now(self, text, chat, to, service):
         con = self.open()
         try:
-            room, ids, who = None, [], ''
+            room, all_, who, asked = None, [], '', service
             if chat:
                 room, all_ = self.same(con, chat)
-                if service == 'SMS' and not room['group']:
-                    room = next((r for r in all_ if r['service'] == 'SMS'), dict(room, guid='', service='SMS'))
-                # (macOS 26 keeps "any;-;+1555…", an address its own Messages may not know. And what
-                # isn't found was surely not sent, so the next one may be tried.)
-                kind = room['guid'].split(';', 1)
-                ids = [g for g in dict.fromkeys([room['guid'], *(('%s;%s' % (room['service'] or 'iMessage', kind[1]),) if len(kind) == 2 and kind[0] == 'any' else ())]) if g]
-                who, service = '' if room['group'] else room['who'][0], room['service'] or 'iMessage'
-                rows = [r['id'] for r in all_]
+                who, service = '' if room['group'] else room['who'][0], service or self.way(con, room, all_)
             else:
                 who = handle_new(to, self.us())
                 if not who:
                     raise TextsError('“%s” isn’t a phone number or an e-mail address. A number from another country needs its code, like +44 …' % str(to)[:60])
-                service, rows = service or 'iMessage', []
-            before = con.execute('SELECT MAX(ROWID) FROM message').fetchone()[0] or 0
-            self.tell(text, who, 'SMS' if service in ('SMS', 'RCS') else 'iMessage', ids)
-            # It counts as sent when it's in the Mac's own list of messages.
-            until, found = time.time() + 9, None
-            while time.time() < until:
-                found = self.landed(con, before, rows, who, text)
-                if found and (found['error'] or found['is_sent'] or found['is_delivered']):
-                    break
-                time.sleep(0.4)
-            if not found:
-                raise TextsError('Messages took it, but it isn’t in the conversation yet. Look on the Mac or your phone before you send it again.', unsure=True)
+                service = service or 'iMessage'
+            found = self.send_as(con, text, room, all_, who, service)
+            if found['error'] == 22 and who and '@' not in who and not asked:
+                # The number isn't on iMessage, so nothing went out: as a text message then, as an iPhone does.
+                try:
+                    found = self.send_as(con, text, room, all_, who, 'SMS')
+                except TextsError as e:
+                    if e.more.get('unsure'):
+                        raise
             at = con.execute('SELECT chat_id FROM chat_message_join WHERE message_id = ?', (found['id'],)).fetchone()
             here = room or (self.rooms(con).get(at[0]) if at else None) or {'group': False, 'home': 0}
             return {'message': self.message(found, here), 'chat': here['home']}
         finally:
             con.close()
+
+    def send_as(self, con, text, room, all_, who, service):
+        """Sends it and waits until it's in the Mac's own list of messages; only then it counts as sent."""
+        green, ids = service in ('SMS', 'RCS'), []
+        # The conversation's rows for that service, the last used first. (macOS 26 keeps "any;-;+1555…", an
+        # address its own Messages may not know. What isn't found was surely not sent, so the next may be tried.)
+        for r in [room, *all_] if room else []:
+            kind = r['guid'].split(';', 1)
+            if room['group'] or ((r['service'] in ('SMS', 'RCS')) == green and not (green and kind[0] == 'any')):
+                ids += [r['guid'], *(('%s;%s' % (r['service'] or 'iMessage', kind[1]),) if len(kind) == 2 and kind[0] == 'any' else ())]
+        before = con.execute('SELECT MAX(ROWID) FROM message').fetchone()[0] or 0
+        self.tell(text, who, 'SMS' if green else 'iMessage', [g for g in dict.fromkeys(ids) if g])
+        until, found = time.time() + 9, None
+        while time.time() < until:
+            found = self.landed(con, before, [r['id'] for r in all_], who, text)
+            if found and (found['error'] or found['is_sent'] or found['is_delivered']):
+                break
+            time.sleep(0.4)
+        if not found:
+            raise TextsError('Messages took it, but it isn’t in the conversation yet. Look on the Mac or your phone before you send it again.', unsure=True)
+        return found
+
+    def check(self, chat=0):
+        """Why green texts don't go out: what this Mac can tell. Counts only, no names, numbers or texts."""
+        out = {'v': VERSION, 'os': platform.mac_ver()[0]}
+        try:
+            r = subprocess.run([OSASCRIPT, '-e', TEXTS_ACCOUNTS], capture_output=True, text=True, errors='replace', timeout=30, stdin=subprocess.DEVNULL)
+            if r.returncode:
+                out['why'] = NO_SEND if '-1743' in r.stderr else (r.stderr or '').strip()[-200:]
+            else:
+                kinds = [x.split('\t') for x in r.stdout.splitlines() if x.count('\t') == 2]
+                out['accounts'] = [{'kind': k, 'on': {'on': True, 'off': False}.get(on), 'up': {'up': True, 'down': False}.get(up)} for k, on, up in kinds]
+        except subprocess.TimeoutExpired:
+            out['why'] = 'The Messages app on the Mac didn’t answer.'
+        con = self.open()
+        try:
+            since = int((time.time() - APPLE_2001 - 30 * 86400) * 1e9)
+            got = con.execute("SELECT is_from_me AS me, error, COUNT(*) AS n FROM message WHERE service IN ('SMS', 'RCS') AND item_type = 0 AND date > ? GROUP BY is_from_me, error", (since,)).fetchall()
+            out['month'] = {'received': sum(r['n'] for r in got if not r['me']), 'sent': sum(r['n'] for r in got if r['me'] and not r['error']),
+                            'failed': {str(r['error']): r['n'] for r in got if r['me'] and r['error']}}
+            # Someone's Mac kept their own number without its "+" in some conversations, and each text from those failed with error 4.
+            if 'last_addressed_handle' in self.cols(con, 'chat'):
+                bare = [r[0] for r in con.execute("SELECT ROWID, last_addressed_handle FROM chat") if re.fullmatch(r'\d{10,15}', r[1] or '')]
+                out['noplus'] = len(bare)
+                if chat:
+                    out['noplusHere'] = any(r['id'] in bare for r in self.same(con, chat)[1])
+        finally:
+            con.close()
+        return out
 
     def landed(self, con, before, rows, who, text):
         new = self.rows(con, 'LEFT JOIN handle h ON h.ROWID = m.handle_id WHERE m.ROWID > ? AND m.is_from_me = 1 AND m.item_type = 0 AND COALESCE(m.associated_message_type, 0) = 0', (before,), 'm.ROWID', 40)
@@ -2823,6 +2909,8 @@ class Texts:
             return {'chats': self.chats(limit=q.get('limit') or 80)}
         if what == 'find':
             return {'found': self.find(str(q.get('q') or '')[:120])}
+        if what == 'check':
+            return self.check(int(q.get('chat') or 0))
         if what == 'send':
             return self.send(q.get('text'), int(q.get('chat') or 0), q.get('to') or '', q.get('service') or '', q.get('ref'))
         if what == 'photo':
@@ -3069,8 +3157,25 @@ def texts_off():
     return 0
 
 
+def texts_say(r):
+    """The check for green texts, in words."""
+    sms, m = [a for a in r.get('accounts') or [] if a['kind'] == 'sms'], r.get('month') or {}
+    bad = ', '.join('%d with error %s' % (n, e) for e, n in sorted((m.get('failed') or {}).items()))
+    out = ['macOS %s, Saints Messages %s' % (r.get('os'), r.get('v'))]
+    if 'accounts' in r:
+        out.append('text messages in the Messages app: ' + ('not there: Text Message Forwarding is off for this Mac' if not sms else 'off' if not any(a['on'] is not False for a in sms)
+                   else 'on, but not connected to the iPhone' if not any(a['up'] is not False for a in sms if a['on'] is not False) else 'on'))
+    if r.get('why'):
+        out.append('the Messages app says: ' + r['why'])
+    out.append('green texts in the last 30 days: %d received, %d sent, %s' % (m.get('received', 0), m.get('sent', 0), bad or 'none failed'))
+    if r.get('noplus'):
+        out.append('conversations with your own number stored without its “+”: %d%s' % (r['noplus'], ' (this one too)' if r.get('noplusHere') else ''))
+    out.append('green texts need: iPhone → Settings → Apps → Messages → Text Message Forwarding → this Mac on')
+    return out
+
+
 def texts_cli(words, cfg_path, as_json):
-    """--messages [on | off | status | list | read WHO | find WHO | send WHO TEXT]"""
+    """--messages [on | off | status | check [WHO] | list | read WHO | find WHO | send WHO TEXT]"""
     what, rest = (words[0].lower() if words else 'on'), words[1:]
     if what == 'on':
         return texts_on(cfg_path)
@@ -3096,6 +3201,14 @@ def texts_cli(words, cfg_path, as_json):
                 show(r)
             for c in [] if as_json else r:
                 print('%s  %s%s: %s%s' % (day(c['at']), c['name'], ' (%d new)' % c['unread'] if c['unread'] else '', 'You: ' if c['last']['me'] else '', c['last']['text']))
+            return 0
+        if what == 'check':
+            to = who(' '.join(rest)) if rest else {}
+            r = texts_ask({'do': 'check', 'chat': to.get('chat') or 0})
+            if as_json:
+                show(r)
+            for x in [] if as_json else texts_say(r):
+                print(x)
             return 0
         if what == 'find' and rest:
             show(texts_ask({'do': 'find', 'q': ' '.join(rest)})['found'])

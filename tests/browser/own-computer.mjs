@@ -1203,13 +1203,19 @@ try {
     check('…then Delivered', await sees(app, /^ {2}Delivered$/m), await thread(app));
     mac('state', 'On my way 🚗\nsee https://example.com/map?x=1&y=2.', 'read'); mac('tap', 'On my way 🚗\nsee https://example.com/map?x=1&y=2.', '+15550100001', '2001');
     check('…Read, and a reaction to it', await sees(app, /> On my way 🚗 \/ see \S+ \/ 👍/) && await sees(app, /^ {2}Read$/m), await thread(app));
-    // Not on iMessage: it says so, and offers SMS.
+    // Not on iMessage (an Android phone): it goes as a green text, without asking.
     n = mine(); await say(app, 'nobody there');
-    check('One that isn’t delivered says why', await sees(app, /Not delivered: this number or address isn’t on iMessage/), await thread(app));
+    check('A number that isn’t on iMessage gets it as a green text, by itself', await waitFor(app, (r) => [...r.querySelectorAll('.gtx-m.me.sms')].some((e) => /nobody there/.test(e.innerText))) && mine() === n + 2 && (await thread(app)).split('nobody there').length === 2 && !/Not delivered/.test(await thread(app)), await thread(app));
+    check('…and the next one is one from the start', await waitFor(app, (r) => r.querySelector('.gtx-f textarea').placeholder === 'Text message'));
+    // The iPhone doesn't pass texts on for this Mac.
+    allow('nothing'); fs.renameSync(path.join(home, '.allow-nothing'), path.join(home, '.sms-off'));
+    n = mine(); await say(app, 'see you at 8');
+    check('A green text the iPhone doesn’t send says so', await sees(app, /Not delivered: your iPhone didn’t send this text for the Mac \(error 4\)/) && mine() === n + 1, await thread(app));
+    await button(app, 'How to fix it');
+    check('…with what the Mac says about it, and what to switch on', await sees(app, /text messages are off\. So it’s step 1[\s\S]*Text Message Forwarding, turn on homepc/), await thread(app));
     await shot(app, 'failed');
-    await button(app, 'Send as SMS');
-    check('…and can go as an SMS (green)', await waitFor(app, (r) => [...r.querySelectorAll('.gtx-m.me.sms')].some((e) => /nobody there/.test(e.innerText))) && mine() === n + 2, await thread(app));
-    check('…and isn’t offered a second time', !/Send as SMS/.test(await thread(app)), await thread(app));
+    fs.rmSync(path.join(home, '.sms-off')); await button(app, 'Try again');
+    check('…then Try again sends it, and the failed one is gone', await sees(app, /> see you at 8\n {2}Sent/) && !/Not delivered/.test(await thread(app)) && (await thread(app)).split('see you at 8').length === 2, await thread(app));
     // The Mac's answer says "maybe": it's never sent again by itself.
     n = mine(); await say(app, 'stuck');
     check('When nobody knows whether it went out, it says so and offers no second try', await sees(app, /> stuck\n.*(Look at the conversation|may have been sent)/) && !(await R(app, (r) => r.querySelector('.gtx-bad:last-child').innerText)).includes('Try again'), await thread(app));

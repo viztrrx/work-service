@@ -144,6 +144,7 @@ export function textsArgs(a) {
   if (what === 'status') return { do: what };
   if (what === 'look') return { do: what, chat: id(a.chat), mark: s(a.mark, 40), wait: Math.max(0, Math.min(25, Number(a.wait) || 0)), limit: Math.min(200, id(a.limit) || 50) };
   if (what === 'older') return { do: what, chat: id(a.chat), before: s(a.before, 20), limit: Math.min(200, id(a.limit) || 50) };
+  if (what === 'check') return { do: what, chat: id(a.chat) };
   if (what === 'chats') return { do: what, limit: Math.min(300, id(a.limit) || 80) };
   if (what === 'find') return { do: what, q: s(a.q, 120) };
   if (what === 'photo') return { do: what, id: id(a.id) };
