@@ -11,8 +11,8 @@ list (rounds 1–3) was finished and pushed.
 ## 0. Read this first
 
 ### Status right now
-- **Wisp servers run until they're shut down (2026-12-29)**, on branch `claude/wisp-keep-running`;
-  not in `main` until the owner says so. README: "A Wisp server of your own" (#own-wisp). The owner's
+- **Wisp servers run until they're shut down (2026-12-29)**,
+  pushed to `main` when the owner said so. README: "A Wisp server of your own" (#own-wisp). The owner's
   words: "keep the servers up and running until i press a button that shut down the wisp servers".
   - Agent 1.4.0: `keeps` (which servers should run; `<config>-wisp.json`, or in the cloud computer
     `/ping` to `cloud/worker.js`, which hands it back as `SAINTS_WISP`). `wisp_watch` starts one
