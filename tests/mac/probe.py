@@ -14,7 +14,10 @@ S, HOME = A.Seen, os.path.expanduser('~')
 
 
 def part(name):
+    """Runs one part, or only those with one of these words in their name:  probe.py muting front"""
     def deco(f):
+        if sys.argv[1:] and not any(a in name for a in sys.argv[1:]):
+            return
         print('\n=====', name, flush=True)
         at = time.time()
         try:
@@ -50,20 +53,44 @@ def _():
     print(run('sw_vers'), 'allowed:', S.allowed(), 'locked:', A.screen_locked(), 'hands off:', A.hands_off(), 'front:', A.front_pid(), run('lsappinfo', 'front'), run('csrutil', 'status'))
 
 
+@part('taking an app to the front and back')
+def _():
+    run('open', '-a', 'TextEdit'); time.sleep(4); was = A.front_pid(); print('front', was, A.app_pid('TextEdit'), run('lsappinfo', 'front'), run('lsappinfo', 'info', '-only', 'pid', run('lsappinfo', 'front')))
+    f = A.FindMy(); f.start(); print('Find My', f.app.pid(), 'front now', A.front_pid())
+    print(f.app.set('AXFrontmost')); time.sleep(1); print('front', A.front_pid()); A.give_back(was, f.app.pid()); time.sleep(1); print('front', A.front_pid())
+
+
+@part('what a map can be asked')
+def _():
+    src = """#import <MapKit/MapKit.h>
+#import <objc/runtime.h>
+int main(void) { @autoreleasepool { unsigned n; for (NSString *c in @[@"MKMapSnapshotOptions", @"MKMapSnapshotter", @"VKMapSnapshotCreator"]) { Class k = NSClassFromString(c); printf("%s\\n", c.UTF8String);
+  Method *m = class_copyMethodList(k, &n); for (unsigned i = 0; i < n; i++) printf("%s ", sel_getName(method_getName(m[i]))); Ivar *v = class_copyIvarList(k, &n); for (unsigned i = 0; i < n; i++) printf("[%s] ", ivar_getName(v[i])); printf("\\n"); }
+  printf("screen %f\\n", NSScreen.mainScreen.backingScaleFactor); } return 0; }"""
+    with open('/tmp/o.m', 'w') as f:
+        f.write(src)
+    print(run('cc', '-fobjc-arc', '-framework', 'AppKit', '-framework', 'MapKit', '-o', '/tmp/o', '/tmp/o.m')); print(run('/tmp/o')); print(run('system_profiler', 'SPDisplaysDataType'))
+
+
 @part('muting, in the Messages app itself')
 def _():
     for n in ('Messages', 'imagent', 'IMDPersistenceAgent'):
         run('killall', n)
     time.sleep(1); con = M.db(HOME)
     print([r[0] for r in con.execute("SELECT name FROM sqlite_master WHERE type = 'trigger'")]); print([r[1] for r in con.execute('PRAGMA table_info(chat)')]); print([r[1] for r in con.execute('PRAGMA table_info(message)')])
-    con.create_function('after_delete_message_plugin', -1, lambda *a: None)
+    guards = con.execute("SELECT name, sql FROM sqlite_master WHERE type = 'trigger'").fetchall(); print([q for n, q in guards if 'verify' in n])
+    for n, _ in guards:   # (they call functions only Apple's own program has)
+        con.execute('DROP TRIGGER ' + n)
     mom = M.chat(con, 'any;-;' + M.MOM, [M.MOM]); fam = M.chat(con, 'any;+;chat100200300', [M.MOM, M.DAD, M.JAY], 'Family'); ada = M.chat(con, 'iMessage;-;' + M.MAIL, [M.MAIL])
     for i, (c, who) in enumerate(((mom, M.MOM), (fam, M.DAD), (ada, M.MAIL))):
         for k in range(3):
             M.say(con, c, 'made up %d' % k, who, 3600 * (3 - k) + i)
     cols = {r[1] for r in con.execute('PRAGMA table_info(chat)')}
     more = {k: v for k, v in {'account_id': '5D5C4F5B-1111-4B5E-9C6E-0A1B2C3D4E5F', 'account_login': 'E:', 'state': 3, 'successful_query': 1}.items() if k in cols}
-    con.execute('UPDATE chat SET ' + ', '.join(k + ' = ?' for k in more), list(more.values())); con.execute('UPDATE chat SET original_group_id = group_id'); con.commit()
+    con.execute('UPDATE chat SET ' + ', '.join(k + ' = ?' for k in more), list(more.values())); con.execute('UPDATE chat SET original_group_id = group_id')
+    for _, q in guards:
+        con.execute(q)
+    con.commit()
     run('open', '-g', '-a', 'Messages'); time.sleep(12)
     for w in S.app(A.app_pid('Messages')).get('AXWindows') or []:
         b = next((e for e in w.walk() if e.get('AXRole') == 'AXButton' and e.label() in ('Cancel', 'Not Now')), None)
