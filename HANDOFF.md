@@ -28,7 +28,7 @@ list (rounds 1–3) was finished and pushed.
   - Tests: `tests/texts.test.mjs`, `own-computer.mjs texts`, both with a made-up Mac
     (`tests/fixtures/mac-messages.py`). On the owner's real Mac (their screenshot, 2026-12-29) set-up, reading
     and sending work; a green text to an Android phone failed there with error 4.
-  - **Green texts (agent 1.5.1, branch `claude/green-texts`).** Error 22 = not on iMessage: `send_now` then sends it
+  - **Green texts (agent 1.5.1, in `main`).** Error 22 = not on iMessage: `send_now` then sends it
     as SMS by itself, and `way()` starts with SMS for the next ones. Error 4 on SMS/RCS: Apple documents it nowhere;
     the Mac handed it over and it didn't go out. Usual cause: Text Message Forwarding (iPhone) off or stuck. One
     person on MacRumors traced it to their own number stored without "+" in `chat.last_addressed_handle` and
