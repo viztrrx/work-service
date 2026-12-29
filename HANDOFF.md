@@ -12,7 +12,7 @@ list (rounds 1–3) was finished and pushed.
 
 ### Status right now
 - **A Wisp server of one's own with a wss:// address; the file's Proxy without fullscreen (2026-12-29)**,
-  on branch `claude/wisp-wss-address`. README: "A Wisp server of your own" (#own-wisp), "Proxy".
+  pushed to `main` when the owner said so. README: "A Wisp server of your own" (#own-wisp), "Proxy".
   - `web/wisp.js`: the address `/wisp/<agent id><secret>/` and `WispLink`, the relay. One
     `TermHub` instance per connection (`w:<agent>:<id>`; the same class, so no migration, which
     would break preview builds). The secrets are in the account's hub (storage key `wisp`).
