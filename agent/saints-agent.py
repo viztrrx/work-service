@@ -28,6 +28,11 @@ On a Mac, --messages lets the owner read and send that Mac's own texts from the
 console (iMessage and SMS). It's off until you set it up at the Mac, where macOS
 asks you for two permissions; --messages off removes it.
 
+On a Mac, --screen lets the owner see and use that Mac's screen from the console,
+also while it's locked. It's off until you set it up at the Mac; what's on the
+screen and what you type is encrypted between the Mac and your device with a key
+that only those two have; --screen off removes it.
+
 Needs Python 3.8 or newer and nothing else. Linux, macOS and Raspberry Pi OS
 have real terminals; on Windows install "pywinpty" (pip install pywinpty) for
 one, else you get a simple line-by-line shell.
@@ -35,6 +40,7 @@ one, else you get a simple line-by-line shell.
 import argparse
 import base64
 import codecs
+import collections
 import errno
 import getpass
 import glob
@@ -73,7 +79,7 @@ try:
 except ImportError:   # (some small Linux systems; it's for a Mac's messages)
     sqlite3 = None
 
-VERSION = '1.6.0'
+VERSION = '1.7.0'
 DEFAULT_SERVER = ''
 WINDOWS = os.name == 'nt'
 MAC = sys.platform == 'darwin'
@@ -3825,10 +3831,6 @@ class Texts:
         raise TextsError('unknown')
 
 
-def texts_socket():
-    return os.path.join(os.path.expanduser(TEXTS_DIR), 'socket')
-
-
 def texts_setup(t, q):
     """What only the set-up at the Mac asks for: never passed on from the console."""
     if q['do'] == 'allow':
@@ -3840,20 +3842,10 @@ def texts_setup(t, q):
 
 def texts_serve():
     """Runs inside the little app, with its permissions: answers one request per connection."""
-    folder, path = os.path.expanduser(TEXTS_DIR), texts_socket()
+    folder = os.path.expanduser(TEXTS_DIR)
     os.makedirs(folder, mode=0o700, exist_ok=True)
     os.chmod(folder, 0o700)
-    mom, texts = os.getppid(), Texts()
-    if os.path.exists(path):
-        os.remove(path)
-    old = os.umask(0o177)
-    srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-    try:
-        srv.bind(path)
-    finally:
-        os.umask(old)
-    srv.listen(16)
-    srv.settimeout(3)
+    mom, texts, srv = os.getppid(), Texts(), socket_mine(os.path.join(folder, 'socket'))
 
     def one(c):
         blind = False
@@ -3901,23 +3893,8 @@ def texts_ask(q, timeout=60):
     """A request to the little app, from the agent or from the command line here."""
     if not MAC:
         raise TextsError('Texts work only through a Mac: it has the Messages app.', need='mac')
-    c = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    c = little_connect(TEXTS_DIR, TEXTS_APP, 'Texts aren’t set up on this Mac yet.', 'Saints Messages isn’t running on the Mac. Run the set-up there again.')
     try:
-        c.settimeout(5)
-        until = time.time() + 8
-        while True:   # (it may be starting again just now)
-            try:
-                c.connect(texts_socket())
-                break
-            except OSError:
-                if not os.path.exists(os.path.expanduser(TEXTS_APP)):
-                    raise TextsError('Texts aren’t set up on this Mac yet.', need='setup')
-                if time.time() > until:
-                    raise TextsError('Saints Messages isn’t running on the Mac. Run the set-up there again.', need='setup')
-                time.sleep(0.5)
-                c.close()
-                c = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-                c.settimeout(5)
         c.sendall(json.dumps(q).encode() + b'\n')
         c.settimeout(timeout)
         raw = b''
@@ -3938,95 +3915,156 @@ def texts_ask(q, timeout=60):
     return a['result']
 
 
-# -- setting it up on the Mac --
-def texts_plist():
-    return os.path.expanduser('~/Library/LaunchAgents/%s.plist' % TEXTS_ID)
+# -- the little apps: what the texts and the screen have in common --
+def little_plist(ident):
+    return os.path.expanduser('~/Library/LaunchAgents/%s.plist' % ident)
 
 
-def texts_built():
+def little_built(app, build, program):
+    app = os.path.join(os.path.expanduser(app), 'Contents')
     try:
-        with open(os.path.join(os.path.expanduser(TEXTS_APP), 'Contents', 'Info.plist'), 'rb') as f:
-            return plistlib.load(f).get('CFBundleVersion') == TEXTS_BUILD and os.access(os.path.join(os.path.expanduser(TEXTS_APP), 'Contents', 'MacOS', 'saints-messages'), os.X_OK)
+        with open(os.path.join(app, 'Info.plist'), 'rb') as f:
+            return plistlib.load(f).get('CFBundleVersion') == build and os.access(os.path.join(app, 'MacOS', program), os.X_OK)
     except (OSError, ValueError, plistlib.InvalidFileException):
         return False
 
 
-def texts_build():
-    """Compiles and signs the little app. False when Apple's (free) Command Line Tools aren't there."""
+def little_build(app, folder, ident, build, name, program, code, **more):
+    """Compiles and signs a little app. False when Apple's (free) Command Line Tools aren't there."""
     if not run_quiet(['xcode-select', '-p']).strip():
         return False
-    app, start = os.path.expanduser(TEXTS_APP), os.path.join(os.path.expanduser(TEXTS_DIR), 'start')
+    app, start = os.path.expanduser(app), os.path.join(os.path.expanduser(folder), 'start')
     shutil.rmtree(app, ignore_errors=True)
     os.makedirs(os.path.join(app, 'Contents', 'MacOS'))
     with open(os.path.join(app, 'Contents', 'Info.plist'), 'wb') as f:
-        plistlib.dump({'CFBundleIdentifier': TEXTS_ID, 'CFBundleName': 'Saints Messages', 'CFBundleDisplayName': 'Saints Messages', 'CFBundleExecutable': 'saints-messages',
-                       'CFBundlePackageType': 'APPL', 'CFBundleInfoDictionaryVersion': '6.0', 'CFBundleShortVersionString': '1.0', 'CFBundleVersion': TEXTS_BUILD, 'LSUIElement': True,
-                       'LSMinimumSystemVersion': '11.0', 'NSAppleEventsUsageDescription': 'It sends the texts you write in your Saints Service console.'}, f)
+        plistlib.dump({'CFBundleIdentifier': ident, 'CFBundleName': name, 'CFBundleDisplayName': name, 'CFBundleExecutable': program,
+                       'CFBundlePackageType': 'APPL', 'CFBundleInfoDictionaryVersion': '6.0', 'CFBundleShortVersionString': '1.0', 'CFBundleVersion': build, 'LSUIElement': True,
+                       'LSMinimumSystemVersion': '11.0', **more}, f)
     with tempfile.TemporaryDirectory(prefix='saints-') as tmp:
-        src = os.path.join(tmp, 'saints-messages.c')
+        src = os.path.join(tmp, program + '.c')
         with open(src, 'w', encoding='utf-8') as f:
-            f.write('#define START "%s"\n%s' % (re.sub(r'([\\"])', r'\\\1', start).replace('??', '?\\?'), TEXTS_C))
-        r = subprocess.run(['cc', '-O2', '-o', os.path.join(app, 'Contents', 'MacOS', 'saints-messages'), src], capture_output=True, text=True, errors='replace')
+            f.write('#define START "%s"\n%s' % (re.sub(r'([\\"])', r'\\\1', start).replace('??', '?\\?'), code))
+        r = subprocess.run(['cc', '-O2', '-o', os.path.join(app, 'Contents', 'MacOS', program), src], capture_output=True, text=True, errors='replace')
     if r.returncode:
         raise TextsError('The little app couldn’t be compiled: %s' % (r.stderr or '').strip()[-400:])
-    r = subprocess.run(['codesign', '--force', '--sign', '-', '--identifier', TEXTS_ID, app], capture_output=True, text=True, errors='replace')
+    r = subprocess.run(['codesign', '--force', '--sign', '-', '--identifier', ident, app], capture_output=True, text=True, errors='replace')
     if r.returncode:
         raise TextsError('The little app couldn’t be signed: %s' % (r.stderr or '').strip()[-400:])
     return True
 
 
-def texts_maps(folder):
-    """Compiles what draws the maps, when it's new. Without it there are places in words and no maps."""
-    tool, mark, now = os.path.join(folder, 'maps'), os.path.join(folder, 'maps.txt'), hashlib.sha256(MAPS_M.encode()).hexdigest()
+def little_start(folder, app, ident, program, arg):
+    """The script a little app runs is this version of it, and it starts at login and now."""
+    folder = os.path.expanduser(folder)
+    copy, me = os.path.join(folder, program + '.py'), os.path.abspath(sys.argv[0])
+    if not (os.path.exists(copy) and os.path.samefile(me, copy)):
+        shutil.copyfile(me, copy)
+    with open(os.path.join(folder, 'start'), 'w', encoding='utf-8') as f:
+        f.write('exec %s %s %s\n' % (shlex.quote(sys.executable), shlex.quote(copy), arg))
+    plist, out = little_plist(ident), '/tmp/%s.log' % program
+    os.makedirs(os.path.dirname(plist), exist_ok=True)
+    with open(plist, 'wb') as f:
+        plistlib.dump({'Label': ident, 'ProgramArguments': [os.path.join(os.path.expanduser(app), 'Contents', 'MacOS', program)], 'RunAtLoad': True, 'KeepAlive': True,
+                       'ThrottleInterval': 3, 'ProcessType': 'Interactive', 'StandardOutPath': out, 'StandardErrorPath': out}, f)
+    subprocess.run(['launchctl', 'unload', plist], capture_output=True)
+    subprocess.run(['launchctl', 'load', '-w', plist], capture_output=True)
+
+
+def little_stop(folder, app, ident):
+    plist = little_plist(ident)
+    subprocess.run(['launchctl', 'unload', plist], capture_output=True)
+    if os.path.exists(plist):
+        os.remove(plist)
+    shutil.rmtree(os.path.expanduser(app), ignore_errors=True)
+    shutil.rmtree(os.path.expanduser(folder), ignore_errors=True)
+
+
+def little_connect(folder, app, missing, dead):
+    """A connection to a little app's socket; it may be starting again just now."""
+    path, until = os.path.join(os.path.expanduser(folder), 'socket'), time.time() + 8
+    while True:
+        c = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        c.settimeout(5)
+        try:
+            c.connect(path)
+            return c
+        except OSError:
+            c.close()
+        if not os.path.exists(os.path.expanduser(app)):
+            raise TextsError(missing, need='setup')
+        if time.time() > until:
+            raise TextsError(dead, need='setup')
+        time.sleep(0.5)
+
+
+def socket_mine(path):
+    """A socket that only this user can open."""
+    if os.path.exists(path):
+        os.remove(path)
+    old = os.umask(0o177)
+    srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    try:
+        srv.bind(path)
+    finally:
+        os.umask(old)
+    srv.listen(16)
+    srv.settimeout(3)
+    return srv
+
+
+def mac_compile(code, folder, name, libs):
+    """Compiles a program in Objective-C into the folder when its code is new. What went wrong, or ''."""
+    tool, mark, now = os.path.join(folder, name), os.path.join(folder, name + '.txt'), hashlib.sha256(code.encode()).hexdigest()
     try:
         with open(mark, encoding='utf-8') as f:
             if f.read() == now and os.access(tool, os.X_OK):
-                return
+                return ''
     except OSError:
         pass
     if not run_quiet(['xcode-select', '-p']).strip():
-        return
+        return 'Apple’s Command Line Tools aren’t installed'
     with tempfile.TemporaryDirectory(prefix='saints-') as tmp:
-        src, new = os.path.join(tmp, 'maps.m'), os.path.join(tmp, 'maps')
+        src, new = os.path.join(tmp, name + '.m'), os.path.join(tmp, name)
         with open(src, 'w', encoding='utf-8') as f:
-            f.write(MAPS_M)
-        r = subprocess.run(['cc', '-fobjc-arc', '-O2', '-framework', 'AppKit', '-framework', 'MapKit', '-framework', 'CoreLocation', '-o', new, src], capture_output=True, text=True, errors='replace')
+            f.write(code)
+        r = subprocess.run(['cc', '-fobjc-arc', '-O2', *[x for lib in libs for x in ('-framework', lib)], '-o', new, src], capture_output=True, text=True, errors='replace')
         if r.returncode:
-            log('maps can’t be drawn on this Mac (places are shown in words): %s' % (r.stderr or '').strip()[-300:])
-            return
+            return (r.stderr or '').strip()[-300:]
         shutil.copyfile(new, tool + '.new')
     os.chmod(tool + '.new', 0o700)
     os.replace(tool + '.new', tool)
     with open(mark, 'w', encoding='utf-8') as f:
         f.write(now)
+    return ''
+
+
+def texts_built():
+    return little_built(TEXTS_APP, TEXTS_BUILD, 'saints-messages')
+
+
+def texts_build():
+    return little_build(TEXTS_APP, TEXTS_DIR, TEXTS_ID, TEXTS_BUILD, 'Saints Messages', 'saints-messages', TEXTS_C,
+                        NSAppleEventsUsageDescription='It sends the texts you write in your Saints Service console.')
 
 
 def texts_refresh():
-    """The script the little app runs: this version of it. The app itself stays as it is."""
+    """What the little app runs: this version of it. The app itself stays as it is."""
     folder = os.path.expanduser(TEXTS_DIR)
     os.makedirs(folder, mode=0o700, exist_ok=True)
     os.chmod(folder, 0o700)
-    texts_maps(folder)
-    copy, me = os.path.join(folder, 'saints-messages.py'), os.path.abspath(sys.argv[0])
-    if not (os.path.exists(copy) and os.path.samefile(me, copy)):
-        shutil.copyfile(me, copy)
-    with open(os.path.join(folder, 'start'), 'w', encoding='utf-8') as f:
-        f.write('exec %s %s --messages-serve\n' % (shlex.quote(sys.executable), shlex.quote(copy)))
-    plist = texts_plist()
-    os.makedirs(os.path.dirname(plist), exist_ok=True)
-    with open(plist, 'wb') as f:
-        plistlib.dump({'Label': TEXTS_ID, 'ProgramArguments': [os.path.join(os.path.expanduser(TEXTS_APP), 'Contents', 'MacOS', 'saints-messages')], 'RunAtLoad': True, 'KeepAlive': True,
-                       'ThrottleInterval': 3, 'ProcessType': 'Interactive', 'StandardOutPath': '/tmp/saints-messages.log', 'StandardErrorPath': '/tmp/saints-messages.log'}, f)
-    subprocess.run(['launchctl', 'unload', plist], capture_output=True)
-    subprocess.run(['launchctl', 'load', '-w', plist], capture_output=True)
+    bad = mac_compile(MAPS_M, folder, 'maps', ('AppKit', 'MapKit', 'CoreLocation'))
+    if bad:
+        log('maps can’t be drawn on this Mac (places are shown in words): %s' % bad)
+    little_start(TEXTS_DIR, TEXTS_APP, TEXTS_ID, 'saints-messages', '--messages-serve')
 
 
-def texts_until(q, good, minutes, say=''):
+# -- setting the texts up on the Mac --
+def texts_until(q, good, minutes, say='', ask=None):
     """Asks again until the answer is good; the person is pressing switches meanwhile."""
     until, dots = time.time() + minutes * 60, False
     while time.time() < until:
         try:
-            r = texts_ask(q, 180)
+            r = (ask or texts_ask)(q, 180)
         except TextsError as e:
             r = {'why': str(e)}
         if good(r):
@@ -4116,12 +4154,7 @@ def texts_more():
 
 
 def texts_off():
-    subprocess.run(['launchctl', 'unload', texts_plist()], capture_output=True)
-    for p in (texts_plist(),):
-        if os.path.exists(p):
-            os.remove(p)
-    shutil.rmtree(os.path.expanduser(TEXTS_APP), ignore_errors=True)
-    shutil.rmtree(os.path.expanduser(TEXTS_DIR), ignore_errors=True)
+    little_stop(TEXTS_DIR, TEXTS_APP, TEXTS_ID)
     log('texts are off: the app “Saints Messages” is removed. (Your messages are untouched. In System Settings → Privacy & Security you can remove its entries too, and in the Shortcuts app “%s”.)' % FOCUS_SHORTCUT)
     return 0
 
@@ -4235,6 +4268,1302 @@ def texts_cli(words, cfg_path, as_json):
 
 
 # ---------------------------------------------------------------------------
+# Screen: this Mac's own screen, mouse, keyboard and sound, for the owner's console
+# ---------------------------------------------------------------------------
+# Like the texts, it belongs to a small app of its own, "Saints Screen", compiled
+# on the Mac, because macOS gives its two switches to a program:
+#   Screen & System Audio Recording   to see the screen (and hear the Mac)
+#   Accessibility                     to move the mouse and press keys
+# The app runs this file with --screen-serve, which waits at a socket that only
+# this user can open. For each visit it starts the program below (SCREEN_M), which
+# captures, encodes, seals and presses. The agent passes its bytes to the Worker,
+# and the Worker to the viewer: only that program and the viewer can read them.
+# They prove who they are with the "screen key", made here and typed into a device
+# once. The Worker never gets it, so nobody in between can look or press, not even
+# with the owner's password and PIN.
+# It's off until someone at the Mac runs --screen, and while it's open a red mark in
+# the Mac's menu bar says so, with a way to stop it.
+SCREEN_DIR = '~/Library/Application Support/Saints Screen'
+SCREEN_APP = '~/Applications/Saints Screen.app'
+SCREEN_ID = 'com.saints-service.screen'
+SCREEN_BUILD = '1'              # of the little app; a new number means the switches have to be set again
+SCREEN_RELOCK_S = 60            # a visit that unlocked the Mac and broke off: it's locked again after this long
+SCREEN_LONGEST = 4 * 1024 * 1024
+NO_SCREEN = 'macOS doesn’t let Saints Screen see the screen yet. On the Mac: System Settings → Privacy & Security → Screen & System Audio Recording, turn on Saints Screen.'
+NO_PRESS = 'macOS doesn’t let Saints Screen use the mouse and the keyboard yet. On the Mac: System Settings → Privacy & Security → Accessibility, turn on Saints Screen.'
+SCREEN_C = TEXTS_C.replace('Saints Messages', 'Saints Screen').replace('--messages', '--screen')
+SCREEN_LIBS = ('AppKit', 'AudioToolbox', 'CoreGraphics', 'CoreImage', 'CoreMedia', 'CoreVideo', 'IOKit', 'QuartzCore', 'ScreenCaptureKit', 'Security', 'VideoToolbox')
+
+# Captures the screen, encodes it with the Mac's video chip, seals it, and presses what the viewer sends.
+# From agent/screen/saints-screen.m: change it there, then run scripts/embed-agent.mjs.
+SCREEN_M = r''/* Saints Screen: this Mac's screen, sound, mouse and keyboard, for its owner's console.
+
+   agent/saints-agent.py carries this file, compiles it on the Mac and starts it
+   inside the app "Saints Screen", whose permissions it then has. One run is one
+   visit. It talks on stdin and stdout:
+
+     [length, 4 bytes][channel, 1 byte][bytes]
+       channel 0   what goes through the Worker to the viewer and back
+       channel 1   from the agent (JSON): how much may be on its way, and how much a second
+
+   Channel 0 is encrypted here and in the viewer. Neither the agent nor the
+   Worker has the keys: they come from a key exchange made for each visit
+   (ECDH, P-256), which both ends prove with the Mac's "screen key", a secret
+   that is made on the Mac and typed into the viewer's device once.
+
+     viewer   1, version, its public key (65), HMAC(screen key, "viewer" + it)
+     Mac      1, version, its public key (65), HMAC(screen key, "mac" + both)
+     then     2, counter (8), AES-256-CTR of the message, HMAC-SHA256 of both (16)
+
+   Each direction has its own keys and its own counter, which has to go up by
+   one: nothing can be read, changed, left out, repeated or put in by the way.
+   Nothing is captured and nothing is pressed before the viewer has proved itself. */
+#import <AppKit/AppKit.h>
+#import <AudioToolbox/AudioToolbox.h>
+#import <CommonCrypto/CommonCryptor.h>
+#import <CommonCrypto/CommonDigest.h>
+#import <CommonCrypto/CommonHMAC.h>
+#import <CoreImage/CoreImage.h>
+#import <CoreMedia/CoreMedia.h>
+#import <IOKit/pwr_mgt/IOPMLib.h>
+#import <ScreenCaptureKit/ScreenCaptureKit.h>
+#import <Security/Security.h>
+#import <VideoToolbox/VideoToolbox.h>
+#include <dlfcn.h>
+#include <mach/mach_time.h>
+#include <unistd.h>
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+
+enum { VERSION = 1, PART = 512 * 1024, IN_MAX = 2 * 1024 * 1024, IDLE_S = 30 * 60, HELLO_S = 20, LEFT = 10, BYE = 11, STOPPED = 12, OFF = 13 };
+
+static double now(void) { return CACurrentMediaTime(); }
+static double num(id x) { return [x isKindOfClass:[NSNumber class]] ? [x doubleValue] : 0; }
+static NSString *str(id x) { return [x isKindOfClass:[NSString class]] ? x : @""; }
+static void say(NSString *s) { fprintf(stderr, "[saints-screen] %s\n", s.UTF8String); }
+static BOOL lockNow(void) {   // what the Apple menu's Lock Screen does
+  void *l = dlopen("/System/Library/PrivateFrameworks/login.framework/Versions/Current/login", RTLD_LAZY);
+  int (*f)(void) = l ? dlsym(l, "SACLockScreenImmediate") : NULL;
+  return f && f() == 0;
+}
+
+// ---- Is it allowed, is it locked ----
+static BOOL maySee(void) { return CGPreflightScreenCaptureAccess(); }
+static BOOL mayPress(void) { return AXIsProcessTrusted(); }
+static BOOL isLocked(void) {
+  NSDictionary *d = CFBridgingRelease(CGSessionCopyCurrentDictionary());
+  return [d[@"CGSSessionScreenIsLocked"] boolValue];
+}
+
+// ---- Writing, whole and in turn ----
+static dispatch_queue_t outQ;
+static BOOL broken = NO;            // the agent is gone
+static void (^onBroken)(void) = nil;
+static void writeAll(const void *p, size_t n) {
+  const uint8_t *b = p;
+  while (n && !broken) {
+    ssize_t w = write(1, b, n);
+    if (w < 0 && errno == EINTR) continue;
+    if (w <= 0) { broken = YES; if (onBroken) dispatch_async(dispatch_get_main_queue(), onBroken); return; }
+    b += w; n -= (size_t)w;
+  }
+}
+static void put(uint8_t channel, NSData *d) {   // on outQ
+  uint8_t h[5]; uint32_t n = CFSwapInt32HostToBig((uint32_t)d.length + 1);
+  memcpy(h, &n, 4); h[4] = channel;
+  writeAll(h, 5); writeAll(d.bytes, d.length);
+}
+
+// ---- The seal ----
+static uint8_t outEnc[32], outMac[32], inEnc[32], inMac[32];
+static uint64_t outCount = 0, inCount = 0;
+static _Atomic uint64_t sentCount = 0;
+static _Atomic BOOL sealed = NO;
+static NSData *hmac(NSData *key, NSArray<NSData *> *parts) {
+  CCHmacContext c; uint8_t o[32];
+  CCHmacInit(&c, kCCHmacAlgSHA256, key.bytes, key.length);
+  for (NSData *p in parts) CCHmacUpdate(&c, p.bytes, p.length);
+  CCHmacFinal(&c, o);
+  return [NSData dataWithBytes:o length:32];
+}
+static NSData *word(const char *s) { return [NSData dataWithBytes:s length:strlen(s)]; }
+static BOOL same(const uint8_t *a, const uint8_t *b, size_t n) { uint8_t d = 0; for (size_t i = 0; i < n; i++) d |= a[i] ^ b[i]; return d == 0; }
+static BOOL ctr(const uint8_t key[32], uint64_t count, const void *in, void *out, size_t n) {
+  uint8_t iv[16] = {0}; uint64_t be = CFSwapInt64HostToBig(count); size_t done = 0;
+  memcpy(iv, &be, 8);
+  CCCryptorRef c = NULL;
+  if (CCCryptorCreateWithMode(kCCEncrypt, kCCModeCTR, kCCAlgorithmAES, ccNoPadding, iv, key, 32, NULL, 0, 0, kCCModeOptionCTR_BE, &c) != kCCSuccess) return NO;
+  CCCryptorStatus s = CCCryptorUpdate(c, in, n, out, n, &done);
+  CCCryptorRelease(c);
+  return s == kCCSuccess && done == n;
+}
+static void tagOf(const uint8_t key[32], const uint8_t *p, size_t n, uint8_t out[32]) { CCHmac(kCCHmacAlgSHA256, key, 32, p, n, out); }
+// head and body are one message; it's sealed and written in the order of these calls.
+static void sendSealed(NSData *head, NSData *body) {
+  dispatch_async(outQ, ^{
+    if (!sealed) return;
+    size_t n = head.length + body.length;
+    NSMutableData *plain = [NSMutableData dataWithCapacity:n];
+    [plain appendData:head]; if (body) [plain appendData:body];
+    NSMutableData *m = [NSMutableData dataWithLength:1 + 8 + n + 16];
+    uint8_t *b = m.mutableBytes, tag[32];
+    uint64_t count = ++outCount, be = CFSwapInt64HostToBig(count);
+    b[0] = 2; memcpy(b + 1, &be, 8);
+    if (!ctr(outEnc, count, plain.bytes, b + 9, n)) _exit(1);
+    tagOf(outMac, b + 1, 8 + n, tag); memcpy(b + 9 + n, tag, 16);
+    put(0, m);
+    sentCount = count;
+  });
+}
+static void tell(NSDictionary *d) {
+  NSMutableData *j = [NSMutableData dataWithBytes:"J" length:1];
+  [j appendData:[NSJSONSerialization dataWithJSONObject:d options:0 error:nil]];
+  sendSealed(j, nil);
+}
+static NSData *unseal(const uint8_t *b, size_t n) {   // what comes after the 2
+  uint64_t be; uint8_t tag[32];
+  if (n < 24 || n > IN_MAX) return nil;
+  memcpy(&be, b, 8);
+  tagOf(inMac, b, n - 16, tag);
+  if (!same(tag, b + n - 16, 16) || CFSwapInt64BigToHost(be) != inCount + 1) return nil;
+  inCount++;
+  NSMutableData *p = [NSMutableData dataWithLength:n - 24];
+  return p.length && !ctr(inEnc, inCount, b + 8, p.mutableBytes, p.length) ? nil : p;
+}
+// The viewer's first message, and the answer to it. NO: it doesn't know the screen key.
+static BOOL greet(NSData *m, NSData *key) {
+  const uint8_t *b = m.bytes;
+  if (m.length != 2 + 65 + 32 || b[0] != 1 || b[1] != VERSION) return NO;
+  NSData *theirs = [m subdataWithRange:NSMakeRange(2, 65)], *proof = hmac(key, @[word("saints-screen viewer 1"), theirs]);
+  if (!same(proof.bytes, b + 67, 32)) return NO;
+  NSDictionary *kind = @{(id)kSecAttrKeyType: (id)kSecAttrKeyTypeECSECPrimeRandom, (id)kSecAttrKeySizeInBits: @256};
+  NSMutableDictionary *public = [kind mutableCopy]; public[(id)kSecAttrKeyClass] = (id)kSecAttrKeyClassPublic;
+  SecKeyRef mine = SecKeyCreateRandomKey((__bridge CFDictionaryRef)kind, NULL), my = mine ? SecKeyCopyPublicKey(mine) : NULL;
+  SecKeyRef their = SecKeyCreateWithData((__bridge CFDataRef)theirs, (__bridge CFDictionaryRef)public, NULL);   // (checks that it's a point on the curve)
+  NSData *ours = my ? CFBridgingRelease(SecKeyCopyExternalRepresentation(my, NULL)) : nil;
+  NSData *shared = mine && their ? CFBridgingRelease(SecKeyCopyKeyExchangeResult(mine, kSecKeyAlgorithmECDHKeyExchangeStandard, their, (__bridge CFDictionaryRef)@{}, NULL)) : nil;
+  if (mine) CFRelease(mine);
+  if (my) CFRelease(my);
+  if (their) CFRelease(their);
+  if (shared.length != 32 || ours.length != 65) return NO;
+  // HKDF-SHA256: 128 bytes, a key to encrypt and one to check with for each direction
+  NSData *prk = hmac(hmac(key, @[word("saints-screen mix 1"), theirs, ours]), @[shared]), *t = [NSData data];
+  NSMutableData *all = [NSMutableData data];
+  for (uint8_t i = 1; i <= 4; i++) { t = hmac(prk, @[t, word("saints-screen keys 1"), theirs, ours, [NSData dataWithBytes:&i length:1]]); [all appendData:t]; }
+  const uint8_t *k = all.bytes;
+  memcpy(outEnc, k, 32); memcpy(outMac, k + 32, 32); memcpy(inEnc, k + 64, 32); memcpy(inMac, k + 96, 32);
+  uint8_t h[2] = {1, VERSION};
+  NSMutableData *r = [NSMutableData dataWithBytes:h length:2];
+  [r appendData:ours]; [r appendData:hmac(key, @[word("saints-screen mac 1"), theirs, ours])];
+  dispatch_async(outQ, ^{ put(0, r); });
+  sealed = YES;
+  return YES;
+}
+
+// ---- The screen ----
+@interface Screen : NSObject <SCStreamDelegate, SCStreamOutput>
+@end
+@implementation Screen {
+  dispatch_queue_t vq, aq;
+  // the visit (main queue)
+  NSArray<SCDisplay *> *displays;
+  CGDirectDisplayID display;
+  CGRect bounds;
+  SCStream *stream;
+  int wantW, wantH, starting;
+  BOOL opened, jpeg, sound, opus, locked, wasLocked, unlockedHere, leaving;
+  double lastInput, lastKey, lastMove, tookOver;
+  NSStatusItem *item;
+  NSPanel *banner;
+  IOPMAssertionID awake, touched;
+  // the picture (vq)
+  VTCompressionSessionRef enc;
+  CVPixelBufferRef latest;
+  CGRect dirtyRect;
+  BOOL dirty, wantKey, lowLatency, hardware, polishing;
+  int width, height, inEncoder, fps, polish;
+  uint64_t upTo, frames, dropped;
+  double rate, lastEncode, firstTime, changedAt, encodeMs, captureMs;
+  size_t lastSize;
+  CIContext *ci;
+  dispatch_source_t later;
+  // the sound (aq)
+  AudioConverterRef conv;
+  NSMutableData *fifo, *packets;
+  int packetCount; double quietSince;
+  // mouse and keys (main queue)
+  CGEventSourceRef src;
+  CGPoint at;
+  int buttons;
+  CGEventFlags mods;
+  NSMutableSet<NSNumber *> *held;
+  // the pointer and the clipboard (main queue)
+  CGPoint toldAt; BOOL toldOn; NSString *toldShape; NSMutableSet<NSString *> *shapes;
+  NSInteger clip; double clipUntil;
+}
+
+- (instancetype)init {
+  self = [super init];
+  vq = dispatch_queue_create("video", dispatch_queue_attr_make_with_qos_class(DISPATCH_QUEUE_SERIAL, QOS_CLASS_USER_INTERACTIVE, 0));
+  aq = dispatch_queue_create("audio", dispatch_queue_attr_make_with_qos_class(DISPATCH_QUEUE_SERIAL, QOS_CLASS_USER_INTERACTIVE, 0));
+  src = CGEventSourceCreate(kCGEventSourceStateHIDSystemState);
+  if (src) CGEventSourceSetLocalEventsSuppressionInterval(src, 0);
+  held = [NSMutableSet set]; shapes = [NSMutableSet set]; fifo = [NSMutableData data]; packets = [NSMutableData data];
+  rate = 6e6; fps = 60; wantW = 1920; wantH = 1200; upTo = 4;
+  lastInput = now();
+  return self;
+}
+
+// -- what the viewer asks --
+- (void)ask:(NSDictionary *)m {
+  NSString *what = str(m[@"do"]);
+  if (![what isEqual:@"ping"] && ![what isEqual:@"open"] && ![what isEqual:@"want"] && ![what isEqual:@"key"]) lastInput = now();
+  if ([what isEqual:@"ping"]) { tell(@{@"t": @"pong", @"n": @(num(m[@"n"])), @"fps": @(fps), @"rate": @((long)rate), @"enc": @(round(encodeMs * 10) / 10)}); return; }
+  if ([what isEqual:@"open"]) { [self open:m]; return; }
+  if ([what isEqual:@"bye"]) { [self end:BYE]; return; }
+  if (!opened) return;
+  if ([what isEqual:@"want"]) { [self want:m]; [self start]; return; }
+  if ([what isEqual:@"key"]) { dispatch_async(vq, ^{ self->wantKey = YES; [self pump]; }); return; }
+  if ([what isEqual:@"clip"]) { clipUntil = now() + 3; if (num(m[@"now"])) { clip = -1; } return; }
+  if (!mayPress()) { tell(@{@"t": @"say", @"need": @"control", @"text": @"macOS doesn’t let Saints Screen use the mouse and the keyboard yet."}); return; }
+  if ([what isEqual:@"move"]) [self moveTo:m];
+  else if ([what isEqual:@"down"] || [what isEqual:@"up"]) [self button:m down:[what isEqual:@"down"]];
+  else if ([what isEqual:@"wheel"]) [self wheel:m];
+  else if ([what isEqual:@"k"]) [self key:m];
+  else if ([what isEqual:@"m"]) [self modsTo:(int)num(m[@"m"])];
+  else if ([what isEqual:@"text"]) [self type:str(m[@"s"])];
+  else if ([what isEqual:@"paste"]) [self paste:str(m[@"s"]) press:num(m[@"press"]) != 0];
+  else if ([what isEqual:@"media"]) [self media:(int)num(m[@"k"])];
+  else if ([what isEqual:@"lock"]) [self lock];
+  else if ([what isEqual:@"unlock"]) [self unlock:str(m[@"s"])];
+  else if ([what isEqual:@"free"]) [self letGo];
+}
+- (void)want:(NSDictionary *)m {
+  if (m[@"w"]) { wantW = MAX(320, MIN(3840, (int)num(m[@"w"]))); wantH = MAX(240, MIN(2400, (int)num(m[@"h"]))); }
+  if (m[@"display"]) display = (CGDirectDisplayID)num(m[@"display"]);
+  if (m[@"codec"]) jpeg = ![str(m[@"codec"]) isEqual:@"h264"];
+  if (m[@"sound"]) { sound = num(m[@"sound"]) != 0; opus = [str(m[@"audio"]) isEqual:@"opus"]; }
+  if (m[@"fps"]) { int f = MAX(5, MIN(120, (int)num(m[@"fps"]))); dispatch_async(vq, ^{ self->fps = f; }); }
+}
+- (void)open:(NSDictionary *)m {
+  if (opened) return;
+  opened = YES;
+  [self want:m];
+  locked = wasLocked = isLocked();
+  // A screen that's off comes on, and stays on for the visit.
+  IOPMAssertionDeclareUserActivity(CFSTR("Saints Screen"), kIOPMUserActiveLocal, &touched);
+  IOPMAssertionCreateWithName(kIOPMAssertionTypePreventUserIdleDisplaySleep, kIOPMAssertionLevelOn, CFSTR("Saints Screen: someone is looking"), &awake);
+  [self notice];
+  [NSTimer scheduledTimerWithTimeInterval:1.0 / 30 repeats:YES block:^(NSTimer *t) { [self pointer]; }];
+  [NSTimer scheduledTimerWithTimeInterval:0.5 repeats:YES block:^(NSTimer *t) { [self look]; }];
+  clip = NSPasteboard.generalPasteboard.changeCount;
+  [self start];
+}
+- (void)look {
+  BOOL l = isLocked();
+  if (l != locked) {
+    locked = l;
+    if (!l && wasLocked && now() - lastKey < 20) unlockedHere = YES;
+    if (l) { wasLocked = YES; unlockedHere = NO; [self letGo]; }
+    tell(@{@"t": @"locked", @"on": @(l)});
+    [self start];   // (the capture may have ended with the other screen)
+  }
+  NSPasteboard *p = NSPasteboard.generalPasteboard;
+  if (now() < clipUntil && p.changeCount != clip) {
+    clip = p.changeCount; clipUntil = 0;
+    NSString *s = [p stringForType:NSPasteboardTypeString];
+    tell(s ? @{@"t": @"clip", @"s": s.length > 200000 ? [s substringToIndex:200000] : s} : @{@"t": @"clip", @"none": @YES});
+  }
+  if (now() - lastInput > IDLE_S) { tell(@{@"t": @"end", @"why": @"idle"}); [self end:BYE]; }
+}
+- (void)end:(int)code {
+  if (leaving) return;
+  leaving = YES;
+  [self letGo];
+  if (stream) [stream stopCaptureWithCompletionHandler:^(NSError *e) {}];
+  if (code == LEFT || code == BYE) code = unlockedHere && !isLocked() ? code : 0;   // (the agent's side locks it again)
+  dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 2 * NSEC_PER_SEC), dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{ _exit(code); });   // (nobody reads what is left)
+  dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 150 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{ dispatch_sync(outQ, ^{}); _exit(code); });
+}
+- (void)gone { [self end:LEFT]; }
+- (BOOL)isOpen { return opened; }
+- (void)relock { unlockedHere = YES; }   // the visit before this one unlocked it
+
+// -- the notice on the Mac --
+- (void)notice {
+  item = [NSStatusBar.systemStatusBar statusItemWithLength:NSVariableStatusItemLength];
+  item.button.attributedTitle = [[NSAttributedString alloc] initWithString:@"● Screen shared" attributes:@{NSForegroundColorAttributeName: NSColor.systemRedColor, NSFontAttributeName: [NSFont menuBarFontOfSize:0]}];
+  NSMenu *menu = [NSMenu new];
+  [menu addItemWithTitle:@"Your Saints Service console sees and controls this Mac" action:nil keyEquivalent:@""];
+  [menu addItem:NSMenuItem.separatorItem];
+  [[menu addItemWithTitle:@"Stop" action:@selector(stopNow:) keyEquivalent:@""] setTarget:self];
+  [[menu addItemWithTitle:@"Stop, and keep it off" action:@selector(stopNow:) keyEquivalent:@""] setTag:1];
+  menu.itemArray.lastObject.target = self;
+  item.menu = menu;
+  NSTextField *t = [NSTextField labelWithString:@"●  This Mac’s screen is open in your Saints Service console. Stop it in the menu bar."];
+  t.font = [NSFont systemFontOfSize:13 weight:NSFontWeightMedium]; t.textColor = NSColor.whiteColor;
+  NSSize s = t.fittingSize; NSRect f = NSMakeRect(0, 0, s.width + 36, s.height + 18), on = NSScreen.mainScreen.visibleFrame;
+  f.origin = NSMakePoint(NSMidX(on) - f.size.width / 2, NSMaxY(on) - f.size.height - 10);
+  banner = [[NSPanel alloc] initWithContentRect:f styleMask:NSWindowStyleMaskBorderless | NSWindowStyleMaskNonactivatingPanel backing:NSBackingStoreBuffered defer:NO];
+  banner.level = NSStatusWindowLevel; banner.ignoresMouseEvents = YES; banner.opaque = NO; banner.backgroundColor = NSColor.clearColor; banner.hasShadow = YES;
+  banner.collectionBehavior = NSWindowCollectionBehaviorCanJoinAllSpaces | NSWindowCollectionBehaviorFullScreenAuxiliary | NSWindowCollectionBehaviorStationary;
+  NSView *v = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, f.size.width, f.size.height)];
+  v.wantsLayer = YES; v.layer.backgroundColor = [NSColor colorWithRed:0.72 green:0.11 blue:0.11 alpha:0.96].CGColor; v.layer.cornerRadius = f.size.height / 2;
+  t.frame = NSMakeRect(18, 9, s.width, s.height); [v addSubview:t];
+  banner.contentView = v; [banner orderFrontRegardless];
+  dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 7 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{ [self->banner orderOut:nil]; self->banner = nil; });
+}
+- (void)stopNow:(NSMenuItem *)which {
+  tell(@{@"t": @"end", @"why": which.tag == 1 ? @"off" : @"stopped"});
+  [self end:which.tag == 1 ? OFF : STOPPED];
+}
+
+// -- capturing --
+- (void)start {
+  if (leaving) return;
+  int turn = ++starting;
+  if (!maySee()) { tell(@{@"t": @"say", @"need": @"screen", @"text": @"macOS doesn’t let Saints Screen see the screen yet."}); return; }
+  [SCShareableContent getShareableContentExcludingDesktopWindows:NO onScreenWindowsOnly:YES completionHandler:^(SCShareableContent *c, NSError *e) {
+    dispatch_async(dispatch_get_main_queue(), ^{
+      if (turn != self->starting || self->leaving) return;
+      if (!c.displays.count) { [self trouble:e why:@"This Mac has no screen that can be shown." turn:turn]; return; }
+      self->displays = [c.displays sortedArrayUsingComparator:^NSComparisonResult(SCDisplay *a, SCDisplay *b) {
+        return CGDisplayIsMain(a.displayID) ? NSOrderedAscending : CGDisplayIsMain(b.displayID) ? NSOrderedDescending : [@(a.frame.origin.x) compare:@(b.frame.origin.x)]; }];
+      [self begin:turn];
+    });
+  }];
+}
+- (void)trouble:(NSError *)e why:(NSString *)why turn:(int)turn {
+  say([NSString stringWithFormat:@"no picture: %@ (%@ %ld)", why, e.domain, (long)e.code]);
+  tell(@{@"t": @"say", @"text": why, @"code": e ? [NSString stringWithFormat:@"%@ %ld", e.domain, (long)e.code] : @"", @"locked": @(isLocked())});
+  dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 1500 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{ if (turn == self->starting) [self start]; });
+}
+- (void)begin:(int)turn {
+  SCDisplay *d = nil;
+  for (SCDisplay *x in displays) if (x.displayID == display) d = x;
+  if (!d) d = displays.firstObject;
+  display = d.displayID; bounds = CGDisplayBounds(display);
+  CGDisplayModeRef mode = CGDisplayCopyDisplayMode(display);
+  double pw = mode ? CGDisplayModeGetPixelWidth(mode) : d.width, ph = mode ? CGDisplayModeGetPixelHeight(mode) : d.height, hz = mode ? CGDisplayModeGetRefreshRate(mode) : 0;
+  if (mode) CGDisplayModeRelease(mode);
+  for (NSScreen *s in NSScreen.screens) if ([s.deviceDescription[@"NSScreenNumber"] unsignedIntValue] == display) hz = MAX(hz, s.maximumFramesPerSecond);
+  if (pw < 1 || ph < 1) { pw = d.width; ph = d.height; }
+  double k = MIN(1, MIN(wantW / pw, wantH / ph));
+  int w = ((int)lround(pw * k)) & ~1, h = ((int)lround(ph * k)) & ~1;
+  SCStreamConfiguration *c = [SCStreamConfiguration new];
+  c.width = w; c.height = h; c.scalesToFit = YES; c.showsCursor = NO; c.queueDepth = 6;
+  c.pixelFormat = jpeg ? kCVPixelFormatType_32BGRA : kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange;
+  c.colorSpaceName = kCGColorSpaceSRGB; if (!jpeg) c.colorMatrix = kCGDisplayStreamYCbCrMatrix_ITU_R_709_2;
+  int f = fps;
+  c.minimumFrameInterval = f >= 120 ? kCMTimeZero : CMTimeMake(1000, (int32_t)(f * 1100));   // (a little less than the gap, so none is missed)
+  if (@available(macOS 13.0, *)) { c.capturesAudio = sound; c.sampleRate = 48000; c.channelCount = 2; c.excludesCurrentProcessAudio = YES; }
+  SCContentFilter *all = [[SCContentFilter alloc] initWithDisplay:d excludingWindows:@[]];
+  NSMutableArray *list = [NSMutableArray array];
+  for (SCDisplay *x in displays) {
+    NSString *name = @"";
+    for (NSScreen *s in NSScreen.screens) if ([s.deviceDescription[@"NSScreenNumber"] unsignedIntValue] == x.displayID) name = s.localizedName;
+    [list addObject:@{@"id": @(x.displayID), @"name": name, @"w": @(x.width), @"h": @(x.height), @"main": @(CGDisplayIsMain(x.displayID) != 0)}];
+  }
+  tell(@{@"t": @"ready", @"displays": list, @"display": @(display), @"w": @(w), @"h": @(h), @"pw": @(pw), @"ph": @(ph), @"points": @[@(bounds.size.width), @(bounds.size.height)], @"hz": @(hz),
+         @"locked": @(locked), @"control": @(mayPress()), @"codec": jpeg ? @"jpeg" : @"h264"});
+  toldOn = NO; toldAt = CGPointMake(-9, -9);
+  BOOL pics = jpeg;
+  dispatch_async(vq, ^{ [self size:w by:h pictures:pics]; });
+  SCStream *old = stream; stream = nil;
+  void (^go)(void) = ^{
+    if (turn != self->starting || self->leaving) return;
+    SCStream *s = [[SCStream alloc] initWithFilter:all configuration:c delegate:self]; NSError *bad = nil;
+    self->stream = s;
+    [s addStreamOutput:self type:SCStreamOutputTypeScreen sampleHandlerQueue:self->vq error:&bad];
+    if (@available(macOS 13.0, *)) { if (self->sound) [s addStreamOutput:self type:SCStreamOutputTypeAudio sampleHandlerQueue:self->aq error:&bad]; }
+    [s startCaptureWithCompletionHandler:^(NSError *e) {
+      if (e) dispatch_async(dispatch_get_main_queue(), ^{ if (turn == self->starting) { self->stream = nil; [self trouble:e why:@"The Mac doesn’t show its screen right now." turn:turn]; } });
+    }];
+  };
+  if (old) [old stopCaptureWithCompletionHandler:^(NSError *e) { dispatch_async(dispatch_get_main_queue(), go); }]; else go();
+}
+- (void)stream:(SCStream *)s didStopWithError:(NSError *)e {
+  dispatch_async(dispatch_get_main_queue(), ^{
+    if (s != self->stream || self->leaving) return;
+    self->stream = nil;
+    [self trouble:e why:@"The Mac stopped showing its screen." turn:++self->starting];
+  });
+}
+- (void)stream:(SCStream *)s didOutputSampleBuffer:(CMSampleBufferRef)b ofType:(SCStreamOutputType)type {
+  if (type != SCStreamOutputTypeScreen) { [self hear:b]; return; }
+  NSArray *all = (__bridge NSArray *)CMSampleBufferGetSampleAttachmentsArray(b, NO);
+  NSDictionary *a = all.firstObject;
+  if ([a[SCStreamFrameInfoStatus] integerValue] != SCFrameStatusComplete) return;
+  CVPixelBufferRef p = CMSampleBufferGetImageBuffer(b);
+  if (!p) return;
+  double shown = num(a[SCStreamFrameInfoDisplayTime]);
+  if (shown) { static mach_timebase_info_data_t tb; if (!tb.denom) mach_timebase_info(&tb); double ms = ((double)mach_absolute_time() - shown) * tb.numer / tb.denom / 1e6; if (ms > 0 && ms < 1000) captureMs = captureMs * 0.9 + ms * 0.1; }
+  CGRect r = CGRectNull;
+  for (id x in a[SCStreamFrameInfoDirtyRects]) { CGRect one; if ([x isKindOfClass:[NSValue class]]) one = [x rectValue]; else if (!CGRectMakeWithDictionaryRepresentation((__bridge CFDictionaryRef)x, &one)) continue; r = CGRectUnion(r, one); }
+  CVPixelBufferRetain(p);
+  if (latest) CVPixelBufferRelease(latest);
+  latest = p;
+  dirtyRect = CGRectIsNull(r) ? CGRectInfinite : dirty ? CGRectUnion(dirtyRect, r) : r;
+  dirty = YES; changedAt = now(); polish = 0;
+  [self pump];
+}
+
+// -- encoding: only as much as the way to the viewer takes, and always the newest --
+- (void)size:(int)w by:(int)h pictures:(BOOL)pics {
+  if (enc) { VTCompressionSessionInvalidate(enc); CFRelease(enc); enc = NULL; }
+  if (latest) { CVPixelBufferRelease(latest); latest = NULL; }
+  width = w; height = h; dirty = NO; wantKey = YES; inEncoder = 0; lastEncode = 0; polish = 0;
+  if (pics) return;
+  // The video chip's mode for calls and remote screens; where there is none (a virtual Mac), the plain one.
+  for (int i = 0; i < 2 && !enc; i++) {
+    NSMutableDictionary *s = [@{(id)kVTVideoEncoderSpecification_EnableHardwareAcceleratedVideoEncoder: @YES} mutableCopy];
+    if (!i) s[(id)kVTVideoEncoderSpecification_EnableLowLatencyRateControl] = @YES;
+    lowLatency = !i;
+    OSStatus bad = VTCompressionSessionCreate(NULL, w, h, kCMVideoCodecType_H264, (__bridge CFDictionaryRef)s, NULL, NULL, NULL, NULL, &enc);
+    if (bad) { say([NSString stringWithFormat:@"no encoder (%d, low latency %d)", (int)bad, !i]); enc = NULL; }
+  }
+  if (!enc) { tell(@{@"t": @"say", @"need": @"jpeg", @"text": @"This Mac has no video encoder."}); return; }
+  void (^set)(CFStringRef, id) = ^(CFStringRef k, id v) { OSStatus bad = VTSessionSetProperty(self->enc, k, (__bridge CFTypeRef)v); if (bad) say([NSString stringWithFormat:@"%@: %d", (__bridge NSString *)k, (int)bad]); };
+  set(kVTCompressionPropertyKey_RealTime, @YES);
+  set(kVTCompressionPropertyKey_AllowFrameReordering, @NO);
+  set(kVTCompressionPropertyKey_ProfileLevel, (__bridge id)(lowLatency ? kVTProfileLevel_H264_ConstrainedHigh_AutoLevel : kVTProfileLevel_H264_High_AutoLevel));
+  set(kVTCompressionPropertyKey_ExpectedFrameRate, @(fps));
+  set(kVTCompressionPropertyKey_AverageBitRate, @((long)rate));
+  set(kVTCompressionPropertyKey_MaxKeyFrameInterval, @100000);
+  set(kVTCompressionPropertyKey_MaxKeyFrameIntervalDuration, @3600);
+  set(kVTCompressionPropertyKey_ColorPrimaries, (__bridge id)kCVImageBufferColorPrimaries_ITU_R_709_2);
+  set(kVTCompressionPropertyKey_TransferFunction, (__bridge id)kCVImageBufferTransferFunction_ITU_R_709_2);
+  set(kVTCompressionPropertyKey_YCbCrMatrix, (__bridge id)kCVImageBufferYCbCrMatrix_ITU_R_709_2);
+  if (@available(macOS 11.0, *)) if (!lowLatency) set(kVTCompressionPropertyKey_PrioritizeEncodingSpeedOverQuality, @YES);
+  VTCompressionSessionPrepareToEncodeFrames(enc);
+  CFBooleanRef hw = NULL;
+  VTSessionCopyProperty(enc, kVTCompressionPropertyKey_UsingHardwareAcceleratedVideoEncoder, NULL, &hw);
+  hardware = hw == kCFBooleanTrue; if (hw) CFRelease(hw);
+  say([NSString stringWithFormat:@"%dx%d, up to %d fps, %@ encoder%@", w, h, fps, hardware ? @"the chip’s" : @"a software", lowLatency ? @", low latency" : @""]);
+}
+- (void)allow:(NSDictionary *)m {   // from the agent, which sees what has arrived
+  dispatch_async(vq, ^{
+    if (m[@"upto"]) self->upTo = (uint64_t)num(m[@"upto"]);
+    double r = num(m[@"rate"]);
+    if (r) { self->rate = MAX(2e5, MIN(8e7, r)); if (self->enc) VTSessionSetProperty(self->enc, kVTCompressionPropertyKey_AverageBitRate, (__bridge CFTypeRef)@((long)self->rate)); }
+    [self pump];
+  });
+}
+- (void)soon:(double)s {
+  if (later) return;
+  later = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0, DISPATCH_TIMER_STRICT, vq);
+  dispatch_source_set_timer(later, dispatch_time(DISPATCH_TIME_NOW, (int64_t)(MAX(s, 0.0005) * NSEC_PER_SEC)), DISPATCH_TIME_FOREVER, 200 * NSEC_PER_USEC);
+  dispatch_source_set_event_handler(later, ^{ dispatch_source_cancel(self->later); self->later = nil; [self pump]; });
+  dispatch_resume(later);
+}
+- (void)pump {   // on vq
+  if (!latest || (!jpeg && !enc)) return;
+  double t = now();
+  // A picture that stays gets sharper: the same one again, while there's room, until it adds nothing.
+  BOOL again = NO;
+  if (!dirty && !wantKey) {
+    if (polish >= 24 || inEncoder || (jpeg && polish)) return;
+    double wait = (jpeg ? 0.35 : polish ? 0.04 : 0.08) - (t - MAX(changedAt, lastEncode));
+    if (wait > 0) { [self soon:wait]; return; }
+    again = YES;
+  }
+  if (sentCount + inEncoder >= upTo || inEncoder > 3) return;
+  double per = jpeg ? lastSize * 8.0 : width * (double)height * 0.04, gap = MAX(1.0 / (fps * 1.1), per / rate);
+  if (!again && t - lastEncode < gap) { [self soon:gap - (t - lastEncode)]; return; }
+  if (!firstTime) firstTime = t;
+  uint32_t ms = (uint32_t)((t - firstTime) * 1000);
+  BOOL key = wantKey;
+  CGRect part = dirtyRect;
+  if (again) polish++;
+  dirty = NO; wantKey = NO; lastEncode = t;
+  if (jpeg) { [self picture:ms whole:key || again part:part fine:again]; return; }
+  inEncoder++; frames++;
+  CMTime pts = CMClockGetTime(CMClockGetHostTimeClock());
+  VTCompressionSessionRef mine = enc;
+  OSStatus bad = VTCompressionSessionEncodeFrameWithOutputHandler(enc, latest, pts, kCMTimeInvalid, key ? (__bridge CFDictionaryRef)@{(id)kVTEncodeFrameOptionKey_ForceKeyFrame: @YES} : NULL, NULL,
+    ^(OSStatus status, VTEncodeInfoFlags flags, CMSampleBufferRef out) {
+      size_t size = 0;
+      BOOL good = status == noErr && out && !(flags & kVTEncodeInfo_FrameDropped) && (size = [self video:out at:ms]) > 0;
+      double took = (now() - t) * 1000;
+      dispatch_async(self->vq, ^{
+        if (mine != self->enc) return;
+        self->inEncoder = MAX(0, self->inEncoder - 1);
+        self->encodeMs = self->encodeMs ? self->encodeMs * 0.9 + took * 0.1 : took;
+        if (!good) { self->dropped++; self->dirty = YES; if (key) self->wantKey = YES; [self soon:0.008]; return; }
+        self->lastSize = size;
+        if (again && size < 1500) self->polish = 99;
+        [self pump];
+        if (!self->dirty && self->polish < 24) [self soon:0.08];
+      });
+    });
+  if (bad) { inEncoder--; dirty = YES; wantKey = YES; say([NSString stringWithFormat:@"encoding: %d", (int)bad]); [self soon:0.05]; }
+}
+- (size_t)video:(CMSampleBufferRef)b at:(uint32_t)ms {
+  CMBlockBufferRef data = CMSampleBufferGetDataBuffer(b);
+  CMFormatDescriptionRef f = CMSampleBufferGetFormatDescription(b);
+  if (!data || !f) return 0;
+  NSArray *all = (__bridge NSArray *)CMSampleBufferGetSampleAttachmentsArray(b, NO);
+  BOOL key = ![[all.firstObject objectForKey:(id)kCMSampleAttachmentKey_NotSync] boolValue];
+  CMVideoDimensions d = CMVideoFormatDescriptionGetDimensions(f);
+  static const uint8_t start[4] = {0, 0, 0, 1};
+  NSMutableData *o = [NSMutableData data];
+  if (key) {
+    size_t n = 0;
+    CMVideoFormatDescriptionGetH264ParameterSetAtIndex(f, 0, NULL, NULL, &n, NULL);
+    for (size_t i = 0; i < n; i++) { const uint8_t *p; size_t len; if (CMVideoFormatDescriptionGetH264ParameterSetAtIndex(f, i, &p, &len, NULL, NULL) == noErr) { [o appendBytes:start length:4]; [o appendBytes:p length:len]; } }
+  }
+  size_t total = CMBlockBufferGetDataLength(data), from = o.length;
+  [o increaseLengthBy:total];
+  uint8_t *p = (uint8_t *)o.mutableBytes + from;
+  if (CMBlockBufferCopyDataBytes(data, 0, total, p) != noErr) return 0;
+  for (size_t i = 0; i + 4 <= total;) { uint32_t n; memcpy(&n, p + i, 4); n = CFSwapInt32BigToHost(n); memcpy(p + i, start, 4); i += 4 + (size_t)n; }
+  uint16_t w = CFSwapInt16HostToBig((uint16_t)d.width), h = CFSwapInt16HostToBig((uint16_t)d.height);
+  [self parts:o kind:'V' flag:key at:ms more:^(NSMutableData *head) { [head appendBytes:&w length:2]; [head appendBytes:&h length:2]; }];
+  return o.length;
+}
+- (void)parts:(NSData *)o kind:(uint8_t)kind flag:(BOOL)flag at:(uint32_t)ms more:(void (^)(NSMutableData *))more {
+  uint32_t t = CFSwapInt32HostToBig(ms);
+  for (size_t i = 0; i < o.length; i += PART) {
+    size_t n = MIN((size_t)PART, o.length - i);
+    uint8_t flags = (flag ? 1 : 0) | (i + n < o.length ? 2 : 0) | (i ? 4 : 0);
+    NSMutableData *head = [NSMutableData dataWithBytes:&kind length:1];
+    [head appendBytes:&flags length:1]; [head appendBytes:&t length:4]; more(head);
+    sendSealed(head, [o subdataWithRange:NSMakeRange(i, n)]);
+  }
+}
+- (void)picture:(uint32_t)ms whole:(BOOL)whole part:(CGRect)r fine:(BOOL)fine {
+  @autoreleasepool {
+    if (!ci) ci = [CIContext contextWithOptions:@{kCIContextCacheIntermediates: @NO}];
+    CGRect all = CGRectMake(0, 0, width, height);
+    r = whole ? all : CGRectIntersection(CGRectIntegral(CGRectInset(r, -2, -2)), all);
+    if (CGRectIsEmpty(r)) r = all;
+    CIImage *i = [CIImage imageWithCVPixelBuffer:latest];
+    CGRect up = CGRectMake(r.origin.x, height - CGRectGetMaxY(r), r.size.width, r.size.height);
+    i = [[i imageByCroppingToRect:up] imageByApplyingTransform:CGAffineTransformMakeTranslation(-up.origin.x, -up.origin.y)];
+    double q = fine ? 0.82 : rate > 1.2e7 ? 0.7 : rate > 5e6 ? 0.55 : 0.38;
+    CGColorSpaceRef cs = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
+    NSData *j = [ci JPEGRepresentationOfImage:i colorSpace:cs options:@{(id)kCGImageDestinationLossyCompressionQuality: @(q)}];
+    CGColorSpaceRelease(cs);
+    frames++; lastSize = j.length;
+    if (!j) { dirty = YES; [self soon:0.05]; return; }
+    uint16_t v[6] = {(uint16_t)width, (uint16_t)height, (uint16_t)r.origin.x, (uint16_t)r.origin.y, (uint16_t)r.size.width, (uint16_t)r.size.height};
+    for (int n = 0; n < 6; n++) v[n] = CFSwapInt16HostToBig(v[n]);
+    NSData *where = [NSData dataWithBytes:v length:12];
+    [self parts:j kind:'P' flag:whole at:ms more:^(NSMutableData *head) { [head appendData:where]; }];
+    if (!fine) [self soon:0.35];
+  }
+}
+
+// -- sound --
+static OSStatus feed(AudioConverterRef c, UInt32 *n, AudioBufferList *io, AudioStreamPacketDescription **d, void *me) {
+  NSMutableData *f = (__bridge NSMutableData *)me;
+  UInt32 have = (UInt32)(f.length / 8);
+  if (*n > have) *n = have;
+  io->mNumberBuffers = 1; io->mBuffers[0].mNumberChannels = 2; io->mBuffers[0].mDataByteSize = *n * 8; io->mBuffers[0].mData = f.mutableBytes;
+  return *n ? noErr : -1;
+}
+- (void)hear:(CMSampleBufferRef)b {   // on aq
+  CMItemCount n = CMSampleBufferGetNumSamples(b);
+  const AudioStreamBasicDescription *d = CMAudioFormatDescriptionGetStreamBasicDescription(CMSampleBufferGetFormatDescription(b));
+  if (!n || !d || d->mFormatID != kAudioFormatLinearPCM || !(d->mFormatFlags & kAudioFormatFlagIsFloat) || d->mBitsPerChannel != 32) return;
+  struct { AudioBufferList l; AudioBuffer more; } bufs; CMBlockBufferRef hold = NULL;
+  if (CMSampleBufferGetAudioBufferListWithRetainedBlockBuffer(b, NULL, &bufs.l, sizeof bufs, NULL, NULL, kCMSampleBufferFlag_AudioBufferList_Assure16ByteAlignment, &hold) != noErr) return;
+  NSMutableData *mix = [NSMutableData dataWithLength:(size_t)n * 8];
+  float *o = mix.mutableBytes, top = 0;
+  const float *l = bufs.l.mBuffers[0].mData, *r = bufs.l.mNumberBuffers > 1 ? bufs.l.mBuffers[1].mData : NULL;
+  UInt32 ch = bufs.l.mBuffers[0].mNumberChannels;
+  for (CMItemCount i = 0; i < n; i++) { float a = r ? l[i] : l[i * ch], z = r ? r[i] : ch > 1 ? l[i * ch + 1] : a; o[2 * i] = a; o[2 * i + 1] = z; top = MAX(top, MAX(fabsf(a), fabsf(z))); }
+  if (hold) CFRelease(hold);
+  double t = now();
+  if (top > 0.00002f) quietSince = 0; else if (!quietSince) quietSince = t;
+  if (quietSince && t - quietSince > 0.6) { fifo.length = 0; packets.length = 0; packetCount = 0; return; }   // silence isn't sent
+  if (sentCount > upTo + 40) return;   // (the way is full)
+  [fifo appendData:mix];
+  while (fifo.length >= 960 * 8) {
+    if (opus) {
+      if (!conv) {
+        AudioStreamBasicDescription in = {48000, kAudioFormatLinearPCM, kAudioFormatFlagIsFloat | kAudioFormatFlagIsPacked, 8, 1, 8, 2, 32, 0}, out = {48000, kAudioFormatOpus, 0, 0, 960, 0, 2, 0, 0};
+        OSStatus bad = AudioConverterNew(&in, &out, &conv); UInt32 bits = 96000;
+        if (bad) { say([NSString stringWithFormat:@"no Opus: %d", (int)bad]); conv = NULL; opus = NO; continue; }
+        AudioConverterSetProperty(conv, kAudioConverterEncodeBitRate, sizeof bits, &bits);
+      }
+      NSMutableData *one = [fifo subdataWithRange:NSMakeRange(0, 960 * 8)].mutableCopy;
+      uint8_t pkt[4000]; AudioStreamPacketDescription desc; UInt32 count = 1;
+      AudioBufferList ol = {1, {{2, sizeof pkt, pkt}}};
+      OSStatus bad = AudioConverterFillComplexBuffer(conv, feed, (__bridge void *)one, &count, &ol, &desc);
+      [fifo replaceBytesInRange:NSMakeRange(0, 960 * 8) withBytes:NULL length:0];
+      if (bad && bad != -1) { say([NSString stringWithFormat:@"Opus: %d", (int)bad]); continue; }
+      if (!count) continue;
+      uint16_t len = CFSwapInt16HostToBig((uint16_t)desc.mDataByteSize);
+      [packets appendBytes:&len length:2]; [packets appendBytes:pkt + desc.mStartOffset length:desc.mDataByteSize];
+    } else {   // plain: one channel, half the rate
+      int16_t s[480]; const float *x = fifo.bytes;
+      for (int i = 0; i < 480; i++) { float v = (x[4 * i] + x[4 * i + 1] + x[4 * i + 2] + x[4 * i + 3]) / 4; s[i] = (int16_t)CFSwapInt16HostToLittle((uint16_t)(int16_t)(MAX(-1, MIN(1, v)) * 32767)); }
+      [fifo replaceBytesInRange:NSMakeRange(0, 960 * 8) withBytes:NULL length:0];
+      uint16_t len = CFSwapInt16HostToBig(960);
+      [packets appendBytes:&len length:2]; [packets appendBytes:s length:960];
+    }
+    if (++packetCount >= 2) { uint8_t h[2] = {'A', opus ? 1 : 2}; sendSealed([NSData dataWithBytes:h length:2], [packets copy]); packets.length = 0; packetCount = 0; }
+  }
+}
+
+// -- the pointer: its place when someone else moves it, and its shape --
+- (void)pointer {
+  CGEventRef e = CGEventCreate(NULL); if (!e) return;
+  CGPoint p = CGEventGetLocation(e); CFRelease(e);
+  BOOL on = CGRectContainsPoint(bounds, p);
+  if ((fabs(p.x - toldAt.x) + fabs(p.y - toldAt.y) > 0.4 || on != toldOn) && now() - lastMove > 0.25) {
+    toldAt = p; toldOn = on;
+    tell(@{@"t": @"at", @"x": @(round((p.x - bounds.origin.x) / bounds.size.width * 1e5) / 1e5), @"y": @(round((p.y - bounds.origin.y) / bounds.size.height * 1e5) / 1e5), @"on": @(on)});
+  }
+  static int turn = 0; if (++turn % 2) return;
+  @autoreleasepool {
+    NSCursor *c = NSCursor.currentSystemCursor; NSImage *i = c.image; if (!i) return;
+    NSSize s = i.size; NSRect r = NSMakeRect(0, 0, s.width, s.height);
+    CGImageRef g = [i CGImageForProposedRect:&r context:nil hints:@{NSImageHintCTM: [NSAffineTransform transform]}];
+    if (!g || s.width < 1 || s.width > 256) return;
+    NSData *raw = CFBridgingRelease(CGDataProviderCopyData(CGImageGetDataProvider(g)));
+    uint8_t h[32]; CC_SHA256(raw.bytes, (CC_LONG)raw.length, h);
+    NSString *name = [NSString stringWithFormat:@"%02x%02x%02x%02x%02x%02x-%d-%d", h[0], h[1], h[2], h[3], h[4], h[5], (int)c.hotSpot.x, (int)c.hotSpot.y];
+    if ([name isEqual:toldShape]) return;
+    toldShape = name;
+    NSMutableDictionary *m = [@{@"t": @"shape", @"id": name} mutableCopy];
+    if (![shapes containsObject:name]) {
+      // The sharpest one there is, up to twice its size.
+      NSImageRep *best = nil;
+      for (NSImageRep *x in i.representations) if ([x isKindOfClass:[NSBitmapImageRep class]] && x.pixelsWide <= s.width * 2.1 && x.pixelsWide > best.pixelsWide) best = x;
+      NSBitmapImageRep *rep = best ? (NSBitmapImageRep *)best : [[NSBitmapImageRep alloc] initWithCGImage:g];
+      NSData *png = [rep representationUsingType:NSBitmapImageFileTypePNG properties:@{}]; if (!png || png.length > 120000) return;
+      [shapes addObject:name];
+      m[@"png"] = [png base64EncodedStringWithOptions:0]; m[@"w"] = @(s.width); m[@"h"] = @(s.height); m[@"x"] = @(c.hotSpot.x); m[@"y"] = @(c.hotSpot.y);
+    }
+    tell(m);
+  }
+}
+
+// -- pressing --
+- (CGPoint)place:(NSDictionary *)m {
+  double x = MAX(0, MIN(1, num(m[@"x"]))), y = MAX(0, MIN(1, num(m[@"y"])));
+  return CGPointMake(bounds.origin.x + MIN(x * bounds.size.width, bounds.size.width - 0.5), bounds.origin.y + MIN(y * bounds.size.height, bounds.size.height - 0.5));
+}
+- (void)mouse:(CGEventType)type button:(int)b clicks:(int)n {
+  CGEventRef e = CGEventCreateMouseEvent(src, type, at, (CGMouseButton)b); if (!e) return;
+  CGEventSetFlags(e, mods);
+  if (n) CGEventSetIntegerValueField(e, kCGMouseEventClickState, n);
+  CGEventPost(kCGHIDEventTap, e); CFRelease(e);
+}
+- (void)moveTo:(NSDictionary *)m {
+  CGPoint p = [self place:m]; CGPoint was = at; at = p; lastMove = now();
+  CGEventType type = buttons & 1 ? kCGEventLeftMouseDragged : buttons & 2 ? kCGEventRightMouseDragged : buttons ? kCGEventOtherMouseDragged : kCGEventMouseMoved;
+  CGEventRef e = CGEventCreateMouseEvent(src, type, p, buttons & 1 ? kCGMouseButtonLeft : buttons & 2 ? kCGMouseButtonRight : buttons & 4 ? kCGMouseButtonCenter : kCGMouseButtonLeft); if (!e) return;
+  CGEventSetFlags(e, mods);
+  CGEventSetIntegerValueField(e, kCGMouseEventDeltaX, (int64_t)lround(p.x - was.x)); CGEventSetIntegerValueField(e, kCGMouseEventDeltaY, (int64_t)lround(p.y - was.y));
+  CGEventPost(kCGHIDEventTap, e); CFRelease(e);
+}
+- (void)button:(NSDictionary *)m down:(BOOL)down {
+  int b = MAX(0, MIN(4, (int)num(m[@"b"])));
+  if (m[@"m"]) [self modsTo:(int)num(m[@"m"])];
+  if (!down && !(buttons & (1 << b))) return;
+  if (m[@"x"]) { CGPoint p = [self place:m]; if (fabs(p.x - at.x) + fabs(p.y - at.y) > 0.2) [self moveTo:m]; }
+  lastMove = now();
+  if (down) buttons |= 1 << b; else buttons &= ~(1 << b);
+  [self mouse:b == 0 ? (down ? kCGEventLeftMouseDown : kCGEventLeftMouseUp) : b == 1 ? (down ? kCGEventRightMouseDown : kCGEventRightMouseUp) : (down ? kCGEventOtherMouseDown : kCGEventOtherMouseUp) button:b clicks:MAX(1, MIN(4, (int)num(m[@"n"])))];
+}
+- (void)wheel:(NSDictionary *)m {
+  if (m[@"m"]) [self modsTo:(int)num(m[@"m"])];
+  double dx = MAX(-4000, MIN(4000, num(m[@"dx"]))), dy = MAX(-4000, MIN(4000, num(m[@"dy"])));
+  CGEventRef e = CGEventCreateScrollWheelEvent2(src, kCGScrollEventUnitPixel, 2, (int32_t)lround(-dy), (int32_t)lround(-dx), 0); if (!e) return;
+  CGEventSetIntegerValueField(e, kCGScrollWheelEventIsContinuous, 1);
+  CGEventSetLocation(e, at); CGEventSetFlags(e, mods);
+  CGEventPost(kCGHIDEventTap, e); CFRelease(e);
+}
+// The modifier keys: 1 ⇧, 2 ⌃, 4 ⌥, 8 ⌘, 16 fn. What's held is set to this, so none stays stuck.
+- (void)modsTo:(int)want {
+  static const struct { int bit; CGKeyCode key; CGEventFlags flag; } all[] = {{1, 56, kCGEventFlagMaskShift | 0x2}, {2, 59, kCGEventFlagMaskControl | 0x1}, {4, 58, kCGEventFlagMaskAlternate | 0x20}, {8, 55, kCGEventFlagMaskCommand | 0x8}, {16, 63, kCGEventFlagMaskSecondaryFn}};
+  for (int i = 0; i < 5; i++) {
+    BOOL is = (mods & all[i].flag) == all[i].flag, should = (want & all[i].bit) != 0;
+    if (is == should) continue;
+    mods = should ? mods | all[i].flag : mods & ~all[i].flag;
+    CGEventRef e = CGEventCreateKeyboardEvent(src, all[i].key, should); if (!e) continue;
+    CGEventSetType(e, kCGEventFlagsChanged); CGEventSetFlags(e, mods);
+    CGEventPost(kCGHIDEventTap, e); CFRelease(e);
+  }
+}
+- (void)tap:(CGKeyCode)c down:(BOOL)down again:(BOOL)again text:(NSString *)s {
+  CGEventRef e = CGEventCreateKeyboardEvent(src, c, down); if (!e) return;
+  CGEventSetFlags(e, (CGEventGetFlags(e) & (kCGEventFlagMaskNumericPad | kCGEventFlagMaskSecondaryFn)) | mods);
+  if (again) CGEventSetIntegerValueField(e, kCGKeyboardEventAutorepeat, 1);
+  if (s.length && !(mods & (kCGEventFlagMaskCommand | kCGEventFlagMaskControl))) { UniChar u[8]; NSUInteger n = MIN(s.length, 8u); [s getCharacters:u range:NSMakeRange(0, n)]; CGEventKeyboardSetUnicodeString(e, n, u); }
+  CGEventPost(kCGHIDEventTap, e); CFRelease(e);
+}
+- (void)key:(NSDictionary *)m {
+  int c = (int)num(m[@"c"]); BOOL down = num(m[@"on"]) != 0;
+  if (c < 0 || c > 255) return;
+  if (m[@"m"]) [self modsTo:(int)num(m[@"m"])];
+  lastKey = now();
+  if (!down && ![held containsObject:@(c)]) return;
+  if (down) [held addObject:@(c)]; else [held removeObject:@(c)];
+  [self tap:(CGKeyCode)c down:down again:num(m[@"r"]) != 0 text:str(m[@"u"])];
+}
+- (void)type:(NSString *)s {
+  lastKey = now();
+  if (s.length > 20000) s = [s substringToIndex:20000];
+  CGEventFlags was = mods; mods = 0;
+  for (NSUInteger i = 0; i < s.length;) {
+    NSRange r = [s rangeOfComposedCharacterSequencesForRange:NSMakeRange(i, MIN(16u, s.length - i))];
+    if ([s characterAtIndex:i] == '\n') { [self tap:36 down:YES again:NO text:nil]; [self tap:36 down:NO again:NO text:nil]; i++; usleep(4000); continue; }
+    NSUInteger nl = [s rangeOfString:@"\n" options:0 range:r].location; if (nl != NSNotFound) r.length = nl - r.location;
+    UniChar u[64]; NSUInteger n = MIN(r.length, 64u); [s getCharacters:u range:NSMakeRange(r.location, n)];
+    for (int d = 1; d >= 0; d--) { CGEventRef e = CGEventCreateKeyboardEvent(src, 49, d); if (!e) break; CGEventSetFlags(e, 0); CGEventKeyboardSetUnicodeString(e, n, u); CGEventPost(kCGHIDEventTap, e); CFRelease(e); }
+    i = r.location + n; usleep(4000);
+  }
+  mods = was;
+}
+- (void)paste:(NSString *)s press:(BOOL)press {
+  NSPasteboard *p = NSPasteboard.generalPasteboard;
+  [p clearContents]; [p setString:s forType:NSPasteboardTypeString]; clip = p.changeCount;
+  if (!press) return;
+  int was = (mods & kCGEventFlagMaskShift ? 1 : 0) | (mods & kCGEventFlagMaskControl ? 2 : 0) | (mods & kCGEventFlagMaskAlternate ? 4 : 0) | (mods & kCGEventFlagMaskCommand ? 8 : 0);
+  [self modsTo:8]; [self tap:9 down:YES again:NO text:nil]; [self tap:9 down:NO again:NO text:nil]; [self modsTo:was];
+}
+- (void)media:(int)k {   // the keys with pictures: 0 louder, 1 quieter, 7 mute, 16 play, 17 next, 18 back, 2/3 brighter/darker
+  if (k < 0 || k > 23) return;
+  for (int up = 0; up < 2; up++) {
+    NSEvent *e = [NSEvent otherEventWithType:NSEventTypeSystemDefined location:NSZeroPoint modifierFlags:(up ? 0xb00 : 0xa00) timestamp:0 windowNumber:0 context:nil subtype:8 data1:(k << 16) | ((up ? 0xb : 0xa) << 8) data2:-1];
+    if (e.CGEvent) CGEventPost(kCGHIDEventTap, e.CGEvent);
+  }
+}
+- (void)letGo {
+  for (NSNumber *c in held.allObjects) [self tap:(CGKeyCode)c.intValue down:NO again:NO text:nil];
+  [held removeAllObjects]; [self modsTo:0];
+  for (int b = 0; b < 5; b++) if (buttons & (1 << b)) [self button:@{@"b": @(b), @"n": @1} down:NO];
+}
+- (void)lock {
+  [self letGo]; unlockedHere = NO;
+  if (lockNow()) return;
+  [self modsTo:10]; [self tap:12 down:YES again:NO text:nil]; [self tap:12 down:NO again:NO text:nil]; [self modsTo:0];   // ⌃⌘Q
+}
+- (void)unlock:(NSString *)s {
+  if (!isLocked()) { tell(@{@"t": @"unlock", @"ok": @YES}); return; }
+  lastKey = now();
+  IOPMAssertionDeclareUserActivity(CFSTR("Saints Screen"), kIOPMUserActiveLocal, &touched);
+  [self letGo];
+  [self tap:53 down:YES again:NO text:nil]; [self tap:53 down:NO again:NO text:nil];   // Esc: what was half typed goes
+  dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 700 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
+    [self type:s]; [self tap:36 down:YES again:NO text:nil]; [self tap:36 down:NO again:NO text:nil];
+    __block int left = 24;
+    [NSTimer scheduledTimerWithTimeInterval:0.25 repeats:YES block:^(NSTimer *t) { BOOL ok = !isLocked(); if (ok || --left <= 0) { [t invalidate]; tell(@{@"t": @"unlock", @"ok": @(ok)}); } }];
+  });
+}
+@end
+
+// ---- Reading ----
+static BOOL readAll(void *p, size_t n) { uint8_t *b = p; while (n) { ssize_t r = read(0, b, n); if (r < 0 && errno == EINTR) continue; if (r <= 0) return NO; b += r; n -= (size_t)r; } return YES; }
+static void listen_(Screen *s, NSData *key) {
+  BOOL met = NO;
+  while (1) { @autoreleasepool {
+    uint8_t h[5]; uint32_t n;
+    if (!readAll(h, 5)) break;
+    memcpy(&n, h, 4); n = CFSwapInt32BigToHost(n);
+    if (n < 1 || n > IN_MAX) break;
+    NSMutableData *d = [NSMutableData dataWithLength:n - 1];
+    if (!readAll(d.mutableBytes, d.length)) break;
+    if (h[4] == 1) { NSDictionary *m = [NSJSONSerialization JSONObjectWithData:d options:0 error:nil]; if ([m isKindOfClass:[NSDictionary class]]) [s allow:m]; continue; }
+    const uint8_t *b = d.bytes;
+    if (!met) {
+      if (!greet(d, key)) { uint8_t no[2] = {1, 0}; NSData *r = [NSData dataWithBytes:no length:2]; sleep(1); dispatch_sync(outQ, ^{ put(0, r); }); say(@"someone without the screen key was turned away"); _exit(0); }
+      met = YES; continue;
+    }
+    NSData *p = d.length > 1 && b[0] == 2 ? unseal(b + 1, d.length - 1) : nil;
+    if (!p) { say(@"a message was changed on its way: the visit ends"); break; }
+    if (p.length < 2 || ((const uint8_t *)p.bytes)[0] != 'J') continue;
+    NSDictionary *m = [NSJSONSerialization JSONObjectWithData:[p subdataWithRange:NSMakeRange(1, p.length - 1)] options:0 error:nil];
+    if ([m isKindOfClass:[NSDictionary class]]) dispatch_async(dispatch_get_main_queue(), ^{ [s ask:m]; });
+  } }
+  dispatch_async(dispatch_get_main_queue(), ^{ [s gone]; });
+}
+
+int main(int argc, const char **argv) {
+  @autoreleasepool {
+    NSString *what = argc > 1 ? @(argv[1]) : @"";
+    if ([what isEqual:@"--check"] || [what isEqual:@"--ask"]) {
+      BOOL ask = [what isEqual:@"--ask"], see = maySee(), press = mayPress();
+      if (ask && !see && !(argc > 2 && !strcmp(argv[2], "control"))) CGRequestScreenCaptureAccess();
+      if (ask && !press && argc > 2 && !strcmp(argv[2], "control")) AXIsProcessTrustedWithOptions((__bridge CFDictionaryRef)@{(__bridge id)kAXTrustedCheckOptionPrompt: @YES});
+      printf("{\"screen\":%s,\"control\":%s,\"locked\":%s}\n", see ? "true" : "false", press ? "true" : "false", isLocked() ? "true" : "false");
+      return 0;
+    }
+    if ([what isEqual:@"--lock"]) { Screen *s = [Screen new]; [s lock]; usleep(300000); return 0; }
+    if (![what isEqual:@"--view"] || argc < 3) return 64;
+    NSData *key = [NSData dataWithContentsOfFile:@(argv[2])];
+    if (key.length < 32) return 65;
+    outQ = dispatch_queue_create("out", dispatch_queue_attr_make_with_qos_class(DISPATCH_QUEUE_SERIAL, QOS_CLASS_USER_INTERACTIVE, 0));
+    signal(SIGPIPE, SIG_IGN);
+    [NSApplication sharedApplication];
+    [NSApp setActivationPolicy:NSApplicationActivationPolicyAccessory];
+    NSProcessInfo *pi = NSProcessInfo.processInfo;
+    id busy = [pi beginActivityWithOptions:NSActivityUserInitiated | NSActivityLatencyCritical reason:@"Saints Screen"]; (void)busy;
+    Screen *s = [Screen new];
+    if (argc > 3 && !strcmp(argv[3], "relock")) [s relock];
+    onBroken = ^{ [s gone]; };
+    signal(SIGTERM, SIG_IGN);
+    dispatch_source_t term = dispatch_source_create(DISPATCH_SOURCE_TYPE_SIGNAL, SIGTERM, 0, dispatch_get_main_queue());
+    dispatch_source_set_event_handler(term, ^{ tell(@{@"t": @"end", @"why": @"elsewhere"}); [s end:LEFT]; });
+    dispatch_resume(term);
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, HELLO_S * NSEC_PER_SEC), dispatch_get_main_queue(), ^{ if (![s isOpen]) _exit(0); });
+    dispatch_queue_attr_t top = dispatch_queue_attr_make_with_qos_class(DISPATCH_QUEUE_SERIAL, QOS_CLASS_USER_INTERACTIVE, 0);
+    dispatch_async(dispatch_queue_create("in", top), ^{ listen_(s, key); });
+    [NSApp run];
+  }
+  return 0;
+}
+'''
+
+
+class Pace:
+    """How much of the screen may be on its way to the viewer, and how many bits a second. What was
+    sent can't be taken back, and too much of it is delay: this keeps the line busy and the queue short."""
+    LEAST, MOST = 3e5, 8e7
+
+    def __init__(self):
+        self.out = collections.deque()    # (number, when, bytes) of what hasn't arrived yet
+        self.got = collections.deque()    # (when, bytes) that arrived in the last second
+        self.put = collections.deque()    # (when, bytes) that left in the last second
+        self.sent = self.acked = self.flying = 0
+        self.best = []                    # the shortest ways there and back lately
+        self.rtt = 0.0
+        self.rate, self.top, self.fps, self.tuned = 8e6, 3e7, 60, 0.0
+
+    def send(self, n, now):
+        self.sent += 1
+        self.flying += n
+        self.out.append((self.sent, now, n))
+        self.put.append((now, n))
+
+    def ack(self, count, now):
+        at = None
+        while self.out and self.out[0][0] <= count:
+            self.acked, at, n = self.out.popleft()
+            self.flying -= n
+            self.got.append((now, n))
+        if at is not None:
+            self.rtt = now - at
+            self.best = [b for b in self.best if now - b[0] < 20 and b[1] < self.rtt] + [(now, self.rtt)]
+
+    def line(self, now):
+        """Bytes that arrived in the last second."""
+        for q in (self.got, self.put):
+            while q and now - q[0][0] > 1:
+                q.popleft()
+        return sum(n for _, n in self.got)
+
+    def low(self):
+        return self.best[0][1] if self.best else 0.05
+
+    def upto(self, now):
+        """The number of the last message that may leave now."""
+        low = self.low()
+        if self.flying > max(200e3, max(self.rate / 8, self.line(now)) * (low + 0.15)):
+            return self.sent
+        return self.acked + min(64, max(4, math.ceil((low + 0.05) * self.fps) + 2))
+
+    def tune(self, now):
+        """A new number of bits a second, or None when it stays."""
+        if now - self.tuned < 0.4:
+            return None
+        line = 8 * self.line(now)
+        late = max(now - self.out[0][1] if self.out else 0.0, self.rtt) - self.low()
+        new = self.rate
+        if late > 0.15:
+            new = max(min(self.rate * 0.75, line * 0.9), self.rate * 0.5)
+        elif late < 0.05 and 8 * sum(n for _, n in self.put) > self.rate * 0.45:
+            new = self.rate * 1.25
+        new = max(self.LEAST, min(new, self.top, self.MOST))
+        if abs(new - self.rate) < self.rate * 0.02:
+            return None
+        self.rate, self.tuned = new, now
+        return new
+
+
+def screen_frame(channel, data):
+    return struct.pack('!IB', len(data) + 1, channel) + data
+
+
+def screen_read(sock, n):
+    b = bytearray()
+    while len(b) < n:
+        part = sock.recv(min(1 << 18, n - len(b)))
+        if not part:
+            raise OSError('closed')
+        b += part
+    return bytes(b)
+
+
+class ScreenLink:
+    """One visit: passes on what the program in Saints Screen and the viewer say to each other. It can't read it."""
+
+    def __init__(self, agent):
+        self.agent, self.local, self.remote, self.closed = agent, None, None, False
+        self.pace, self.lock, self.heard, self.told = Pace(), threading.Lock(), time.time(), -1
+
+    def run(self, cid):
+        a = self.agent
+        with a.wlock:
+            old, a.screen = a.screen, self
+        if old:
+            old.close(4000)
+        try:
+            self.remote = WebSocket.connect(a.ws_url + '/term/screen-link?c=' + cid, a.auth)
+            try:
+                self.local = screen_ask({'do': 'view'}, keep=True)
+            except TextsError as e:
+                self.no({'error': str(e), **e.more})
+                return
+            if self.closed:   # (another visit began meanwhile)
+                self.local.close()
+                return
+            log('the console opened this Mac’s screen')
+            threading.Thread(target=self.back, daemon=True).start()
+            threading.Thread(target=self.watch, daemon=True).start()
+            while True:
+                m = self.remote.message()
+                if m is None:
+                    break
+                self.heard = a.last_active = time.time()
+                if m[0] != 2 or not m[1] or len(m[1]) > SCREEN_LONGEST:
+                    continue
+                if m[1][0] == 3:
+                    self.arrived(m[1][1:])
+                else:
+                    with self.lock:
+                        self.local.sendall(screen_frame(0, m[1]))
+        except (OSError, WSError, ValueError, struct.error) as e:
+            if not self.closed:
+                log('the screen’s connection ended: %s' % why(e))
+        finally:
+            if self.local:
+                log('the screen is closed')
+            self.close()
+            with a.wlock:
+                if a.screen is self:
+                    a.screen = None
+
+    def no(self, d):
+        self.remote._send(2, b'\x04' + json.dumps(d).encode())
+
+    def arrived(self, d):
+        """What the viewer has got so far, and the most it wants (in 100 kbit/s, and pictures a second)."""
+        count, top, fps = struct.unpack('!QHB', d)
+        with self.lock:
+            self.pace.top, self.pace.fps = top * 1e5, min(120, max(5, fps))
+            self.pace.ack(count, time.time())
+        self.allow()
+
+    def allow(self):
+        with self.lock:
+            now = time.time()
+            upto, rate = self.pace.upto(now), self.pace.tune(now)
+            if upto != self.told or rate:
+                self.told = upto
+                self.local.sendall(screen_frame(1, json.dumps({'upto': upto, **({'rate': int(rate)} if rate else {})}).encode()))
+
+    def back(self):
+        try:
+            while True:
+                n, channel = struct.unpack('!IB', screen_read(self.local, 5))
+                if not 0 < n <= SCREEN_LONGEST:
+                    raise OSError('too long')
+                d = screen_read(self.local, n - 1)
+                if channel == 1:
+                    self.no(json.loads(d.decode('utf-8')))
+                    continue
+                if d[:1] == b'\x02':
+                    with self.lock:
+                        self.pace.send(len(d), time.time())
+                self.remote._send(2, d)
+        except (OSError, WSError, ValueError, struct.error):
+            pass
+        finally:
+            self.close()
+
+    def watch(self):
+        while not self.closed:
+            time.sleep(0.2)
+            try:
+                self.allow()
+            except OSError:
+                return
+            if time.time() - self.heard > 45:   # (the viewer says something every few seconds)
+                self.close(4008)
+
+    def close(self, code=1000):
+        with self.agent.wlock:
+            if self.closed:
+                return
+            self.closed = True
+        if self.local:   # the program sees this, lets go of every key and ends
+            try:
+                self.local.shutdown(socket.SHUT_RDWR)
+            except OSError:
+                pass
+            self.local.close()
+        if self.remote:
+            self.remote.close(code)
+
+
+# -- inside the little app --
+def screen_tool(*args):
+    return [os.path.join(os.path.expanduser(SCREEN_DIR), 'screen'), *args]
+
+
+class Screens:
+    """Starts the program for a visit, one at a time, and locks the Mac again after a visit that unlocked it."""
+    LEFT, BYE, STOPPED, OFF = 10, 11, 12, 13   # how a visit ended: broken off or closed after unlocking the Mac here, stopped at the Mac
+
+    def __init__(self, folder):
+        self.folder, self.lock, self.now, self.relock = folder, threading.Lock(), None, 0
+
+    def path(self, name):
+        return os.path.join(self.folder, name)
+
+    def open(self):
+        return bool(self.now and self.now.poll() is None)
+
+    def status(self):
+        try:
+            r = json.loads(subprocess.run(screen_tool('--check'), capture_output=True, text=True, timeout=15).stdout)
+        except (OSError, ValueError, subprocess.TimeoutExpired):
+            r = {'screen': False, 'control': False, 'locked': False, 'broken': True}
+        return {'on': True, 'v': VERSION, **r, 'off': os.path.exists(self.path('off')), 'key': os.path.exists(self.path('key.bin')), 'open': self.open()}
+
+    def view(self, c):
+        """Runs as long as the visit. c becomes the program's input and output."""
+        why_ = {'error': 'Someone at the Mac turned this off. On the Mac: python3 saints-agent.py --screen', 'need': 'off'} if os.path.exists(self.path('off')) else \
+            {'error': 'The set-up on the Mac isn’t finished.', 'need': 'setup'} if not os.path.exists(self.path('key.bin')) else None
+        if why_:
+            c.sendall(screen_frame(1, json.dumps(why_).encode()))
+            return
+        with self.lock:
+            old, was = self.now, screen_locked()
+            if old and old.poll() is None:
+                old.terminate()
+                try:
+                    old.wait(4)
+                except subprocess.TimeoutExpired:
+                    old.kill()
+                    old.wait()
+            again = bool(self.relock) or bool(old and old.returncode == self.LEFT)
+            self.relock = 0
+            p = self.now = subprocess.Popen(screen_tool('--view', self.path('key.bin'), *(['relock'] if again else [])), stdin=c.fileno(), stdout=c.fileno())
+        c.close()
+        code = p.wait()
+        with self.lock:
+            if self.now is not p:   # (the next visit took over)
+                return
+            if code == self.OFF:
+                with open(self.path('off'), 'w', encoding='utf-8') as f:
+                    f.write('turned off in the menu bar\n')
+            if code == self.BYE:
+                self.relock = time.time()
+            elif code == self.LEFT or (was and code not in (0, self.STOPPED, self.OFF)):   # (it broke down)
+                self.relock = time.time() + SCREEN_RELOCK_S
+        self.tick()
+
+    def tick(self):
+        with self.lock:
+            due = self.relock and time.time() >= self.relock and not self.open()
+            if due:
+                self.relock = 0
+        if due and not screen_locked():
+            log('screen: the visit that unlocked this Mac is over: locking it again')
+            subprocess.run(screen_tool('--lock'), capture_output=True, timeout=10)
+
+
+def screen_serve():
+    """Runs inside the little app, with its permissions."""
+    folder = os.path.expanduser(SCREEN_DIR)
+    os.makedirs(folder, mode=0o700, exist_ok=True)
+    os.chmod(folder, 0o700)
+    mom, all_, srv = os.getppid(), Screens(folder), socket_mine(os.path.join(folder, 'socket'))
+
+    def one(c):
+        try:
+            c.settimeout(10)
+            raw = b''
+            while not raw.endswith(b'\n') and len(raw) < 4096:   # (byte by byte: what follows belongs to the visit)
+                part = c.recv(1)
+                if not part:
+                    return
+                raw += part
+            q = json.loads(raw.decode('utf-8'))
+            if q.get('do') == 'view':
+                c.settimeout(None)
+                all_.view(c)
+                return
+            if q.get('do') == 'ask':   # macOS asks the person at the Mac, and the app is in its list from then on
+                subprocess.run(screen_tool('--ask', *(['control'] if q.get('control') else [])), capture_output=True, timeout=15)
+            r = all_.status()
+            c.sendall(json.dumps(r).encode() + b'\n')
+            if q.get('fresh') and not (r['screen'] and r['control']):   # macOS looks at a switch when a program starts: this one starts again (launchd does it)
+                os._exit(3)
+        except (OSError, ValueError, subprocess.SubprocessError) as e:
+            log('screen: %s' % e)
+        finally:
+            c.close()
+
+    log('screen: ready')
+    if os.path.exists('/usr/bin/caffeinate'):   # A Mac that sleeps can't be reached. Plugged in, this one stays awake; its screen may still go off and lock.
+        subprocess.Popen(['/usr/bin/caffeinate', '-s', '-w', str(os.getpid())])
+    while os.getppid() == mom:
+        try:
+            c, _ = srv.accept()
+        except socket.timeout:
+            all_.tick()
+            continue
+        threading.Thread(target=one, args=(c,), daemon=True).start()
+    return 0
+
+
+def screen_ask(q, timeout=30, keep=False):
+    """A request to the little app. keep: gives the connection back, for a visit."""
+    if not MAC:
+        raise TextsError('Only a Mac’s screen can be shown.', need='mac')
+    c = little_connect(SCREEN_DIR, SCREEN_APP, 'The screen isn’t set up on this Mac yet.', 'Saints Screen isn’t running on the Mac. Run the set-up there again.')
+    try:
+        c.sendall(json.dumps(q).encode() + b'\n')
+        if keep:
+            c.settimeout(None)
+            return c
+        c.settimeout(timeout)
+        raw = b''
+        while not raw.endswith(b'\n'):
+            part = c.recv(65536)
+            if not part:
+                break
+            raw += part
+        return json.loads(raw.decode('utf-8'))
+    except (OSError, ValueError) as e:
+        raise TextsError('Saints Screen didn’t answer: %s' % (e or e.__class__.__name__))
+    finally:
+        if not keep:
+            c.close()
+
+
+# -- setting it up on the Mac --
+def screen_key(new=False):
+    """The key a device has to know: 100 random bits, made here and kept only here."""
+    folder = os.path.expanduser(SCREEN_DIR)
+    if not new:
+        try:
+            with open(os.path.join(folder, 'key.txt'), encoding='utf-8') as f:
+                return f.read().strip()
+        except OSError:
+            pass
+    key = ''.join('ABCDEFGHJKLMNPQRSTUVWXYZ23456789'[b & 31] for b in os.urandom(20))
+    shown = '-'.join(key[i:i + 4] for i in range(0, 20, 4))
+    for name, data in (('key.txt', shown.encode() + b'\n'), ('key.bin', hashlib.pbkdf2_hmac('sha256', key.encode(), b'saints-screen key 1', 210000))):
+        path = os.path.join(folder, name)
+        with os.fdopen(os.open(path + '.new', os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), 'wb') as f:
+            f.write(data)
+        os.replace(path + '.new', path)
+    return shown
+
+
+def screen_refresh():
+    """The program and the script the little app runs: this version of them. The app itself stays as it is."""
+    folder = os.path.expanduser(SCREEN_DIR)
+    os.makedirs(folder, mode=0o700, exist_ok=True)
+    os.chmod(folder, 0o700)
+    bad = mac_compile(SCREEN_M, folder, 'screen', SCREEN_LIBS)
+    if bad:
+        raise TextsError('The part that shows the screen couldn’t be compiled: %s' % bad)
+    little_start(SCREEN_DIR, SCREEN_APP, SCREEN_ID, 'saints-screen', '--screen-serve')
+
+
+def screen_on(cfg_path):
+    if not MAC:
+        log('this shows a Mac’s screen, and this computer isn’t one')
+        return 1
+    if int((platform.mac_ver()[0] or '0').split('.')[0]) < 13:
+        log('this needs macOS 13 or newer')
+        return 1
+    try:
+        if not little_built(SCREEN_APP, SCREEN_BUILD, 'saints-screen'):
+            if not little_build(SCREEN_APP, SCREEN_DIR, SCREEN_ID, SCREEN_BUILD, 'Saints Screen', 'saints-screen', SCREEN_C):
+                log('this needs Apple’s Command Line Tools (free, no developer account). A window asks to install them: press Install, wait until it’s done, then run this again.')
+                subprocess.run(['xcode-select', '--install'], capture_output=True)
+                return 1
+            log('made the app “Saints Screen” (%s)' % SCREEN_APP)
+        log('compiling the part that shows the screen (a moment)')
+        screen_refresh()
+    except TextsError as e:
+        log(str(e))
+        return 1
+    off = os.path.join(os.path.expanduser(SCREEN_DIR), 'off')
+    if os.path.exists(off):
+        os.remove(off)
+    key = screen_key()
+    inside = os.environ.get('SAINTS_AGENT') == '1'
+    if load_config(cfg_path).get('id') and not inside:
+        install(cfg_path, screen=False)   # the agent itself: this version of it, started at login
+    until = lambda q, good, minutes, say='': texts_until(q, good, minutes, say, screen_ask)   # noqa: E731
+    r = until({'do': 'status'}, lambda r: r.get('on'), 0.5) or {}
+    if not r.get('on') or r.get('broken'):
+        log('“Saints Screen” doesn’t start. What it said is in /tmp/saints-screen.log')
+        return 1
+    for n, has, name, pane, what, works in ((1, 'screen', 'SEEING', 'ScreenCapture', 'Screen & System Audio Recording', 'seeing the screen works'),
+                                            (2, 'control', 'MOUSE AND KEYBOARD', 'Accessibility', 'Accessibility', 'the mouse and the keyboard work')):
+        if not r.get(has):
+            until({'do': 'ask', 'control': has == 'control'}, lambda r: r.get('on'), 0.1)
+            log('%d. %s. System Settings opens now, at %s: turn on “Saints Screen”.' % (n, name, what))
+            log('   Not in the list? Press + there, or drag the app in from the Finder window that opens too.')
+            subprocess.run(['open', '-R', os.path.expanduser(SCREEN_APP)], capture_output=True)
+            subprocess.run(['open', 'x-apple.systempreferences:com.apple.preference.security?Privacy_' + pane], capture_output=True)
+            r = until({'do': 'status', 'fresh': True}, lambda r, has=has: r.get(has), 15, '   waiting for that switch… (Ctrl+C stops; run this again any time)')
+            if not r:
+                log('the switch still isn’t on. Is it on in the list? Then turn it off and on once more, and run this again.')
+                return 1
+        log(works)
+    if inside:
+        log('one more step: run this in the Mac’s own Terminal as well, so the agent there is this version')
+    log('done. In the console, signed in as the owner, open the shell (>_) and type: screen')
+    log('')
+    log('   YOUR SCREEN KEY:   %s' % key)
+    log('')
+    log('each device asks for it once. It keeps everyone else out, the server in between too: type it nowhere else, and send it to nobody.')
+    log('(--screen key shows it again. --screen new-key makes another one, and then every device has to type that.)')
+    log('from now on this Mac stays awake while it’s plugged in, so you can reach it; its screen may still go off and lock')
+    return 0
+
+
+def screen_off():
+    little_stop(SCREEN_DIR, SCREEN_APP, SCREEN_ID)
+    log('the screen is off: the app “Saints Screen” and its key are removed. (In System Settings → Privacy & Security you can remove its entries too.)')
+    return 0
+
+
+def screen_cli(words, cfg_path, as_json):
+    """--screen [on | off | status | key | new-key]"""
+    what = words[0].lower() if words else 'on'
+    if what == 'on':
+        return screen_on(cfg_path)
+    if what == 'off':
+        return screen_off()
+    if what in ('key', 'new-key') and os.path.isdir(os.path.expanduser(SCREEN_DIR)):
+        print(screen_key(what == 'new-key'))
+        return 0
+    if what == 'status':
+        try:
+            r = screen_ask({'do': 'status'})
+        except TextsError as e:
+            r = {'on': False, 'error': str(e), **e.more}
+        good = bool(r.get('screen') and r.get('control') and not r.get('off'))
+        print(json.dumps(r, indent=2, ensure_ascii=False) if as_json else r.get('error') or ('ready' if good else NO_SCREEN if not r['screen'] else NO_PRESS if not r['control'] else 'turned off in the menu bar (--screen turns it on)'))
+        return 0 if good else 1
+    print('Like: --screen (sets it up), --screen status, --screen key, --screen new-key, --screen off', file=sys.stderr)
+    return 2
+
+
+# ---------------------------------------------------------------------------
 # The agent: one connection to the Worker, many terminals
 # ---------------------------------------------------------------------------
 class Agent:
@@ -4253,6 +5582,7 @@ class Agent:
         self.wisps = {}          # the Wisp servers here: port → {host, path, port, sid (of the terminal it was started in), at}
         self.wisp_url = ''       # their address on the Worker
         self.texted = 0          # when the console last asked about this Mac's texts
+        self.screen = None       # the visit to this Mac's screen
         self.links = set()
         self.wlock = threading.RLock()
         self.trying, self.not_wisp, self.told = set(), {}, {}
@@ -4321,6 +5651,11 @@ class Agent:
             cid = str(m.get('id') or '')
             if not self.no_wisp and re.fullmatch(r'[a-f0-9]{32}', cid):
                 threading.Thread(target=WispLink(self).run, args=(cid, str(m.get('p') or '')[:60]), daemon=True).start()
+            return
+        if t == 'screen-open':   # (the Worker sends it for the owner only, after the PIN)
+            cid = str(m.get('id') or '')
+            if MAC and not self.cloud and re.fullmatch(r'[a-f0-9]{32}', cid):
+                threading.Thread(target=ScreenLink(self).run, args=(cid,), daemon=True).start()
             return
         if t == 'wisp':
             self.wisp_named(str(m.get('url') or '')[:300], bool(m.get('drop')))
@@ -4428,6 +5763,8 @@ class Agent:
                 result = self.wisp_stop() if op == 'wisp-stop' else self.wisp_state(args)
             elif op == 'messages':
                 result = self.texts(args)
+            elif op == 'screen':
+                result = self.screen_state()
             elif op == 'save':
                 if not self.cloud:
                     raise ValueError('Only the cloud computer saves itself: your own computer keeps its files anyway.')
@@ -4448,6 +5785,14 @@ class Agent:
         self.texted = time.time()
         try:
             return texts_ask(args, 80 if args.get('do') == 'send' else 45)
+        except TextsError as e:
+            return {'fail': str(e), **e.more}
+
+    def screen_state(self):
+        try:
+            if self.cloud:
+                raise TextsError('Only a Mac’s screen can be shown.', need='mac')
+            return screen_ask({'do': 'status'}, 15)
         except TextsError as e:
             return {'fail': str(e), **e.more}
 
@@ -4949,7 +6294,7 @@ class Agent:
 # ---------------------------------------------------------------------------
 # Starting it when you log in
 # ---------------------------------------------------------------------------
-def install(cfg_path, texts=True):
+def install(cfg_path, texts=True, screen=True):
     script = os.path.abspath(sys.argv[0])
     py = sys.executable
     if sys.platform.startswith('linux'):
@@ -4979,6 +6324,11 @@ def install(cfg_path, texts=True):
                     '<key>StandardErrorPath</key><string>/tmp/saints-agent.log</string></dict></plist>\n' % (py, script, cfg_path))
         if texts and texts_built():
             texts_refresh()
+        if screen and little_built(SCREEN_APP, SCREEN_BUILD, 'saints-screen'):
+            try:
+                screen_refresh()
+            except TextsError as e:
+                log(str(e))
         subprocess.run(['launchctl', 'unload', plist], capture_output=True)
         subprocess.run(['launchctl', 'load', '-w', plist])
         log('installed %s (its log: /tmp/saints-agent.log)' % plist)
@@ -5060,6 +6410,8 @@ def main():
     ap.add_argument('--messages', metavar='…', nargs='*', help='on a Mac: read and send its texts from the owner’s console. Alone: sets it up. Then: list, read WHO, send WHO TEXT, people, mute WHO, unmute WHO, focus [NAME | off], status, off (with --json: as JSON)')
     ap.add_argument('--messages-serve', action='store_true', help=argparse.SUPPRESS)   # started by the app “Saints Messages”
     ap.add_argument('--messages-screen', action='store_true', help=argparse.SUPPRESS)  # and by that one, for one look at another app
+    ap.add_argument('--screen', metavar='…', nargs='*', help='on a Mac: see and use its screen from the owner’s console. Alone: sets it up. Then: status, key (shows the screen key), new-key, off')
+    ap.add_argument('--screen-serve', action='store_true', help=argparse.SUPPRESS)   # started by the app “Saints Screen”
     ap.add_argument('--cloud', action='store_true', help=argparse.SUPPRESS)   # inside the cloud computer: the key comes from the environment
     ap.add_argument('--version', action='version', version='saints-agent ' + VERSION)
     a = ap.parse_args()
@@ -5086,8 +6438,12 @@ def main():
         return screen_child()
     if a.messages_serve:
         return texts_serve()
+    if a.screen_serve:
+        return screen_serve()
     if a.messages is not None and not a.pair:
         return texts_cli(a.messages, a.config, a.json)
+    if a.screen is not None and not a.pair:
+        return screen_cli(a.screen, a.config, a.json)
 
     if a.scan:
         r = scan({})
@@ -5135,6 +6491,8 @@ def main():
         cfg['server'] = server
     if a.messages is not None:
         return texts_cli(a.messages, a.config, a.json)
+    if a.screen is not None:
+        return screen_cli(a.screen, a.config, a.json)
     if a.install:
         install(a.config)
         return 0

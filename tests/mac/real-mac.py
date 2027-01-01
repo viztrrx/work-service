@@ -169,7 +169,7 @@ def _():
 @part('maps')
 def _():
     if not os.path.exists(os.path.expanduser(A.TEXTS_DIR + '/maps')):
-        os.makedirs(os.path.expanduser(A.TEXTS_DIR), exist_ok=True); A.texts_maps(os.path.expanduser(A.TEXTS_DIR))   # noqa: E702
+        os.makedirs(os.path.expanduser(A.TEXTS_DIR), exist_ok=True); A.mac_compile(A.MAPS_M, os.path.expanduser(A.TEXTS_DIR), 'maps', ('AppKit', 'MapKit', 'CoreLocation'))   # noqa: E702
     t = A.Texts(); t.whose = lambda p: None   # noqa: E702
     t.friends = {'at': time.time(), 'people': [{'id': 'a', 'name': 'Ada', 'place': 'Cupertino, CA', 'address': '1 Infinite Loop, Cupertino, CA 95014, United States'}, {'id': 'b', 'name': 'Bo', 'place': 'Boston, MA'}, {'id': 'c', 'name': 'Cy', 'place': 'Home'}]}
     one, all_ = t.map(['a'], 480, 210, True), t.map([], 640, 480, False)

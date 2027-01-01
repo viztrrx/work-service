@@ -1,10 +1,11 @@
 name: Agent on a real Mac
-# The agent's Mac parts (texts, muting, Focus, maps) on GitHub's macOS machines: tests/mac/real-mac.py.
+# The agent's Mac parts on GitHub's macOS machines: tests/mac/real-mac.py (texts, muting, Focus, maps)
+# and tests/mac/real-screen.py (the screen, also while it's locked).
 # No secrets and no accounts: everything there is made up.
 on:
   push:
     branches: ['claude/**']
-    paths: ['agent/saints-agent.py', 'tests/mac/**', 'tests/fixtures/mac-messages.py', '.github/workflows/mac-agent.yml']
+    paths: ['agent/saints-agent.py', 'web/screenwire.js', 'tests/mac/**', 'tests/fixtures/mac-messages.py', '.github/workflows/mac-agent.yml']
 concurrency: { group: 'mac-${{ github.ref }}', cancel-in-progress: true }
 permissions:
   contents: read
@@ -19,4 +20,15 @@ jobs:
       - uses: actions/checkout@v4
         with: { persist-credentials: false }
       - run: /usr/bin/python3 tests/mac/real-mac.py
+        env: { SHOW: '1' }
+  screen:
+    strategy:
+      fail-fast: false
+      matrix: { os: [macos-26, xcode-27] }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - run: /usr/bin/python3 tests/mac/real-screen.py
         env: { SHOW: '1' }
