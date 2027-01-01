@@ -3181,6 +3181,49 @@ function modelSupportsReasoning(id) { return /^(gpt-[5-9]|o\d)/i.test((id || '')
       }
 
       /* ---- The admin shell: a drawer whose top edge is lit like the horizon ---- */
+      /* ---- Your Mac's screen (screen in the shell): over everything, always dark ---- */
+      .gsc { position: fixed; inset: 0; z-index: 2147483600; display: flex; flex-direction: column; background: #07080c; color: #eef0f6; font-size: 13.5px; line-height: 1.45; outline: none; user-select: none; -webkit-user-select: none; overscroll-behavior: none; --line: rgba(255, 255, 255, 0.13); --soft: rgba(255, 255, 255, 0.09); --dim: #a9aec0; --card: #14161f; }
+      .gsc [hidden] { display: none !important; }
+      .gsc button { font: inherit; color: inherit; cursor: pointer; }
+      .gsc button:focus-visible, .gsc input:focus-visible { outline: 2px solid var(--gpa-accent); outline-offset: 1px; }
+      .gsc-bar { flex: none; display: flex; align-items: center; gap: 9px; min-height: 46px; padding: max(5px, env(safe-area-inset-top)) calc(8px + env(safe-area-inset-right)) 5px calc(14px + env(safe-area-inset-left)); background: #0f1118; border-bottom: 1px solid var(--line); }
+      .gsc-bar b { font-weight: 650; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 30vw; }
+      .gsc-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: #6c7287; }
+      .gsc[data-state="on"] .gsc-dot { background: #34d37a; box-shadow: 0 0 8px rgba(52, 211, 122, 0.7); } .gsc[data-state="lost"] .gsc-dot { background: #f2b33d; } .gsc[data-state="over"] .gsc-dot { background: #ef6a6a; }
+      .gsc-num { color: var(--dim); font: 500 12px/1 'Geist Mono', ui-monospace, Menlo, monospace; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+      .gsc-sp { flex: 1; }
+      .gsc-btns { display: flex; gap: 2px; min-width: 0; overflow-x: auto; scrollbar-width: none; } .gsc-btns::-webkit-scrollbar { display: none; }
+      .gsc-bar button { flex: none; width: 36px; height: 36px; display: grid; place-items: center; padding: 0; border: 0; border-radius: 9px; background: none; color: #d4d7e4; }
+      .gsc-bar button svg { width: 18px; height: 18px; }
+      .gsc-bar button:hover { background: var(--soft); } .gsc-bar button[aria-pressed="true"], .gsc-bar button[aria-expanded="true"] { background: color-mix(in srgb, var(--gpa-accent) 24%, transparent); color: #fff; } .gsc-bar button:disabled { opacity: 0.32; cursor: default; background: none; }
+      .gsc-bar [data-do="close"]:hover { background: #b3323a; color: #fff; }
+      .gsc-stage { position: relative; flex: 1; min-height: 0; overflow: hidden; touch-action: none; }
+      .gsc-view { position: absolute; left: 0; top: 0; transform-origin: 0 0; } .gsc-view canvas { display: block; width: 100%; height: 100%; background: #000; }
+      .gsc:not([data-state="on"]) .gsc-view { opacity: 0.35; }
+      .gsc-ptr { position: absolute; left: 0; top: 0; width: 12px; height: 18px; background: no-repeat 0 0 / 100% 100%; pointer-events: none; }
+      .gsc-in, .gsc-in:focus { position: absolute; left: 0; bottom: 0; width: 1px; height: 1px; min-height: 0; padding: 0; border: 0; opacity: 0; resize: none; font-size: 16px; outline: none; pointer-events: none; }
+      .gsc-say { position: absolute; z-index: 3; left: 50%; bottom: calc(18px + env(safe-area-inset-bottom)); transform: translateX(-50%); display: flex; align-items: center; gap: 12px; width: max-content; max-width: min(620px, calc(100% - 24px)); padding: 9px 9px 9px 16px; border-radius: 13px; background: var(--card); border: 1px solid var(--line); box-shadow: 0 10px 34px rgba(0, 0, 0, 0.5); user-select: text; -webkit-user-select: text; }
+      .gsc-say button { flex: none; min-height: 32px; padding: 0 13px; border: 0; border-radius: 9px; background: var(--soft); font-weight: 600; }
+      .gsc-menu { position: absolute; z-index: 4; top: 52px; right: 8px; width: 290px; max-width: calc(100% - 16px); max-height: calc(100% - 64px); overflow-y: auto; padding: 6px; border-radius: 14px; background: var(--card); border: 1px solid var(--line); box-shadow: 0 14px 44px rgba(0, 0, 0, 0.55); }
+      .gsc-menu button { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; min-height: 34px; padding: 5px 10px; border: 0; border-radius: 8px; background: none; text-align: left; } .gsc-menu button:hover, .gsc-menu button:focus-visible { background: var(--soft); }
+      .gsc-menu span { flex: none; max-width: 70%; } .gsc-menu i { font-style: normal; color: var(--dim); font-size: 12px; text-align: right; } .gsc-menu [aria-checked] { padding-left: 28px; position: relative; } .gsc-menu [aria-checked="true"]::before { content: '✓'; position: absolute; left: 10px; color: var(--gpa-accent); font-weight: 700; }
+      .gsc-menu .h { padding: 10px 10px 4px; color: var(--dim); font-size: 12px; font-weight: 600; } .gsc-menu .n { padding: 9px 10px 6px; margin-top: 6px; border-top: 1px solid var(--line); color: var(--dim); font-size: 12px; }
+      .gsc-card { position: absolute; z-index: 2; inset: 46px 0 0; display: grid; place-items: center; padding: 18px; background: rgba(5, 6, 10, 0.5); overflow-y: auto; }
+      .gsc-card form { display: flex; flex-direction: column; gap: 12px; width: min(400px, 100%); margin: 0; padding: 22px; border-radius: 20px; background: var(--card); border: 1px solid var(--line); box-shadow: 0 24px 70px rgba(0, 0, 0, 0.6); }
+      .gsc-card.low { inset: auto 0 0; background: none; pointer-events: none; padding-bottom: calc(22px + env(safe-area-inset-bottom)); } .gsc-card.low form { pointer-events: auto; padding: 16px; gap: 9px; width: min(430px, 100%); } .gsc-card.low .gsc-ic { display: none; }
+      .gsc-ic svg { width: 26px; height: 26px; color: var(--gpa-accent); display: block; } .gsc-spin { display: block; width: 24px; height: 24px; border-radius: 50%; border: 2.5px solid var(--soft); border-top-color: var(--gpa-accent); animation: gsc-spin 0.8s linear infinite; } @keyframes gsc-spin { to { transform: rotate(1turn); } } @media (prefers-reduced-motion: reduce) { .gsc-spin { animation-duration: 3s; } }
+      .gsc-card h2 { margin: 0; font-size: 18px; font-weight: 680; letter-spacing: -0.01em; color: inherit; } .gsc-card p { margin: 0; color: var(--dim); overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; }
+      .gsc-card form > input { width: 100%; height: 44px; padding: 0 14px; border-radius: 11px; border: 1px solid var(--line); background: #0a0b11; color: #fff; font-size: 16px; } .gsc-card form > input[type="text"] { font-family: 'Geist Mono', ui-monospace, Menlo, monospace; font-size: 15px; text-transform: uppercase; } .gsc-card form > input::placeholder { color: #767c90; }
+      .gsc-keep { display: flex; align-items: center; gap: 9px; color: var(--dim); } .gsc-keep input { width: 17px; height: 17px; margin: 0; accent-color: var(--gpa-accent); }
+      .gsc-err { color: #ff9a9a; } .gsc-err:empty { display: none; }
+      .gsc-go { display: flex; justify-content: flex-end; gap: 8px; margin-top: 2px; } .gsc-go button { min-height: 40px; padding: 0 18px; border: 0; border-radius: 11px; background: var(--soft); font-weight: 620; } .gsc-go .yes { background: var(--gpa-accent); color: var(--gpa-accent-fg, #0b0b12); } .gsc-card .busy .yes { opacity: 0.55; pointer-events: none; }
+      .gsc-tab { display: none; }
+      .gsc.full[data-state="on"]:not(.show) .gsc-bar { display: none; } .gsc.full.show .gsc-bar { position: absolute; z-index: 3; top: 10px; left: 50%; transform: translateX(-50%); max-width: calc(100% - 20px); padding: 5px 8px 5px 14px; border: 1px solid var(--line); border-radius: 15px; box-shadow: 0 12px 40px rgba(0, 0, 0, 0.55); }
+      .gsc.full[data-state="on"]:not(.show) .gsc-tab { position: absolute; z-index: 3; right: 0; top: 50%; transform: translateY(-50%); display: grid; place-items: center; width: 22px; height: 58px; padding: 0; border: 1px solid var(--line); border-right: 0; border-radius: 10px 0 0 10px; background: rgba(20, 22, 31, 0.72); opacity: 0.55; } .gsc.full .gsc-tab:hover { opacity: 1; } .gsc-tab svg { width: 14px; height: 14px; }
+      .gsc-keys { flex: none; display: flex; gap: 6px; padding: 7px 8px; overflow-x: auto; background: #0f1118; border-top: 1px solid var(--line); scrollbar-width: none; } .gsc-keys button { flex: 1 0 44px; min-height: 42px; padding: 0 8px; border: 0; border-radius: 9px; background: var(--soft); font-size: 15px; touch-action: manipulation; } .gsc-keys button[aria-pressed="true"] { background: var(--gpa-accent); color: var(--gpa-accent-fg, #0b0b12); }
+      .gsc.touch .gsc-bar button { width: 44px; height: 44px; } .gsc.touch .gsc-menu button { min-height: 44px; } .gsc.touch .gsc-go button { min-height: 44px; } .gsc.touch .gsc-tab { width: 30px !important; height: 72px !important; }
+      @media (max-width: 700px) { .gsc-bar { flex-wrap: wrap; column-gap: 8px; row-gap: 0; } .gsc-btns { order: 9; flex: 1 0 100%; } .gsc-card { inset: 0; } .gsc-bar b { max-width: 42vw; } }
+      /* (end of the screen) */
       .gsh { position: absolute; z-index: 30; left: 0; right: 0; bottom: 0; height: min(46%, 440px); min-height: min(270px, 100%); display: flex; flex-direction: column; outline: none; color: var(--gpa-text);
         background: linear-gradient(180deg, color-mix(in srgb, var(--gpa-accent) 9%, transparent), transparent 90px), color-mix(in srgb, var(--gpa-bg) 90%, transparent); -webkit-backdrop-filter: blur(16px) saturate(1.2); backdrop-filter: blur(16px) saturate(1.2);
         box-shadow: 0 -18px 50px -18px color-mix(in srgb, var(--gpa-accent) 38%, transparent); animation: gsh-in var(--gps-t2) var(--gps-ease); }
@@ -34859,6 +34902,141 @@ let refreshReasoning = () => {};
     });
   }
 
+/* screenwire:begin */
+function screenWire() {
+  const S = crypto.subtle, enc = new TextEncoder(), dec = new TextDecoder(), VERSION = 1;
+  const join = (...p) => { const o = new Uint8Array(p.reduce((n, x) => n + x.length, 0)); let i = 0; p.forEach((x) => { o.set(x, i); i += x.length; }); return o; };
+  const same = (a, b, n) => { let d = a.length < n || b.length < n ? 1 : 0; for (let i = 0; i < n; i++) d |= a[i] ^ b[i]; return d === 0; };
+  const hkey = (raw) => S.importKey('raw', raw, { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  const hmac = async (key, ...p) => new Uint8Array(await S.sign('HMAC', key, join(...p)));
+  // The screen key as it was typed: 20 letters and digits, or '' when it can't be one.
+  const clean = (text) => { const k = String(text || '').toUpperCase().replace(/[^A-Z0-9]/g, ''); return /^[A-HJ-NP-Z2-9]{20}$/.test(k) ? k : ''; };
+  // What is kept of it: a key this browser can use and not read out again.
+  async function keyOf(text) {
+    const k = clean(text); if (!k) return null;
+    const from = await S.importKey('raw', enc.encode(k), 'PBKDF2', false, ['deriveBits']);
+    return hkey(await S.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt: enc.encode('saints-screen key 1'), iterations: 210000 }, from, 256));
+  }
+  // got(): how many of the Mac's messages have been opened (the viewer says so, and the Mac sends as fast as that).
+  // on: open(), said(json), video({key, at, w, h, data}), picture({whole, at, w, h, x, y, rw, rh, data}), sound({opus, packets}), bad(why)
+  function link(key, send, on) {
+    let pair = null, mine = null, k = null, out = 0, came = 0, got = 0, dead = false, turn = Promise.resolve(), outTurn = Promise.resolve(), part = null;
+    const fail = (why) => { if (!dead) { dead = true; on.bad(why); } };
+    const ctr = (count) => { const iv = new Uint8Array(16); new DataView(iv.buffer).setBigUint64(0, BigInt(count)); return { name: 'AES-CTR', counter: iv, length: 64 }; };
+    async function hello() {
+      pair = await S.generateKey({ name: 'ECDH', namedCurve: 'P-256' }, false, ['deriveBits']);
+      mine = new Uint8Array(await S.exportKey('raw', pair.publicKey));
+      send(join([1, VERSION], mine, await hmac(key, enc.encode('saints-screen viewer 1'), mine)));
+    }
+    async function greet(d) {
+      if (d.length === 2) { fail('key'); return; }
+      const theirs = d.slice(2, 67), proof = d.subarray(67);
+      if (d.length !== 99 || d[1] !== VERSION) { fail('version'); return; }
+      if (!same(proof, await hmac(key, enc.encode('saints-screen mac 1'), mine, theirs), 32)) { fail('mac'); return; }
+      const shared = await S.deriveBits({ name: 'ECDH', public: await S.importKey('raw', theirs, { name: 'ECDH', namedCurve: 'P-256' }, false, []) }, pair.privateKey, 256);
+      const prk = await hkey(await hmac(await hkey(await hmac(key, enc.encode('saints-screen mix 1'), mine, theirs)), new Uint8Array(shared)));
+      const all = []; let t = new Uint8Array(0);
+      for (let i = 1; i <= 4; i++) { t = await hmac(prk, t, enc.encode('saints-screen keys 1'), mine, theirs, [i]); all.push(t); }
+      const aes = (raw, use) => S.importKey('raw', raw, 'AES-CTR', false, [use]);
+      k = { inEnc: await aes(all[0], 'decrypt'), inMac: await hkey(all[1]), outEnc: await aes(all[2], 'encrypt'), outMac: await hkey(all[3]) };
+      pair = null;
+      on.open();
+    }
+    function opened(p) {
+      const v = new DataView(p.buffer, p.byteOffset, p.byteLength), kind = p[0];
+      if (kind === 74) { on.said(JSON.parse(dec.decode(p.subarray(1)))); return; }                    // J
+      if (kind === 65) {                                                                            // A
+        const packets = []; let i = 2;
+        while (i + 2 <= p.length) { const n = v.getUint16(i); packets.push(p.subarray(i + 2, i + 2 + n)); i += 2 + n; }
+        on.sound({ opus: p[1] === 1, packets }); return;
+      }
+      if (kind !== 86 && kind !== 80) return;                                                       // V, P: a picture, whole or in parts
+      const flags = p[1], head = kind === 86 ? 10 : 18, data = p.subarray(head);
+      if (!(flags & 4)) part = []; else if (!part) return;
+      part.push(data);
+      if (flags & 2) return;
+      const o = { at: v.getUint32(2), w: v.getUint16(6), h: v.getUint16(8), data: part.length === 1 ? data : join(...part) };
+      part = null;
+      if (kind === 86) on.video({ key: !!(flags & 1), ...o });
+      else on.picture({ whole: !!(flags & 1), x: v.getUint16(10), y: v.getUint16(12), rw: v.getUint16(14), rh: v.getUint16(16), ...o });
+    }
+    // Every message in the order it came. Checking and decrypting start at once, side by side.
+    function take(d) {
+      if (dead || !d.length) return;
+      if (d[0] === 1) { turn = turn.then(() => (k ? fail('twice') : greet(d))).catch(() => fail('hello')); return; }
+      if (d[0] !== 2 || d.length < 25) { fail('odd'); return; }
+      const count = ++came, body = d.subarray(1, d.length - 16);
+      const work = () => Promise.all([S.sign('HMAC', k.inMac, body), S.decrypt(ctr(count), k.inEnc, d.subarray(9, d.length - 16))]);
+      const early = k ? work() : null; if (early) early.catch(() => {});
+      turn = turn.then(async () => {
+        if (dead) return;
+        if (!k) { fail('odd'); return; }
+        const [tag, plain] = await (early || work());
+        if (new DataView(d.buffer, d.byteOffset).getBigUint64(1) !== BigInt(count) || !same(new Uint8Array(tag), d.subarray(d.length - 16), 16)) { fail('changed'); return; }
+        got = count; opened(new Uint8Array(plain));
+      }).catch((e) => { if (!dead) { console.warn('screen', e); fail('odd'); } });
+    }
+    function tell(o) {
+      outTurn = outTurn.then(async () => {
+        if (!k || dead) return;
+        const count = ++out, head = new Uint8Array(8); new DataView(head.buffer).setBigUint64(0, BigInt(count));
+        const body = join(head, new Uint8Array(await S.encrypt(ctr(count), k.outEnc, join([74], enc.encode(JSON.stringify(o))))));
+        send(join([2], body, new Uint8Array(await S.sign('HMAC', k.outMac, body)).subarray(0, 16)));
+      }).catch(() => fail('send'));
+      return outTurn;
+    }
+    return { hello, take, tell, got: () => got, end: () => { dead = true; } };
+  }
+  // Apple's encoder doesn't always say that no picture is shown out of order, and a decoder that isn't told keeps some
+  // back: this says it, in the stream's own description (the SPS). at 0: a whole key frame with start codes.
+  function promptly(data) {
+    const at = find(data, 7); if (!at) return data;
+    const sps = patch(data.subarray(at.from, at.to));
+    return sps ? join(data.subarray(0, at.from), sps, data.subarray(at.to)) : data;
+  }
+  function find(d, type) {
+    for (let i = 0; i + 4 < d.length && i < 4096; i++) {
+      if (d[i] || d[i + 1] || d[i + 2] !== 1 || (d[i + 3] & 31) !== type) continue;
+      let to = i + 3; while (to + 2 < d.length && !(d[to] === 0 && d[to + 1] === 0 && d[to + 2] <= 1)) to++;
+      return { from: i + 3, to: to + 2 < d.length ? to : d.length };
+    }
+    return null;
+  }
+  const codec = (d) => { const s = find(d, 7); return s ? 'avc1.' + [1, 2, 3].map((i) => d[s.from + i].toString(16).padStart(2, '0')).join('') : ''; };
+  function patch(nal) {
+    const r = []; for (let i = 1; i < nal.length; i++) { if (i > 2 && nal[i] === 3 && !nal[i - 1] && !nal[i - 2]) continue; r.push(nal[i]); }   // (without the emulation bytes)
+    let p = 0; const bits = []; r.forEach((b) => { for (let i = 7; i >= 0; i--) bits.push((b >> i) & 1); });
+    const u = (n) => { let v = 0; while (n--) v = v * 2 + (bits[p++] || 0); return v; };
+    const ue = () => { let z = 0; while (p < bits.length && !bits[p]) { z++; p++; } p++; return (2 ** z) - 1 + u(z); }, se = () => { const v = ue(); return v & 1 ? (v + 1) / 2 : -v / 2; };
+    const profile = u(8); u(16); ue();
+    let chroma = 1;
+    if ([100, 110, 122, 244, 44, 83, 86, 118, 128].includes(profile)) { chroma = ue(); if (chroma === 3) u(1); ue(); ue(); u(1); if (u(1)) return null; }
+    ue(); const poc = ue(); if (poc === 0) ue(); else if (poc === 1) return null;
+    const refs = ue(); u(1); ue(); ue(); if (!u(1)) u(1); u(1); if (u(1)) { ue(); ue(); ue(); ue(); }
+    const w = []; const put = (v, n) => { for (let i = n - 1; i >= 0; i--) w.push((v >> i) & 1); }, pue = (v) => { const n = Math.floor(Math.log2(v + 1)); put(0, n); put(v + 1, n + 1); };
+    const limits = () => { put(1, 1); put(1, 1); pue(0); pue(0); pue(16); pue(16); pue(0); pue(Math.max(1, refs)); };   // motion over edges; no limit on sizes; none out of order; what it refers to
+    const vuiAt = p;
+    if (!u(1)) { w.push(...bits.slice(0, vuiAt)); put(1, 1); put(0, 8); limits(); } else {
+      if (u(1) && u(8) === 255) u(32);            // aspect ratio
+      if (u(1)) u(1);                             // overscan
+      if (u(1)) { u(4); if (u(1)) u(24); }        // video signal
+      if (u(1)) { ue(); ue(); }                   // chroma place
+      if (u(1)) u(65);                            // timing
+      const hrd = () => { const n = ue() + 1; u(8); for (let i = 0; i < n; i++) { ue(); ue(); u(1); } u(20); };
+      const a = u(1); if (a) hrd(); const b = u(1); if (b) hrd(); if (a || b) u(1);
+      u(1);
+      const at = p;
+      if (u(1)) { u(1); ue(); ue(); ue(); ue(); const reorder = ue(); ue(); if (!reorder) return null; }
+      w.push(...bits.slice(0, at)); limits();
+    }
+    put(1, 1); while (w.length % 8) w.push(0);
+    const o = [nal[0]]; let zeros = 0;
+    for (let i = 0; i < w.length; i += 8) { const b = w.slice(i, i + 8).reduce((v, x) => v * 2 + x, 0); if (zeros >= 2 && b <= 3) { o.push(3); zeros = 0; } o.push(b); zeros = b ? 0 : zeros + 1; }
+    return new Uint8Array(o);
+  }
+  return { clean, keyOf, link, promptly, codec };
+}
+/* screenwire:end */
   // ---- vt (copy of web/vt.js; tests/vt.test.mjs keeps them the same) ----
   // ---- Terminal (vt) ----
   // How many cells a character takes: 2 for East Asian wide letters and emoji,
@@ -35479,7 +35657,7 @@ let refreshReasoning = () => {};
         if (st.user !== user) return;
         if (!ROLES.includes(d.role)) throw Object.assign(new Error('role'), { status: 403 });
         st.who = { role: d.role, perms: d.perms || [], version: d.version };
-        if (tx.on && d.role !== 'owner') txClose(); if (tm.on) tmHead(); else if (!tx.on) whoEl.textContent = currentUser + ' · ' + d.role; suggest();
+        if (d.role !== 'owner') { txClose(); scClose(); } if (tm.on) tmHead(); else if (!tx.on) whoEl.textContent = currentUser + ' · ' + d.role; suggest();
       }).catch((e) => {
         if (st.user !== user) return;
         if (e.status === 401 || e.status === 403) { st.no = user; show(false); wipe(); gshSync(); showToast('The shell is for the owner and admins. If that’s you, sign out and in again.', { type: 'danger' }); return; }
@@ -36621,6 +36799,599 @@ let refreshReasoning = () => {};
       io.line('It runs in a terminal there. Its wss:// address shows up when it’s ready; then you can close the terminal and it keeps running, until you shut it down.', 'dim');
       await tmOpen(a.id, r.cmd, io);
     }
+    // ---- Your Mac's screen: seen and used from here (the owner only) ----
+    // "screen", "screen mini"
+    // The Mac sends its screen as video (agent/screen/saints-screen.m, in an app of its
+    // own on the Mac), the Worker passes it on (web/screen.js). Between the Mac and this
+    // page everything is encrypted with the "screen key", which is typed here once and
+    // which the Worker never has. It takes the PIN each time. Nothing of it is kept but
+    // that key, as one the browser can use and can't read out.
+    const scWire = screenWire();
+    const SC_MIN_FPS = [120, 60, 30];
+    const sc = { on: false, el: null, mac: null, gen: 0, wait: 0, ws: null, link: null, pass: '', key: null, ready: null, dec: null, live: false };
+    const SC_LOOK = { auto: ['Automatic', 2560, 1600, 400], sharp: ['Sharpest', 3840, 2400, 800], saver: ['Data saver', 1280, 800, 25] };   // the most pixels, and the most in 100 kbit/s
+    const scApple = /Mac|iPhone|iPad|iPod/.test(navigator.platform || '') || /Mac OS X|iPhone|iPad/.test(navigator.userAgent);
+    const SC_ICON = {
+      mouse: gpsSvg('<path d="M6 4l12 7-5.2 1.6L10 18z"/>'), keys: gpsSvg('<rect x="3" y="6.5" width="18" height="11" rx="2"/><path d="M6.5 10h.1M10 10h.1M13.5 10h.1M17 10h.1M8 14h8"/>'), cmd: gpsSvg('<path d="M9 9h6v6H9zM9 9H6.8A2.3 2.3 0 1 1 9 6.7zM15 9V6.700a2.300 2.3 0 1 1 2.2 2.300zM15 15h2.200a2.300 2.3 0 1 1-2.2 2.300zM9 15v2.300A2.300 2.3 0 1 1 6.8 15z"/>'),
+      copy: gpsSvg('<rect x="8.5" y="8.5" width="11" height="11" rx="2"/><path d="M15.500 8.500V6.500a2 2 0 0 0-2-2h-7a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h2"/>'), paste: gpsSvg('<path d="M9 5H6.500A1.500 1.5 0 0 0 5 6.500v12A1.500 1.5 0 0 0 6.5 20h11a1.500 1.5 0 0 0 1.5-1.500v-12A1.500 1.5 0 0 0 17.5 5H15"/><rect x="9" y="3.5" width="6" height="3.5" rx="1"/><path d="M12 10.500v6M9.500 14l2.500 2.5 2.5-2.5"/>'),
+      screen: gpsSvg('<rect x="3.5" y="5" width="17" height="11" rx="1.8"/><path d="M9 20h6M12 16v4"/>'), tune: gpsSvg('<path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/>'), sound: gpsSvg('<path d="M4.500 9.500v5H8l4.500 3.500V6L8 9.500zM15.500 9.300a4 4 0 0 1 0 5.400M18 7a7.300 7.3 0 0 1 0 10"/>'), mute: gpsSvg('<path d="M4.500 9.500v5H8l4.500 3.500V6L8 9.500zM16 10l4 4M20 10l-4 4"/>'),
+      lock: gpsSvg('<rect x="5.5" y="10.5" width="13" height="9" rx="2"/><path d="M8.500 10.500V8a3.500 3.5 0 0 1 7 0v2.500"/>'), hand: gpsSvg('<rect x="4" y="5" width="16" height="14" rx="2.5"/><path d="M4 15h16M12 15v4"/>'), more: gpsSvg('<path d="M9 5l7 7-7 7"/>')
+    };
+    const scSetup = () => 'curl -fsSLo saints-agent.py ' + telemetryEndpoint() + '/term/agent.py && python3 saints-agent.py --screen';
+    const scAsk = async (a) => (await api('/term/ask', { agent: a.id, op: 'screen' }, 30000)).result || {};
+    const scSave = (k, v) => { try { localStorage.setItem('saintsScreen', JSON.stringify({ ...scSaved(), [k]: v })); } catch (e) { /* until the page closes */ } };
+    const scSaved = () => { try { return JSON.parse(localStorage.getItem('saintsScreen') || '{}') || {}; } catch (e) { return {}; } };
+
+    async function screen(args, io) {
+      const name = bare(args).replace(/^forget\b\s*/i, ''), forget = /^forget\b/i.test(bare(args));
+      const list = await computers(io, true), macs = list.filter((a) => !a.cloud && /^(macOS|Darwin)/i.test((a.info && a.info.os) || a.os || '')), named = name ? macs.filter((a) => a.name.toLowerCase() === name.toLowerCase()) : macs;
+      if (!macs.length) no('This shows the screen of a Mac of yours, and none is paired. pair adds it.');
+      if (!named.length) no('No Mac here is called “' + name + '”: ' + macs.map((a) => a.name).join(', ') + '.');
+      if (forget) { for (const a of named) await scKeep(a.id, null); io.line('This device no longer has the screen key of ' + named.map((a) => a.name).join(', ') + '. It asks for it the next time.', 'good'); return; }
+      const on = named.filter((a) => a.online);
+      if (!on.length) no(named[0].name + ' isn’t connected: it’s off, asleep, or its agent isn’t running.');
+      let first = null;
+      for (const a of on) {
+        try { const s = await scAsk(a); if (s.screen) { scOpen(a, s); return; } first = first || { a, why: 'macOS doesn’t let Saints Screen see the screen of ' + a.name + ' yet.', need: 'screen' }; }
+        catch (e) { const d = e.data || {}; if (!d.need && !d.old) throw e; first = first || { a, why: e.message, need: d.need || 'setup' }; }
+      }
+      scSteps(first, io);
+    }
+    // It isn't set up on the Mac: what to do there. This page says when it's ready.
+    function scSteps(x, io) {
+      const cmd = x.need === 'off' ? 'python3 ~/.saints-agent/saints-agent.py --screen on' : scSetup(), user = st.user, until = Date.now() + 20 * 60000;
+      io.line(x.need === 'setup' ? 'The screen isn’t set up on ' + x.a.name + ' yet. Do this once, at the Mac itself, in its Terminal:' : x.why, 'hi');
+      io.line(cmd, 'code');
+      io.line('It makes a small app on the Mac, “Saints Screen”, and asks you for two switches there: Screen Recording (to see) and Accessibility (mouse and keyboard). Only you can press those. Then it shows a screen key: type it here the first time. The Mac shows a red dot in its menu bar whenever someone is looking.', 'dim');
+      io.acts([['Copy the command', () => tmCopy(cmd).then((ok) => showToast(ok ? 'Copied.' : 'The browser didn’t allow copying.'))]]);
+      io.line('Waiting for it…', 'dim');
+      clearInterval(sc.wait);
+      let asking = false;
+      sc.wait = setInterval(async () => {
+        if (st.user !== user || Date.now() > until || sc.on) { clearInterval(sc.wait); return; }
+        if (asking || document.visibilityState === 'hidden') return;
+        asking = true;
+        try { if ((await scAsk(x.a)).screen && st.user === user && !sc.on) { clearInterval(sc.wait); line('The screen of ' + x.a.name + ' is ready.', 'good'); acts([['Open it', () => shellRun('screen ' + x.a.name)]]); } } catch (e) { /* not yet */ }
+        asking = false;
+      }, 5000);
+    }
+
+    // The screen key of a Mac on this device: a CryptoKey in IndexedDB (usable, not readable).
+    const scStore = (mode, f) => new Promise((done, bad) => {
+      const o = indexedDB.open('saints-screen', 1);
+      o.onupgradeneeded = () => o.result.createObjectStore('keys');
+      o.onerror = () => bad(o.error); o.onsuccess = () => { const t = o.result.transaction('keys', mode), r = f(t.objectStore('keys')); t.oncomplete = () => { o.result.close(); done(r.result); }; t.onerror = t.onabort = () => { o.result.close(); bad(t.error); }; };
+    });
+    const scKept = (id) => scStore('readonly', (s) => s.get(String(st.user).toLowerCase() + '|' + id)).catch(() => null);
+    const scKeep = (id, key) => scStore('readwrite', (s) => (key ? s.put(key, String(st.user).toLowerCase() + '|' + id) : s.delete(String(st.user).toLowerCase() + '|' + id))).catch(() => null);
+
+    // -- opening --
+    function scMake() {
+      const el = sc.el = spEl('div', 'gsc'); el.setAttribute('role', 'dialog'); el.setAttribute('aria-modal', 'true'); el.setAttribute('aria-label', 'The screen of ' + sc.mac.name); el.tabIndex = -1; el.translate = false;
+      const b = (k, icon, label, more) => `<button type="button" data-do="${k}" aria-label="${label}" title="${label}"${more || ''}>${icon}</button>`;
+      el.innerHTML = '<div class="gsc-bar"><span class="gsc-dot"></span><b></b><span class="gsc-num"></span><span class="gsc-sp"></span>'
+        + '<div class="gsc-btns">' + b('hands', SC_ICON.mouse, 'Use the mouse and the keyboard', ' aria-pressed="true"') + b('touch', SC_ICON.hand, 'Trackpad', ' aria-pressed="false"') + b('type', SC_ICON.keys, 'Show the keyboard') + b('keys', SC_ICON.cmd, 'Keys and shortcuts', ' aria-haspopup="menu"') + b('copy', SC_ICON.copy, 'Copy from the Mac to this device') + b('paste', SC_ICON.paste, 'Paste from this device into the Mac')
+        + b('displays', SC_ICON.screen, 'Displays', ' aria-haspopup="menu"') + b('look', SC_ICON.tune, 'Picture', ' aria-haspopup="menu"') + b('sound', SC_ICON.mute, 'Sound', ' aria-pressed="false"') + b('lock', SC_ICON.lock, 'Lock the Mac') + b('full', GPS_ICONS.maximize, 'Full screen') + '</div>' + b('close', GPS_ICONS.x, 'Disconnect') + '</div>'
+        + '<div class="gsc-stage"><div class="gsc-view"><canvas width="16" height="10"></canvas></div><div class="gsc-ptr" aria-hidden="true" hidden></div>'
+        + '<textarea class="gsc-in" aria-label="What you type goes to the Mac" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" writingsuggestions="false" rows="1"></textarea></div>'
+        + '<div class="gsc-say" role="status" hidden><span></span><button type="button" hidden></button></div><div class="gsc-menu" role="menu" hidden></div>'
+        + '<div class="gsc-keys" role="toolbar" aria-label="Keys" hidden></div><button type="button" class="gsc-tab" aria-label="Show the controls" title="Controls">' + SC_ICON.tune + '</button>'
+        + '<div class="gsc-card" hidden><form autocomplete="off"><div class="gsc-ic"></div><h2></h2><p></p><input type="password" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false"><label class="gsc-keep"><input type="checkbox" checked><span>Keep it on this device</span></label><div class="gsc-err" role="alert"></div><div class="gsc-go"><button type="button" class="no">Close</button><button type="submit" class="yes"></button></div></form></div>';
+      const css = getComputedStyle(panel); ['--gpa-accent', '--gpa-accent2', '--gpa-accent-fg'].forEach((v) => { const x = css.getPropertyValue(v); if (x) el.style.setProperty(v, x); });
+      root.appendChild(el);
+      const q = (s) => el.querySelector(s);
+      Object.assign(sc, { bar: q('.gsc-bar'), num: q('.gsc-num'), stage: q('.gsc-stage'), view: q('.gsc-view'), cv: q('canvas'), ptr: q('.gsc-ptr'), ta: q('.gsc-in'), sayEl: q('.gsc-say'), menu: q('.gsc-menu'), keysEl: q('.gsc-keys'), card: q('.gsc-card'), form: q('form'), input: q('form > input') });
+      sc.ctx = sc.cv.getContext('2d', { alpha: false, desynchronized: true });
+      q('.gsc-bar b').textContent = sc.mac.name;
+      sc.bar.addEventListener('click', (e) => { const t = e.target.closest('button'); if (t) scDo(t.dataset.do, t); });
+      q('.gsc-tab').addEventListener('click', () => { el.classList.add('show'); });
+      sc.sayEl.querySelector('button').addEventListener('click', () => { const f = sc.sayDo; scSay(''); if (f) f(); });
+      sc.card.querySelector('.no').addEventListener('click', () => scClose());
+      sc.form.addEventListener('submit', (e) => { e.preventDefault(); if (sc.submit && !sc.form.classList.contains('busy')) sc.submit(); });
+      // Nothing of this reaches the console below.
+      ['keydown', 'keyup', 'keypress', 'beforeinput', 'input', 'paste', 'copy', 'cut', 'pointerdown', 'mousedown', 'click', 'wheel', 'touchstart', 'focusin'].forEach((t) => el.addEventListener(t, (e) => e.stopPropagation()));
+      el.addEventListener('keydown', (e) => {   // (the keys meant for the Mac are the text field's: scKeys)
+        if (e.key === 'Escape' && !sc.menu.hidden) { e.preventDefault(); scMenu(null); scFocus(); } else if (e.key === 'Escape' && !sc.card.hidden && !sc.live) { e.preventDefault(); scClose(); }
+        else if (e.key === 'Tab' && !sc.live) { const all = [...el.querySelectorAll('button, input')].filter((x) => x.offsetParent && !x.disabled), i = all.indexOf(root.activeElement), n = i + (e.shiftKey ? -1 : 1); if (n < 0 || n >= all.length) { e.preventDefault(); all[n < 0 ? all.length - 1 : 0].focus(); } }
+      });
+      scInput(); scMenus();
+      sc.ro = new ResizeObserver(() => { scFit(); scWant(400); }); sc.ro.observe(sc.stage);
+      const s = scSaved(), coarse = matchMedia('(pointer: coarse)').matches;
+      Object.assign(sc, { look: SC_LOOK[s.look] ? s.look : 'auto', fps: SC_MIN_FPS.includes(s.fps) ? s.fps : 120, swap: s.swap == null ? !scApple : !!s.swap, hands: true, pad: s.pad == null ? coarse && Math.min(innerWidth, innerHeight) < 600 : !!s.pad, sound: false, display: 0, zoom: 1, px: 0, py: 0, at: { x: 0.5, y: 0.5, on: false }, shapes: new Map(), shape: '', mods: 0, sticky: 0, clipSent: null, ready: null, locked: false, tries: 0, stats: { n: 0, bytes: 0, fps: 0, mbit: 0, rtt: 0, at: performance.now() } });
+      el.classList.toggle('touch', coarse); scMarks();
+    }
+    async function scOpen(mac, state) {
+      scClose(); clearInterval(sc.wait);
+      if (!window.isSecureContext || !crypto.subtle) no('This browser doesn’t allow encryption here. Chrome, Edge and Safari do, in the web app and in the downloaded file.');
+      sc.on = true; sc.mac = mac; sc.gen++; sc.pass = ''; scMake();
+      const gen = sc.gen;
+      sc.locked = !!(state && state.locked);
+      sc.key = await scKept(mac.id);
+      if (gen === sc.gen && sc.on) scPin();
+    }
+    // A card in the middle: it asks, waits or explains.
+    function scCard(o) {
+      const c = sc.card, q = (s) => c.querySelector(s);
+      c.hidden = !o; sc.submit = null; sc.input.value = ''; sc.form.classList.remove('busy');
+      if (!o) return;
+      q('.gsc-ic').innerHTML = o.busy ? '<i class="gsc-spin"></i>' : o.icon || SC_ICON.screen; q('h2').textContent = o.title; q('p').textContent = o.text || ''; q('p').hidden = !o.text; q('.gsc-err').textContent = o.err || '';
+      sc.input.hidden = !o.ask; q('.gsc-keep').hidden = !o.keep; if (o.ask) { sc.input.setAttribute('aria-label', o.ask); sc.input.placeholder = o.ask; sc.input.type = o.plain ? 'text' : 'password'; sc.input.inputMode = o.digits ? 'numeric' : 'text'; }
+      q('.no').textContent = o.no || 'Close'; const yes = q('.yes'); yes.hidden = !o.yes; yes.textContent = o.yes || '';
+      c.classList.toggle('low', !!o.low);
+      sc.submit = o.go || null;
+      (o.ask ? sc.input : o.yes ? yes : q('.no')).focus({ preventScroll: true });
+    }
+    const scBusy = (on, err) => { sc.form.classList.toggle('busy', on); sc.card.querySelector('.gsc-err').textContent = err || ''; if (err) { sc.input.value = ''; sc.input.focus(); } };
+    const scDevice = () => { try { return consoleDeviceId(); } catch (e) { return ''; } };
+    function scPin(err) {
+      scState('ask');
+      scCard({ icon: SC_ICON.lock, title: 'Your PIN', text: 'To see and use ' + sc.mac.name + '.', ask: 'PIN', yes: 'Connect', err, go: async () => {
+        const pin = sc.input.value, gen = sc.gen; if (!pin) return;
+        scBusy(true);
+        try {
+          const r = await api('/term/screen-ticket', { agent: sc.mac.id, verifier: await serverVerifier(st.user, pin), device: scDevice() }, 30000);
+          if (gen !== sc.gen || !sc.on) return;
+          sc.pass = r.pass; sc.ticket = r;
+          if (sc.key) scGo(r); else scKeyAsk();
+        } catch (e) { if (gen === sc.gen && sc.on) { const d = e.data || {}; if (d.pass) { sc.pass = d.pass; scLost(d.error); } else scBusy(false, (d.error && typeof d.error === 'string' && d.error) || e.message); } }
+      } });
+    }
+    function scKeyAsk(err) {
+      scState('ask');
+      scCard({ icon: SC_ICON.keys, title: 'The screen key', text: 'The 20 letters and numbers ' + sc.mac.name + ' showed when you set it up. In its Terminal, this shows them again: python3 ~/.saints-agent/saints-agent.py --screen key', ask: 'XXXX-XXXX-XXXX-XXXX-XXXX', plain: true, keep: true, yes: 'Connect', err, go: async () => {
+        const gen = sc.gen, keep = sc.card.querySelector('.gsc-keep input').checked;
+        if (!scWire.clean(sc.input.value)) { sc.card.querySelector('.gsc-err').textContent = 'That isn’t a whole screen key: 20 letters and numbers, without I, O, 0 and 1.'; return; }
+        scBusy(true);
+        const key = await scWire.keyOf(sc.input.value);
+        if (gen !== sc.gen || !sc.on) return;
+        sc.key = key; sc.keep = keep; sc.input.value = '';
+        scAgain(true);
+      } });
+    }
+    // A new ticket with the pass (each works once), then the connection.
+    async function scAgain(now) {
+      const gen = sc.gen;
+      if (now) scCard({ busy: true, title: 'Connecting to ' + sc.mac.name + '…', no: 'Cancel' });
+      try {
+        const r = await api('/term/screen-ticket', { agent: sc.mac.id, pass: sc.pass, device: scDevice() }, 20000);
+        if (gen !== sc.gen || !sc.on) return;
+        sc.pass = r.pass; scGo(r);
+      } catch (e) {
+        if (gen !== sc.gen || !sc.on) return;
+        const d = e.data || {};
+        if (d.pass) sc.pass = d.pass;
+        if (d.pin || e.status === 423 || e.status === 429) scPin(typeof d.error === 'string' ? d.error : ''); else if (e.status === 401 || e.status === 403) scOver(e.message); else scLost(typeof d.error === 'string' ? d.error : '');
+      }
+    }
+    function scGo(r) {
+      const gen = sc.gen; scHang();
+      scCard({ busy: true, title: 'Connecting to ' + sc.mac.name + '…', no: 'Cancel' });
+      const ws = sc.ws = new WebSocket(r.ws, ['saints-screen', r.ticket]); ws.binaryType = 'arraybuffer';
+      const mine = () => gen === sc.gen && sc.ws === ws;
+      const L = sc.link = scWire.link(sc.key, (d) => { if (ws.readyState === 1) ws.send(d); }, {
+        open: () => { if (!mine()) return; if (sc.keep) { sc.keep = false; scKeep(sc.mac.id, sc.key); } scStart(); },
+        said: (m) => { if (mine()) scSaid(m); }, video: (v) => { if (mine()) scVideo(v); }, picture: (p) => { if (mine()) scPicture(p); }, sound: (a) => { if (mine()) scHear(a); },
+        bad: (why) => {
+          if (!mine()) return;
+          scHang();
+          if (why === 'key') { sc.key = null; scKeep(sc.mac.id, null); scKeyAsk('That isn’t the screen key of this Mac.'); return; }
+          scOver(why === 'version' ? sc.mac.name + ' has another version of Saints Screen. In its Terminal, run the set-up again: ' + scSetup() : why === 'mac' ? 'What answered couldn’t prove that it’s ' + sc.mac.name + ', so nothing was sent to it.' : 'A message was changed on its way, so this ended the visit. Nothing you typed after that was sent.', 'Stopped for safety');
+        }
+      });
+      ws.onopen = () => { if (mine()) L.hello(); };
+      ws.onmessage = (e) => {
+        if (!mine() || typeof e.data === 'string') return;
+        const d = new Uint8Array(e.data); sc.stats.bytes += d.length;
+        if (d[0] === 4) { let m = {}; try { m = JSON.parse(new TextDecoder().decode(d.subarray(1))); } catch (x) { /* said below */ } scHang(); scOver(String(m.error || 'The Mac can’t show its screen right now.')); return; }
+        L.take(d);
+      };
+      ws.onclose = (e) => { if (mine()) scClosed(e.code, e.reason); };
+    }
+    // The link is up: what is wanted, and from now on how much has arrived.
+    async function scStart() {
+      const gen = sc.gen; let video = false, opus = false;
+      try { video = !!window.VideoDecoder && (await VideoDecoder.isConfigSupported({ codec: 'avc1.640033', optimizeForLatency: true })).supported; } catch (e) { /* pictures instead */ }
+      try { opus = !!window.AudioDecoder && (await AudioDecoder.isConfigSupported({ codec: 'opus', sampleRate: 48000, numberOfChannels: 2 })).supported; } catch (e) { /* plain sound */ }
+      if (gen !== sc.gen || !sc.link) return;
+      Object.assign(sc, { live: true, tries: 0, lostAt: 0, needKey: true, codec: video && !sc.noVideo ? 'h264' : 'jpeg', audio: opus ? 'opus' : 'pcm', told: -1 });
+      scState('on'); scCard(null);
+      const s = scSize(); sc.wanted = s;
+      scTell({ do: 'open', ...s, fps: sc.fps, codec: sc.codec, sound: sc.sound ? 1 : 0, audio: sc.audio, ...(sc.display ? { display: sc.display } : {}) });
+      clearInterval(sc.beat); sc.beat = setInterval(scBeat, 1000); scBeat(); scFocus(); scAwake();
+    }
+    const scTell = (o) => { if (sc.link && sc.live) sc.link.tell(o); };
+    function scBeat() {
+      const s = sc.stats, now = performance.now(), t = (now - s.at) / 1000;
+      if (t > 0.5) { s.fps = s.n / t; s.mbit = s.bytes * 8 / t / 1e6; s.n = 0; s.bytes = 0; s.at = now; }
+      if (sc.live) { sc.pingAt = sc.pingAt || new Map(); const n = (sc.pings = (sc.pings || 0) + 1); sc.pingAt.set(n, now); if (sc.pingAt.size > 20) sc.pingAt.clear(); scTell({ do: 'ping', n }); scArrived(true); }
+      sc.num.textContent = sc.live && sc.ready ? Math.round(s.fps) + ' fps · ' + (s.rtt ? Math.round(s.rtt) + ' ms · ' : '') + (s.mbit < 10 ? s.mbit.toFixed(1) : Math.round(s.mbit)) + ' Mb/s' : '';
+      if (sc.lostAt && now > sc.lostAt) { sc.lostAt = 0; scAgain(); }
+    }
+    // Says how far it has come: the Mac sends only as much as arrives. While the decoder is behind, it waits.
+    function scArrived(now) {
+      if (!sc.live || !sc.ws || sc.ws.readyState !== 1) return;
+      const t = performance.now(), n = sc.dec && sc.dec.decodeQueueSize > 3 ? sc.told : sc.link.got();
+      if (!now && (n === sc.told || t - sc.toldAt < 12)) { if (n !== sc.told && !sc.soon) sc.soon = setTimeout(() => { sc.soon = 0; scArrived(); }, 12); return; }
+      if (n < 0) return;
+      sc.told = n; sc.toldAt = t;
+      const d = new DataView(new ArrayBuffer(12)); d.setUint8(0, 3); d.setBigUint64(1, BigInt(n)); d.setUint16(9, SC_LOOK[sc.look][3]); d.setUint8(11, sc.look === 'saver' ? Math.min(30, sc.fps) : sc.fps);
+      sc.ws.send(d.buffer);
+    }
+
+    // -- the picture --
+    const scSize = () => { const r = sc.stage.getBoundingClientRect(), k = (window.devicePixelRatio || 1) * (sc.el.classList.contains('touch') ? 1.5 : 1), l = SC_LOOK[sc.look], up = sc.look === 'sharp' ? 99 : 1; return { w: Math.round(Math.max(640, Math.min(l[1], r.width * k * up))), h: Math.round(Math.max(400, Math.min(l[2], r.height * k * up))) }; };
+    function scWant(wait) {
+      clearTimeout(sc.wantT);
+      sc.wantT = setTimeout(() => {
+        if (!sc.live) return;
+        const s = scSize(), o = sc.wanted || {};
+        if (wait && o.w && Math.abs(s.w - o.w) < o.w * 0.12 && Math.abs(s.h - o.h) < o.h * 0.12) return;
+        sc.wanted = s; scTell({ do: 'want', ...s, fps: sc.look === 'saver' ? Math.min(30, sc.fps) : sc.fps, codec: sc.codec, sound: sc.sound ? 1 : 0, audio: sc.audio, ...(sc.display ? { display: sc.display } : {}) });
+      }, wait || 0);
+    }
+    function scVideo(v) {
+      if (v.key) {
+        const data = scWire.promptly(v.data), codec = scWire.codec(data) || 'avc1.640033';
+        if (!sc.dec || sc.dec.state !== 'configured' || sc.decFor !== codec + v.w + 'x' + v.h) {
+          if (sc.dec && sc.dec.state !== 'closed') sc.dec.close();
+          const dec = sc.dec = new VideoDecoder({ output: (f) => { if (sc.dec === dec) scDraw(f, f.displayWidth, f.displayHeight); f.close(); scArrived(); }, error: (e) => { if (sc.dec === dec) scBroke(e); } });
+          try { dec.configure({ codec, optimizeForLatency: true }); } catch (e) { scBroke(e); return; }
+          sc.decFor = codec + v.w + 'x' + v.h;
+        }
+        v.data = data; sc.needKey = false;
+      } else if (sc.needKey || !sc.dec || sc.dec.state !== 'configured') { scArrived(); scKeyFrame(); return; }
+      try { sc.dec.decode(new EncodedVideoChunk({ type: v.key ? 'key' : 'delta', timestamp: v.at * 1000, data: v.data })); } catch (e) { scBroke(e); }
+      scArrived();
+    }
+    function scKeyFrame() { const t = performance.now(); if (t - (sc.keyAt || 0) > 800) { sc.keyAt = t; scTell({ do: 'key' }); } }
+    // The decoder gave up: a fresh start; the third time in a minute, pictures instead of video.
+    function scBroke(e) {
+      console.warn('screen', e); sc.dec = null; sc.needKey = true;
+      sc.broke = (sc.broke || []).filter((t) => Date.now() - t < 60000); sc.broke.push(Date.now());
+      if (sc.broke.length > 2) { sc.noVideo = true; sc.codec = 'jpeg'; scWant(0); } else scKeyFrame();
+    }
+    async function scPicture(p) {
+      const gen = sc.gen;
+      sc.picT = (sc.picT || Promise.resolve()).then(async () => { const b = await createImageBitmap(new Blob([p.data], { type: 'image/jpeg' })); if (gen === sc.gen) scDraw(b, p.w, p.h, p); b.close(); }).catch(() => scKeyFrame()).then(() => scArrived());
+    }
+    function scDraw(f, w, h, part) {
+      if (sc.cv.width !== w || sc.cv.height !== h) { sc.cv.width = w; sc.cv.height = h; scFit(); }
+      if (part) sc.ctx.drawImage(f, part.x, part.y, part.rw, part.rh); else sc.ctx.drawImage(f, 0, 0);
+      sc.stats.n++; sc.drawn = true;
+    }
+    // Where the picture is: as big as fits, times the zoom.
+    function scFit() {
+      if (!sc.stage) return;
+      const r = sc.stage.getBoundingClientRect(), w = sc.cv.width, h = sc.cv.height, k = Math.min(r.width / w, r.height / h) || 1;
+      Object.assign(sc, { box: r, w0: w * k, h0: h * k });
+      const W = sc.w0 * sc.zoom, H = sc.h0 * sc.zoom;
+      sc.px = W <= r.width ? (r.width - W) / 2 : Math.max(r.width - W, Math.min(0, sc.px)); sc.py = H <= r.height ? (r.height - H) / 2 : Math.max(r.height - H, Math.min(0, sc.py));
+      sc.view.style.cssText = `width:${sc.w0}px;height:${sc.h0}px;transform:translate(${sc.px}px,${sc.py}px) scale(${sc.zoom})`;
+      scPtr();
+    }
+    const scSpot = (e) => ({ x: Math.max(0, Math.min(1, (e.clientX - sc.box.left - sc.px) / (sc.w0 * sc.zoom))), y: Math.max(0, Math.min(1, (e.clientY - sc.box.top - sc.py) / (sc.h0 * sc.zoom))) });
+    function scZoom(z, cx, cy) {
+      z = Math.max(1, Math.min(6, z)); const k = z / sc.zoom;
+      sc.px = cx - (cx - sc.px) * k; sc.py = cy - (cy - sc.py) * k; sc.zoom = z; scFit();
+    }
+    // The pointer: the browser's own in the Mac's shape while a mouse here moves it, else a drawn one.
+    function scPtr() {
+      const s = sc.shapes.get(sc.shape), a = sc.at, show = a.on && sc.ready && !(sc.hands && sc.mouse);
+      sc.ptr.hidden = !show;
+      if (show) { sc.ptr.style.transform = `translate(${sc.px + a.x * sc.w0 * sc.zoom - (s ? s.x : 0)}px,${sc.py + a.y * sc.h0 * sc.zoom - (s ? s.y : 0)}px)`; if (s && sc.ptr.dataset.id !== sc.shape) { sc.ptr.dataset.id = sc.shape; sc.ptr.style.cssText += `;width:${s.w}px;height:${s.h}px;background-image:url(${s.url})`; } }
+      const cur = !sc.live || !sc.hands ? '' : s && s.w <= 64 && s.h <= 64 ? `image-set(url(${s.url}) ${s.k}x) ${s.x} ${s.y}, default` : 'default';
+      if (sc.cur !== cur) { sc.cur = cur; sc.stage.style.cursor = cur; }
+    }
+    function scSaid(m) {
+      if (m.t === 'ready') {
+        sc.ready = m; sc.locked = m.locked; sc.display = m.display;
+        if (!m.control) scSay('You can look, but macOS doesn’t let Saints Screen use the mouse and the keyboard yet: on the Mac, System Settings → Privacy & Security → Accessibility, turn on Saints Screen.'); else scSay('');
+        scMarks(); scLocked();
+      } else if (m.t === 'locked') { sc.locked = m.on; scLocked(); } else if (m.t === 'unlock') { if (m.ok) { sc.locked = false; scLocked(); } else if (!sc.card.hidden) scBusy(false, 'The Mac is still locked. Was that its password?'); }
+      else if (m.t === 'at') { sc.at = { x: m.x, y: m.y, on: m.on }; sc.mouse = false; scPtr(); }
+      else if (m.t === 'shape') { if (m.png && /^[\w+/=]+$/.test(m.png)) { const url = 'data:image/png;base64,' + m.png, i = new Image(), s = { url, w: +m.w, h: +m.h, x: Math.round(+m.x), y: Math.round(+m.y), k: 1 }; i.onload = () => { s.k = Math.max(1, Math.round(i.naturalWidth / s.w * 10) / 10); scPtr(); }; i.src = url; sc.shapes.set(m.id, s); } sc.shape = m.id; scPtr(); }
+      else if (m.t === 'pong') { const t = sc.pingAt && sc.pingAt.get(m.n); if (t) { sc.stats.rtt = performance.now() - t; sc.pingAt.delete(m.n); } sc.stats.mac = m; }
+      else if (m.t === 'clip') scClip(m);
+      else if (m.t === 'say') { if (m.need === 'jpeg') { sc.noVideo = true; sc.codec = 'jpeg'; scWant(0); } else scSay(String(m.text || '') + (m.code ? ' (' + m.code + ')' : '')); }
+      else if (m.t === 'end') sc.ended = m.why;
+    }
+    // Locked: a field for the Mac's password. The picture shows its lock screen; typing and pressing there works as well.
+    function scLocked() {
+      sc.el.dataset.locked = String(!!sc.locked); scMarks();
+      if (!sc.locked) { if (sc.card.classList.contains('low')) { scCard(null); scFocus(); } return; }
+      if (!sc.ready || !sc.ready.control || !sc.live) return;
+      scCard({ low: true, icon: SC_ICON.lock, title: sc.mac.name + ' is locked', text: 'Your Mac’s password, typed in for you. It goes straight to the Mac, encrypted, and isn’t kept.', ask: 'Mac password', yes: 'Unlock', no: 'Hide', go: () => { const s = sc.input.value; if (!s) return; scBusy(true); sc.input.value = ''; scTell({ do: 'unlock', s }); } });
+      sc.card.querySelector('.no').focus && sc.input.focus({ preventScroll: true });
+    }
+
+    // -- ending, and coming back --
+    function scHang() {
+      sc.live = false; clearTimeout(sc.soon); sc.soon = 0;
+      const ws = sc.ws, L = sc.link; sc.ws = sc.link = null;
+      if (L) L.end();
+      if (ws) { ws.onclose = ws.onmessage = ws.onopen = null; try { ws.close(1000); } catch (e) { /* closed */ } }
+      if (sc.dec && sc.dec.state !== 'closed') sc.dec.close(); sc.dec = null; sc.needKey = true; sc.told = -1; if (sc.pingAt) sc.pingAt.clear();
+      scPtr();
+    }
+    const SC_ENDS = { idle: 'Nothing was pressed for half an hour, so the Mac ended it.', stopped: 'Someone at the Mac pressed Stop.', off: 'Someone at the Mac pressed “Stop, and keep it off”. In its Terminal, this turns it on again: python3 ~/.saints-agent/saints-agent.py --screen on', elsewhere: 'It was opened somewhere else. Only one can look at a time.' };
+    function scClosed(code, why) {
+      const end = sc.ended || (code === 4000 ? 'elsewhere' : ''); sc.ended = '';
+      scHang();
+      if (SC_ENDS[end]) { scOver(SC_ENDS[end]); return; }
+      if (code === 4001) { scOver('This Mac was removed from your computers.'); return; }
+      if (code === 4003) { scOver('This sign-in has ended. Sign in again.'); return; }
+      if (code === 4008 && why === 'long') { scPin('That was 12 hours. Type your PIN to go on.'); return; }
+      if (code === 1008) { scOver('The relay ended it: ' + (why || 'something in between wasn’t right') + '.'); return; }
+      scLost(code === 1013 && why !== 'offline' ? why : '');
+    }
+    function scLost(why) {
+      scState('lost'); sc.tries++;
+      if (sc.tries > 12) { scOver(why || sc.mac.name + ' can’t be reached: it’s off, asleep, or has no internet.'); return; }
+      const wait = Math.min(15000, 500 * 2 ** Math.min(5, sc.tries - 1)); sc.lostAt = performance.now() + wait;
+      clearInterval(sc.beat); sc.beat = setInterval(scBeat, 250);
+      scCard({ busy: true, title: 'The connection broke', text: (why ? why + ' ' : '') + 'Trying again…', no: 'Close' });
+    }
+    function scOver(text, title) { scHang(); clearInterval(sc.beat); scState('over'); scCard({ icon: SC_ICON.screen, title: title || 'Not connected', text, yes: 'Connect again', go: () => { sc.tries = 0; if (sc.pass) scAgain(true); else scPin(); } }); }
+    function scState(s) { sc.el.dataset.state = s; scMarks(); if (s !== 'on') scMenu(null); }
+    function scClose() {
+      if (!sc.on) return;
+      const had = sc.pass;
+      if (sc.live && sc.link) { const ws = sc.ws, L = sc.link; sc.ws.onclose = null; L.tell({ do: 'bye' }).then(() => setTimeout(() => { try { ws.close(1000); } catch (e) { /* closed */ } L.end(); }, 400)); sc.ws = sc.link = null; }
+      sc.on = false; sc.gen++; scHang();
+      clearInterval(sc.beat); clearTimeout(sc.wantT); if (sc.ro) sc.ro.disconnect();
+      if (sc.player) { sc.player.close(); sc.player = null; }
+      if (sc.wake) { sc.wake.release().catch(() => {}); sc.wake = null; }
+      if (document.fullscreenElement === host) document.exitFullscreen().catch(() => {});
+      sc.el.remove(); Object.assign(sc, { el: null, key: null, pass: '', ready: null, stage: null, shapes: new Map(), clipSent: null, noVideo: false, mac: null });
+      if (had) api('/term/screen-leave', {}).catch(() => {});
+      if (!box.hidden) (matchMedia('(pointer: coarse)').matches ? box : inp).focus();
+    }
+    async function scAwake() { try { if (navigator.wakeLock && !sc.wake && document.visibilityState === 'visible') { const w = sc.wake = await navigator.wakeLock.request('screen'); w.addEventListener('release', () => { if (sc.wake === w) sc.wake = null; }); } } catch (e) { /* not here */ } }
+    const scSeen = () => { if (!sc.on) return; const hid = document.visibilityState === 'hidden'; if (hid) scFree(); scTell({ do: 'want', hidden: hid ? 1 : 0 }); if (!hid) { scArrived(true); scAwake(); } };
+    document.addEventListener('visibilitychange', scSeen); gpaCleanups.push(() => { document.removeEventListener('visibilitychange', scSeen); scClose(); clearInterval(sc.wait); });
+    onWin('blur', () => { if (sc.on) scFree(); }); onWin('pagehide', () => { if (sc.live) scTell({ do: 'bye' }); });
+    onWin('resize', () => { if (sc.on) { scFit(); } });
+
+    // A line over the picture, with a button when there's something to do.
+    function scSay(text, label, fn) {
+      if (!sc.sayEl) return;
+      clearTimeout(sc.sayT); sc.sayEl.hidden = !text; sc.sayEl.firstElementChild.textContent = text; const b = sc.sayEl.lastElementChild; b.hidden = !text; b.textContent = label || 'OK'; sc.sayDo = fn || null;
+      if (text && !label) sc.sayT = setTimeout(() => scSay(''), 9000);
+    }
+
+    // -- sound --
+    function scHear(a) {
+      if (!sc.sound || !sc.player) return;
+      if (!a.opus) { a.packets.forEach((p) => { const n = p.length >> 1, v = new DataView(p.buffer, p.byteOffset, n * 2), b = sc.player.createBuffer(1, n, 24000), c = b.getChannelData(0); for (let i = 0; i < n; i++) c[i] = v.getInt16(2 * i, true) / 32768; scPlay(b); }); return; }
+      if (!sc.adec || sc.adec.state !== 'configured') {
+        sc.adec = new AudioDecoder({ error: (e) => { console.warn('screen sound', e); sc.adec = null; }, output: (d) => { if (sc.player) { const b = sc.player.createBuffer(d.numberOfChannels, d.numberOfFrames, d.sampleRate); for (let c = 0; c < d.numberOfChannels; c++) d.copyTo(b.getChannelData(c), { planeIndex: c, format: 'f32-planar' }); scPlay(b); } d.close(); } });
+        sc.adec.configure({ codec: 'opus', sampleRate: 48000, numberOfChannels: 2 }); sc.apts = 0;
+      }
+      a.packets.forEach((p) => { sc.adec.decode(new EncodedAudioChunk({ type: 'key', timestamp: sc.apts, data: p })); sc.apts += 20000; });
+    }
+    // One after the other, a little behind; further behind than a quarter second, it catches up.
+    function scPlay(b) {
+      const c = sc.player, now = c.currentTime;
+      if (!(sc.next > now)) sc.next = now + 0.05; else if (sc.next > now + 0.25) return;
+      const s = c.createBufferSource(); s.buffer = b; s.connect(c.destination); s.start(sc.next); sc.next += b.duration; sc.played = (sc.played || 0) + 1;
+    }
+    function scSound(on) {
+      sc.sound = on;
+      if (on && !sc.player) { sc.player = new (window.AudioContext || window.webkitAudioContext)({ latencyHint: 'interactive' }); sc.next = 0; }
+      if (sc.player) (on ? sc.player.resume() : sc.player.suspend()).catch(() => {});
+      scTell({ do: 'want', sound: on ? 1 : 0, audio: sc.audio }); scMarks();
+    }
+
+    // -- the clipboard: only when asked --
+    const scLike = (a, b) => a != null && b != null && a.replace(/\r\n/g, '\n') === b.replace(/\r\n/g, '\n');
+    async function scClip(m) {
+      const asked = sc.clipAsked; sc.clipAsked = false;
+      if (m.none || !m.s) { if (asked) scSay('There’s no text on the Mac’s clipboard.'); return; }
+      sc.clipSent = m.s;
+      if (await tmCopyHere(m.s)) { if (asked) scSay('Copied from the Mac.'); return; }
+      scSay('The Mac copied ' + many(m.s.length, 'character') + '.', 'Copy to this device', () => { tmCopyHere(m.s).then((ok) => { if (!ok) scSay('The browser didn’t allow copying.'); scFocus(); }); });
+    }
+    const tmCopyHere = async (t) => { try { await navigator.clipboard.writeText(t); return true; } catch (e) { return false; } };
+    // What this device copied goes along with ⌘V, unless the Mac has it or copied something since.
+    function scPaste(text) {
+      const code = SC_CODE.KeyV;
+      if (text && !scLike(text, sc.clipSent)) { const s = text.slice(0, 200000); sc.clipSent = s; scTell({ do: 'paste', s, press: 1 }); return; }
+      scTell({ do: 'k', c: code, on: 1, m: 8 }); scTell({ do: 'k', c: code, on: 0, m: 8 }); scTell({ do: 'm', m: sc.mods });
+    }
+    async function scPasteAsk() {
+      try { const t = await navigator.clipboard.readText(); if (t) { sc.clipSent = null; scPaste(t); } else scSay('There’s no text on this device’s clipboard.'); } catch (e) { scSay(scApple || sc.el.classList.contains('touch') ? 'The browser didn’t let this read the clipboard.' : 'The browser didn’t let this read the clipboard. Ctrl+V in the picture works without asking.'); }
+      scFocus();
+    }
+
+    // -- keys --
+    const SC_CODE = {};
+    ('KeyA KeyS KeyD KeyF KeyH KeyG KeyZ KeyX KeyC KeyV IntlBackslash KeyB KeyQ KeyW KeyE KeyR KeyY KeyT Digit1 Digit2 Digit3 Digit4 Digit6 Digit5 Equal Digit9 Digit7 Minus Digit8 Digit0 BracketRight KeyO KeyU BracketLeft KeyI KeyP Enter KeyL KeyJ Quote KeyK Semicolon Backslash Comma Slash KeyN KeyM Period Tab Space Backquote Backspace').split(' ').forEach((k, i) => { SC_CODE[k] = i; });
+    Object.assign(SC_CODE, { Escape: 53, F17: 64, NumpadDecimal: 65, NumpadMultiply: 67, NumpadAdd: 69, NumLock: 71, NumpadDivide: 75, NumpadEnter: 76, NumpadSubtract: 78, F18: 79, F19: 80, NumpadEqual: 81, Numpad0: 82, Numpad1: 83, Numpad2: 84, Numpad3: 85, Numpad4: 86, Numpad5: 87, Numpad6: 88, Numpad7: 89, F20: 90, Numpad8: 91, Numpad9: 92, IntlYen: 93, IntlRo: 94, NumpadComma: 95,
+      F5: 96, F6: 97, F7: 98, F3: 99, F8: 100, F9: 101, Lang2: 102, F11: 103, Lang1: 104, F13: 105, F16: 106, F14: 107, F10: 109, ContextMenu: 110, F12: 111, F15: 113, Insert: 114, Home: 115, PageUp: 116, Delete: 117, F4: 118, End: 119, F2: 120, PageDown: 121, F1: 122, ArrowLeft: 123, ArrowRight: 124, ArrowDown: 125, ArrowUp: 126 });
+    const SC_MEDIA = { AudioVolumeUp: 0, AudioVolumeDown: 1, AudioVolumeMute: 7, MediaPlayPause: 16, MediaTrackNext: 17, MediaTrackPrevious: 18 };
+    const SC_MOD = /^(Shift|Control|Alt|Meta|OS|AltGraph)$/;
+    // Which keys are held, as the Mac's: 1 ⇧, 2 ⌃, 4 ⌥, 8 ⌘. On a keyboard without ⌘, Ctrl is ⌘ and the Windows or search key ⌃ (Picture menu).
+    const scMods = (e) => { const gr = e.getModifierState && e.getModifierState('AltGraph'), c = e.ctrlKey && !gr, s = sc.swap; return (e.shiftKey ? 1 : 0) | ((s ? e.metaKey : c) ? 2 : 0) | (e.altKey && !gr ? 4 : 0) | ((s ? c : e.metaKey) ? 8 : 0) | sc.sticky; };
+    function scKey(e, on) {
+      if (!sc.live || !sc.hands || e.isComposing || e.keyCode === 229) return;
+      const m = scMods(e);
+      if (SC_MOD.test(e.key)) { e.preventDefault(); if (sc.mods !== m) { sc.mods = m; scTell({ do: 'm', m }); } return; }
+      if (e.key === 'CapsLock') return;   // (the letters come as they're typed)
+      // The browser's own paste, so it needs no permission: scInput.
+      if (m === 8 && e.code === 'KeyV') { sc.mods = m; return; }
+      e.preventDefault(); sc.mods = m;
+      if (SC_MEDIA[e.key] != null) { if (on) scTell({ do: 'media', k: SC_MEDIA[e.key] }); return; }
+      const moved = /^(Home|End|PageUp|PageDown|Delete|Insert|Arrow\w+)$/.test(e.key) ? SC_CODE[e.key] : undefined, one = [...e.key].length === 1, c = moved != null ? moved : SC_CODE[e.code];
+      if (c == null) { if (on && one && !(m & 10)) scTell({ do: 'text', s: e.key }); return; }
+      // The character this keyboard gives, in case the Mac has another layout. With ⌥ on a keyboard that isn't Apple's, the Mac finds its own.
+      const u = one && !(m & 10) && (scApple || !(m & 4)) ? { u: e.key } : {};
+      scTell({ do: 'k', c, on: on ? 1 : 0, m, ...(e.repeat ? { r: 1 } : {}), ...u });
+      if (on && scApple && e.metaKey) scTell({ do: 'k', c, on: 0, m });   // (macOS doesn't tell a page when a key is let go with ⌘ held)
+      if (on && m === 8 && (e.code === 'KeyC' || e.code === 'KeyX')) scTell({ do: 'clip' });
+      if (sc.sticky && on) scStick(0);
+    }
+    // A key from the menu or the bar: [code, modifiers]
+    const scPress = (c, m) => { scTell({ do: 'k', c, on: 1, m: m || 0 }); scTell({ do: 'k', c, on: 0, m: m || 0 }); scTell({ do: 'm', m: 0 }); };
+    function scStick(m) { sc.sticky = m; sc.keysEl.querySelectorAll('[data-m]').forEach((b) => b.setAttribute('aria-pressed', String(!!(m & +b.dataset.m)))); if (!m) scTell({ do: 'm', m: 0 }); }
+    function scFree() { sc.mods = 0; if (sc.sticky) scStick(0); scTell({ do: 'free' }); }
+    function scFocus() { if (sc.ta && sc.card.hidden && sc.menu.hidden) { if (sc.el.classList.contains('touch') && !sc.typing) sc.el.focus({ preventScroll: true }); else sc.ta.focus({ preventScroll: true }); } }
+    const scChar = (ch) => { const k = /^[a-z]$/i.test(ch) ? 'Key' + ch.toUpperCase() : /^\d$/.test(ch) ? 'Digit' + ch : { ' ': 'Space', ',': 'Comma', '.': 'Period', '/': 'Slash', '-': 'Minus', '=': 'Equal', ';': 'Semicolon', '[': 'BracketLeft', ']': 'BracketRight', '`': 'Backquote', '\\': 'Backslash', "'": 'Quote' }[ch]; return k ? SC_CODE[k] : null; };
+
+    function scInput() {
+      const ta = sc.ta, stage = sc.stage;
+      ta.addEventListener('keydown', (e) => scKey(e, true)); ta.addEventListener('keyup', (e) => scKey(e, false));
+      // A phone's keyboard says what was written, not which key: two characters stay in the field, so that deleting is noticed.
+      const fill = () => { ta.value = '  '; try { ta.setSelectionRange(2, 2); } catch (e) { /* hidden */ } }; fill();
+      let writing = '';
+      ta.addEventListener('beforeinput', (e) => {
+        if (!sc.live || !sc.hands) { e.preventDefault(); return; }
+        const t = e.inputType;
+        if (t === 'insertFromPaste') return;
+        if (t === 'insertCompositionText') return;
+        e.preventDefault();
+        if (/^delete/.test(t)) scPress(t === 'deleteContentForward' ? SC_CODE.Delete : SC_CODE.Backspace, sc.sticky | (/Word/.test(t) ? 4 : 0)); else if (t === 'insertLineBreak' || t === 'insertParagraph') scPress(SC_CODE.Enter, sc.sticky); else if (e.data) scWrite(e.data);
+        if (sc.sticky) scStick(0);
+      });
+      ta.addEventListener('compositionupdate', (e) => { writing = e.data; });
+      ta.addEventListener('compositionend', (e) => { const s = e.data || writing; writing = ''; if (s) scWrite(s); fill(); });
+      ta.addEventListener('input', (e) => { if (!e.isComposing) fill(); });
+      ta.addEventListener('paste', (e) => { e.preventDefault(); if (sc.live && sc.hands) scPaste(e.clipboardData ? e.clipboardData.getData('text/plain') : ''); });
+      ta.addEventListener('blur', () => { if (sc.live) scFree(); });
+      function scWrite(s) { const c = [...s].length === 1 && sc.sticky ? scChar(s) : null; if (c != null) scPress(c, sc.sticky); else scTell({ do: 'text', s }); }
+
+      // The mouse. Its moves go out once for each picture of this screen.
+      let clicks = { n: 0, t: 0, b: -1, x: 0, y: 0 }, moved = null, raf = 0, wheel = null;
+      const flush = () => { raf = 0; if (wheel) { scTell(wheel); wheel = null; } if (moved) { sc.at = { ...moved, on: true }; scTell({ do: 'move', ...moved }); moved = null; } };
+      const soon = () => { if (!raf) raf = requestAnimationFrame(flush); };
+      const count = (b, e) => { const t = performance.now(), again = clicks.b === b && t - clicks.t < 500 && Math.hypot(e.clientX - clicks.x, e.clientY - clicks.y) < 6; clicks = { n: again ? Math.min(3, clicks.n + 1) : 1, t, b, x: e.clientX, y: e.clientY }; return clicks.n; };
+      const B = [0, 2, 1, 3, 4], ok = () => sc.live && sc.hands;
+      const press = (on, b, at, n, m) => { if (raf) { cancelAnimationFrame(raf); flush(); } scTell({ do: on ? 'down' : 'up', b, n, ...at, m }); sc.at = { ...at, on: true }; };
+      stage.addEventListener('pointerdown', (e) => {
+        if (e.pointerType === 'touch') { scTouch(e, 'down'); return; }
+        e.preventDefault(); scMenu(null); sc.el.classList.remove('show'); scFocus();
+        if (!ok()) return;
+        try { stage.setPointerCapture(e.pointerId); } catch (x) { /* gone */ }
+        sc.mouse = true; scPtr(); press(true, B[e.button] || 0, scSpot(e), count(e.button, e), scMods(e));
+      });
+      stage.addEventListener('pointermove', (e) => {
+        if (e.pointerType === 'touch') { scTouch(e, 'move'); return; }
+        if (!ok()) return;
+        if (e.button >= 0) { const on = !!(e.buttons & [1, 4, 2, 8, 16][e.button]); press(on, B[e.button] || 0, scSpot(e), on ? count(e.button, e) : clicks.n || 1, scMods(e)); return; }   // (a second button while one is held comes as a move)
+        if (!sc.mouse) { sc.mouse = true; scPtr(); }
+        moved = scSpot(e); soon();
+      });
+      const up = (e) => { if (e.pointerType === 'touch') { scTouch(e, e.type === 'pointerup' ? 'up' : 'cancel'); return; } if (ok()) press(false, B[e.button] || 0, scSpot(e), clicks.n || 1, scMods(e)); };
+      stage.addEventListener('pointerup', up); stage.addEventListener('pointercancel', up);
+      stage.addEventListener('contextmenu', (e) => e.preventDefault()); stage.addEventListener('auxclick', (e) => e.preventDefault()); stage.addEventListener('mousedown', (e) => e.preventDefault()); stage.addEventListener('dragstart', (e) => e.preventDefault());
+      stage.addEventListener('wheel', (e) => {
+        e.preventDefault();
+        if (e.ctrlKey && !sc.mods) { scZoom(sc.zoom * Math.exp(-e.deltaY / 120), e.clientX - sc.box.left, e.clientY - sc.box.top); return; }   // (pinching on a trackpad)
+        if (!ok()) return;
+        const k = e.deltaMode === 1 ? 18 : e.deltaMode === 2 ? sc.box.height : 1; wheel = wheel || { do: 'wheel', dx: 0, dy: 0, m: scMods(e) }; wheel.dx += e.deltaX * k; wheel.dy += e.deltaY * k; soon();
+      }, { passive: false });
+
+      // Fingers. Trackpad: one moves the pointer, a tap clicks, tap and hold drags. Direct: it presses where it touches.
+      // Both: two scroll, pinch zooms, a tap with two or a long press is the right button.
+      const f = new Map(); let g = null;
+      const mid = () => { const a = [...f.values()]; return a.length < 2 ? a[0] : { x: (a[0].x + a[1].x) / 2, y: (a[0].y + a[1].y) / 2, d: Math.hypot(a[0].x - a[1].x, a[0].y - a[1].y) }; };
+      const click = (b, n, at) => { press(true, b, at, n, sc.sticky); press(false, b, at, n, sc.sticky); if (sc.sticky) scStick(0); scPtr(); };
+      const follow = () => { if (sc.zoom <= 1) return; const X = sc.px + sc.at.x * sc.w0 * sc.zoom, Y = sc.py + sc.at.y * sc.h0 * sc.zoom, M = 60; sc.px += X < M ? M - X : X > sc.box.width - M ? sc.box.width - M - X : 0; sc.py += Y < M ? M - Y : Y > sc.box.height - M ? sc.box.height - M - Y : 0; scFit(); };
+      let tapAt = 0;
+      function scTouch(e, what) {
+        const p = { x: e.clientX - sc.box.left, y: e.clientY - sc.box.top, clientX: e.clientX, clientY: e.clientY };
+        if (what === 'down') {
+          e.preventDefault(); scMenu(null); sc.el.classList.remove('show'); sc.mouse = false; f.set(e.pointerId, p); try { stage.setPointerCapture(e.pointerId); } catch (x) { /* gone */ }
+          if (f.size === 1) {
+            g = { t: performance.now(), x: p.x, y: p.y, at: scSpot(p), kind: '', again: performance.now() - tapAt < 300 };
+            clearTimeout(g.hold); const mine = g; g.hold = setTimeout(() => { if (g === mine && !g.kind && ok()) { g.kind = 'held'; click(1, 1, sc.pad ? sc.at : g.at); if (navigator.vibrate) navigator.vibrate(12); } }, 520);
+          } else if (g && f.size === 2) { clearTimeout(g.hold); if (g.kind === 'drag') press(false, 0, sc.at, 1, sc.sticky); g.kind = 'two'; g.two = { ...mid(), z: sc.zoom, t: performance.now(), how: '' }; }
+          return;
+        }
+        const was = f.get(e.pointerId); if (!was || !g) return;
+        if (what === 'move') {
+          f.set(e.pointerId, p);
+          if (g.kind === 'two' && f.size === 2) {
+            const m = mid(), w = g.two;
+            if (!w.how && Math.abs(m.d - w.d) > 24) w.how = 'zoom'; else if (!w.how && Math.hypot(m.x - w.x, m.y - w.y) > 9) w.how = 'scroll';
+            if (w.how === 'zoom') { scZoom(w.z * m.d / w.d, m.x, m.y); sc.px += m.x - (w.lx == null ? m.x : w.lx); sc.py += m.y - (w.ly == null ? m.y : w.ly); scFit(); } else if (w.how === 'scroll' && ok()) { if (w.lx == null && !sc.pad) { moved = scSpot({ clientX: m.x + sc.box.left, clientY: m.y + sc.box.top }); } wheel = wheel || { do: 'wheel', dx: 0, dy: 0, m: sc.sticky }; wheel.dx -= (m.x - (w.lx == null ? w.x : w.lx)) * 1.6; wheel.dy -= (m.y - (w.ly == null ? w.y : w.ly)) * 1.6; soon(); }
+            w.lx = m.x; w.ly = m.y; return;
+          }
+          if (g.kind === 'held' || g.kind === 'two' || !ok()) return;
+          if (!g.kind && Math.hypot(p.x - g.x, p.y - g.y) > 8) { clearTimeout(g.hold); g.kind = sc.pad && !g.again ? 'move' : 'drag'; if (g.kind === 'drag') { const at = sc.pad ? { x: sc.at.x, y: sc.at.y } : g.at; press(true, 0, at, 1, sc.sticky); } }
+          if (!g.kind) return;
+          if (sc.pad) { const dx = p.x - was.x, dy = p.y - was.y, k = (1 + Math.min(1.8, Math.hypot(dx, dy) / 14)) * 1.25; moved = { x: Math.max(0, Math.min(1, sc.at.x + dx * k / (sc.w0 * sc.zoom))), y: Math.max(0, Math.min(1, sc.at.y + dy * k / (sc.h0 * sc.zoom))) }; sc.at = { ...moved, on: true }; follow(); } else { moved = scSpot(p); sc.at = { ...moved, on: true }; }
+          scPtr(); soon(); return;
+        }
+        f.delete(e.pointerId); clearTimeout(g.hold);
+        if (what === 'up' && ok()) {
+          if (g.kind === 'drag') press(false, 0, { x: sc.at.x, y: sc.at.y }, 1, sc.sticky);
+          else if (!g.kind) { const now = performance.now(); click(0, g.again ? 2 : 1, sc.pad ? { x: sc.at.x, y: sc.at.y } : g.at); tapAt = now; }
+          else if (g.kind === 'two' && f.size === 1 && !g.two.how && performance.now() - g.two.t < 350) click(1, 1, sc.pad ? { x: sc.at.x, y: sc.at.y } : scSpot({ clientX: g.two.x + sc.box.left, clientY: g.two.y + sc.box.top }));
+        } else if (g.kind === 'drag') press(false, 0, { x: sc.at.x, y: sc.at.y }, 1, 0);
+        if (!f.size) g = null; else if (g.kind !== 'two') g.kind = 'held'; else g.two.how = 'done';
+      }
+      stage.addEventListener('touchstart', (e) => e.preventDefault(), { passive: false });
+      // The bar of keys a phone's keyboard doesn't have.
+      const K = [['esc', 53], ['tab', 48], ['⌘', 0, 8], ['⌥', 0, 4], ['⌃', 0, 2], ['⇧', 0, 1], ['←', 123], ['↓', 125], ['↑', 126], ['→', 124], ['⌫', 51], ['⏎', 36]], N = { '⌘': 'Command', '⌥': 'Option', '⌃': 'Control', '⇧': 'Shift', '←': 'Left', '→': 'Right', '↑': 'Up', '↓': 'Down', '⌫': 'Delete', '⏎': 'Return' };
+      K.forEach(([t, c, m]) => { const b = spEl('button', '', t); b.type = 'button'; if (N[t]) b.setAttribute('aria-label', N[t]); if (m) { b.dataset.m = m; b.setAttribute('aria-pressed', 'false'); } b.addEventListener('pointerdown', (e) => e.preventDefault()); b.addEventListener('mousedown', (e) => e.preventDefault()); b.addEventListener('click', () => { if (m) scStick(sc.sticky ^ m); else { scPress(c, sc.sticky); if (sc.sticky) scStick(0); } }); sc.keysEl.appendChild(b); });
+      if (window.visualViewport) { const fit = () => { if (sc.el) sc.el.style.height = sc.typing ? window.visualViewport.height + 'px' : ''; }; window.visualViewport.addEventListener('resize', fit); sc.unfit = fit; }
+    }
+
+    // -- the bar and its menus --
+    function scMarks() {
+      if (!sc.el) return;
+      const b = (k) => sc.bar.querySelector(`[data-do="${k}"]`), set = (k, on) => b(k).setAttribute('aria-pressed', String(!!on)), r = sc.ready, on = sc.el.dataset.state === 'on', may = on && !!r && r.control && sc.hands;
+      set('hands', sc.hands); b('hands').title = sc.hands ? 'The mouse and the keyboard are the Mac’s. Press to only look.' : 'You’re only looking. Press to use the mouse and the keyboard.';
+      set('touch', sc.pad); b('touch').title = sc.pad ? 'Trackpad: your finger moves the pointer' : 'Direct: it clicks where you touch'; b('touch').hidden = b('type').hidden = !sc.el.classList.contains('touch');
+      set('sound', sc.sound); b('sound').innerHTML = SC_ICON[sc.sound ? 'sound' : 'mute']; b('sound').title = sc.sound ? 'Sound is on' : 'Sound is off';
+      b('displays').hidden = !r || r.displays.length < 2; b('hands').disabled = !on || !r || !r.control; ['type', 'keys', 'copy', 'paste', 'lock'].forEach((k) => { b(k).disabled = !may || (k !== 'type' && k !== 'keys' && sc.locked); }); ['displays', 'look', 'sound'].forEach((k) => { b(k).disabled = !on; });
+      b('lock').hidden = sc.locked; const fs = document.fullscreenElement === host; b('full').innerHTML = GPS_ICONS[fs ? 'minimize' : 'maximize']; b('full').setAttribute('aria-label', fs ? 'Leave full screen' : 'Full screen'); b('full').title = fs ? 'Leave full screen' : 'Full screen: every shortcut goes to the Mac'; b('full').hidden = !document.fullscreenEnabled; sc.el.classList.toggle('full', fs);
+      sc.keysEl.hidden = !(may && sc.typing); scPtr();
+    }
+    function scDo(k, t) {
+      if (k === 'close') { scClose(); return; }
+      if (k === 'hands') { sc.hands = !sc.hands; if (!sc.hands) scTell({ do: 'free' }); } else if (k === 'touch') { sc.pad = !sc.pad; scSave('pad', sc.pad); scSay(sc.pad ? 'Trackpad: your finger moves the pointer, a tap clicks.' : 'Direct: it clicks where you touch.'); }
+      else if (k === 'type') { sc.typing = !sc.typing; if (sc.typing) sc.ta.focus(); else sc.ta.blur(); if (sc.unfit) sc.unfit(); } else if (k === 'copy') { sc.clipAsked = true; scTell({ do: 'clip', now: 1 }); } else if (k === 'paste') { scPasteAsk(); return; } else if (k === 'sound') scSound(!sc.sound);
+      else if (k === 'lock') scTell({ do: 'lock' }); else if (k === 'full') { scFull(); return; } else { scMenu(sc.menu.hidden || sc.menuFor !== k ? k : null, t); return; }
+      scMarks(); if (k !== 'type') scFocus();
+    }
+    // Full screen, with the keys a browser otherwise keeps (⌘W, ⌘Tab, Esc) where it allows that.
+    async function scFull() {
+      try {
+        if (document.fullscreenElement === host) { await document.exitFullscreen(); return; }
+        await host.requestFullscreen({ navigationUI: 'hide' });
+        if (navigator.keyboard && navigator.keyboard.lock) { await navigator.keyboard.lock(); scSay('Every key goes to the Mac now. Hold Esc to leave full screen; the tab on the right edge has the controls.'); } else scSay('The tab on the right edge has the controls. Esc leaves full screen.');
+      } catch (e) { scSay('The browser didn’t allow full screen.'); }
+      scFocus();
+    }
+    const scFullNow = () => { if (sc.on) { if (document.fullscreenElement !== host && navigator.keyboard && navigator.keyboard.unlock) navigator.keyboard.unlock(); sc.el.classList.remove('show'); scMarks(); scFit(); } };
+    document.addEventListener('fullscreenchange', scFullNow); gpaCleanups.push(() => document.removeEventListener('fullscreenchange', scFullNow));
+    const SC_KEYS = [['Spotlight', '⌘ Space', 49, 8], ['Switch apps', '⌘ Tab', 48, 8], ['Mission Control', '⌃ ↑', 126, 2], ['Windows of this app', '⌃ ↓', 125, 2], ['Space on the left', '⌃ ←', 123, 2], ['Space on the right', '⌃ →', 124, 2], ['Show the desktop', 'F11', 103, 16], ['Close the window', '⌘ W', 13, 8], ['Quit the app', '⌘ Q', 12, 8], ['Force quit…', '⌥ ⌘ Esc', 53, 12], ['Screenshot…', '⇧ ⌘ 5', 23, 9], ['Escape', 'Esc', 53, 0], ['Emoji', '⌃ ⌘ Space', 49, 10]];
+    const SC_MORE = [['Play or pause', 16], ['Next song', 17], ['Song before', 18], ['Louder', 0], ['Quieter', 1], ['Mute the Mac', 7], ['Brighter', 2], ['Darker', 3]];
+    function scMenus() {
+      sc.menu.addEventListener('click', (e) => { const b = e.target.closest('button'); if (b && b.go) b.go(); });
+      sc.menu.addEventListener('keydown', (e) => { const all = [...sc.menu.querySelectorAll('button')], i = all.indexOf(root.activeElement); if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); all[(i + (e.key === 'ArrowDown' ? 1 : -1) + all.length) % all.length].focus(); } });
+    }
+    function scMenu(k, from) {
+      if (!sc.menu) return;
+      const was = sc.menuFor; sc.menuFor = k; sc.menu.hidden = !k; sc.bar.querySelectorAll('[aria-haspopup]').forEach((b) => b.setAttribute('aria-expanded', String(b.dataset.do === k)));
+      if (!k) { sc.menu.textContent = ''; if (was) scFocus(); return; }
+      const at = sc.menu.scrollTop; sc.menu.textContent = '';
+      const head = (t) => sc.menu.appendChild(spEl('div', 'h', t)), row = (t, hint, go, on) => { const b = spEl('button', '', ''); b.type = 'button'; b.setAttribute('role', on == null ? 'menuitem' : 'menuitemradio'); if (on != null) b.setAttribute('aria-checked', String(!!on)); b.append(spEl('span', '', t), spEl('i', '', hint || '')); b.go = go; sc.menu.appendChild(b); };
+      const done = (f) => () => { f(); scMenu(null); };
+      if (k === 'keys') { SC_KEYS.forEach(([t, h, c, m]) => row(t, h, done(() => scPress(c, m)))); head('Sound, music and light'); SC_MORE.forEach(([t, c]) => row(t, '', () => scTell({ do: 'media', k: c }))); }
+      if (k === 'displays') sc.ready.displays.forEach((d, i) => row(d.name || 'Display ' + (i + 1), d.w + ' × ' + d.h + (d.main ? ' · main' : ''), done(() => { sc.display = d.id; sc.zoom = 1; scWant(0); }), d.id === sc.ready.display));
+      if (k === 'look') {
+        const r = sc.ready, hz = r && r.hz ? Math.round(r.hz) : 0;
+        head('Picture'); Object.entries(SC_LOOK).forEach(([id, l]) => row(l[0], { auto: 'as this window needs', sharp: 'every pixel of the Mac', saver: '30 fps, up to 2.5 Mb/s' }[id], () => { sc.look = id; scSave('look', id); scWant(0); scMenu('look', from); }, sc.look === id));
+        head('Most pictures a second'); SC_MIN_FPS.forEach((n) => row(String(n), n === 120 && hz && hz < 100 ? 'this display has ' + hz : '', () => { sc.fps = n; scSave('fps', n); scWant(0); scMenu('look', from); }, sc.fps === n));
+        if (!scApple) { head('Keyboard'); row('Ctrl is ⌘', 'the search or Windows key is ⌃', () => { sc.swap = true; scSave('swap', true); scMenu('look', from); }, sc.swap); row('Ctrl is ⌃', 'the search or Windows key is ⌘', () => { sc.swap = false; scSave('swap', false); scMenu('look', from); }, !sc.swap); }
+        if (r) sc.menu.appendChild(spEl('div', 'n', r.w + ' × ' + r.h + ' of ' + r.pw + ' × ' + r.ph + ' · ' + (r.codec === 'h264' ? 'video' : 'single pictures') + ' · encrypted from the Mac to this page'));
+      }
+      if (from) { const r = from.getBoundingClientRect(), e = sc.el.getBoundingClientRect(); sc.menu.style.right = Math.max(8, Math.min(e.width - sc.menu.offsetWidth - 8, e.right - r.right - 4)) + 'px'; sc.menu.style.top = r.bottom - e.top + 6 + 'px'; }
+      if (was === k) sc.menu.scrollTop = at; const first = sc.menu.querySelector('[aria-checked="true"]') || sc.menu.querySelector('button'); if (first) first.focus({ preventScroll: was === k });
+    }
+
     // ---- Texts: your own iMessage and SMS, through your Mac (the owner only) ----
     // "texts", "texts mom", "text mom on my way"
     // Read and sent by the Messages app on the Mac (agent/saints-agent.py,
@@ -37559,6 +38330,7 @@ let refreshReasoning = () => {};
       ['Computers', 'tools', '[computer]', 'The command-line tools installed there (git, node, python …) and their versions', tools, { also: ['clis', 'which'], more: pcNames }],
       ['Computers', 'get', '<tool> [on computer] [--force]', 'Install a tool there: get node, get git, get python, get npm:typescript, get pip:esptool …', getTool, { also: ['install'], more: () => ['node', 'git', 'python', 'pip', 'bash', 'claude', 'gh', 'docker', 'go', 'rust', 'esptool', 'platformio', 'arduino-cli', 'tmux', 'jq', 'ffmpeg', 'npm:', 'pip:'] }],
       ['Computers', 'wisp', '[computer] [node | python] | stop | new | use <address>', 'A Wisp server on your computer or the cloud one, with a wss:// address for the Proxy', wisp, { more: () => [...pcNames().filter((n) => n !== 'cloud'), 'cloud', 'stop', 'new', ...(wispUse ? ['use '] : [])] }],
+      ['Computers', 'screen', '[mac]', 'See and use your own Mac’s screen from here', screen, { owner: true, also: ['mac', 'vnc', 'remote'], more: () => ['forget', ...(st.computers || []).filter((a) => !a.cloud && /^(macOS|Darwin)/i.test((a.info && a.info.os) || a.os || '')).map((a) => a.name)] }],
       ['Computers', 'texts', '[who]', 'Your own iMessage and SMS, read and sent through your Mac', texts, { owner: true, also: ['messages', 'imessage', 'sms'] }],
       ['Computers', 'text', '<who> <message>', 'Send a text from your Mac', text, { owner: true }],
       ['Computers', 'computers', '', 'Your paired computers, and which are online', (a, io) => computers(io), { also: ['agents', 'hosts'] }],
@@ -37657,7 +38429,7 @@ let refreshReasoning = () => {};
     function suggest() {
       const text = inp.value, last = text.split('&&').pop().replace(/^\s+/, ''), head = text.slice(0, text.length - last.length), m = /^(\S+)\s+([\s\S]*)$/.exec(last);
       if (st.ask) tips = [['Yes', 'yes', 1], ['No', 'no', 1]];
-      else if (!text.trim()) tips = ['now', 'pause', 'skip', 'open ', 'ssh', 'texts', 'cloud', 'wisp', 'scan', 'status', 'online', 'help'].filter((t) => mine(find(t.trim()))).map((t) => [t.trim(), t, !/ $/.test(t)]);
+      else if (!text.trim()) tips = ['now', 'pause', 'skip', 'open ', 'ssh', 'screen', 'texts', 'cloud', 'wisp', 'scan', 'status', 'online', 'help'].filter((t) => mine(find(t.trim()))).map((t) => [t.trim(), t, !/ $/.test(t)]);
       else if (!m) tips = allowed().filter((c) => c.name.startsWith(last.toLowerCase())).map((c) => [c.name, head + c.name + (c.args ? ' ' : '')]);
       else {
         const c = find(m[1]), typed = m[2].toLowerCase(); let list = [];
@@ -37673,7 +38445,7 @@ let refreshReasoning = () => {};
     }
 
     // ---- Opening and closing ----
-    function wipe() { if (tm.on) tmEnd(''); txClose(true); clearInterval(tx.wait); tm.last = null; st.devices = null; st.computers = null; clearInterval(st.pairWait); if (st.ask) { const f = st.ask; st.ask = null; f(false); } if (st.job) st.job.off = true; Object.assign(st, { user: null, who: null, check: null, job: null, ask: null, hist: [], at: -1, names: null }); out.textContent = ''; inp.value = ''; }
+    function wipe() { if (tm.on) tmEnd(''); txClose(true); clearInterval(tx.wait); scClose(); clearInterval(sc.wait); tm.last = null; st.devices = null; st.computers = null; clearInterval(st.pairWait); if (st.ask) { const f = st.ask; st.ask = null; f(false); } if (st.job) st.job.off = true; Object.assign(st, { user: null, who: null, check: null, job: null, ask: null, hist: [], at: -1, names: null }); out.textContent = ''; inp.value = ''; }
     function show(on) {
       if (on && (!mayUse() || st.no === currentUser)) return;
       const was = !box.hidden;

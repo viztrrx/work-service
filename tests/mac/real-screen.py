@@ -211,6 +211,12 @@ def _():
     r = v.open(codec='jpeg', w=800, h=600)
     w, h = r['points']
     time.sleep(1)
+    # macOS's own question (“… bypass the system private window picker …”), pressed the way the owner would from the console.
+    v.picture('asks')
+    v.tell('move', x=512 / w, y=403 / h)
+    v.tell('down', b=0, n=1, x=512 / w, y=403 / h), v.tell('up', b=0, n=1, x=512 / w, y=403 / h)
+    time.sleep(1.5)
+    v.picture('asked')
     here = [x for x in log_of() if x.startswith('here')][-1].split()
     top = h - float(here[2])
     print('screen', w, h, here)
@@ -286,10 +292,12 @@ def _():
 
 @part('locked')
 def _():
-    # This machine's account gets a made-up password (its old one isn't known here, so it's taken away first).
-    me = '/Users/' + os.environ.get('USER', 'runner')
-    print([run('sudo', 'dscl', '.', '-delete', me, k) for k in ('AuthenticationAuthority', 'ShadowHashData')], run('sudo', 'dscl', '.', '-passwd', me, PASSWORD) or 'password set')
-    print(run('dscl', '.', '-authonly', os.path.basename(me), PASSWORD) or 'and it works')
+    # This throwaway machine's account gets a made-up password, from a second administrator made here (its old one isn't known).
+    me = os.environ.get('USER', 'runner')
+    print(run('sudo', 'sysadminctl', '-addUser', 'screentest', '-fullName', 'Screen Test', '-password', PASSWORD + '2', '-admin'))
+    print(run('sudo', 'sysadminctl', '-resetPasswordFor', me, '-newPassword', PASSWORD, '-adminUser', 'screentest', '-adminPassword', PASSWORD + '2'))
+    known = not run('dscl', '.', '-authonly', me, PASSWORD)
+    print('the password is', 'set' if known else 'NOT set: unlocking can’t be tested here')
     print(run('sudo', 'sysadminctl', '-screenLock', 'immediate', '-password', PASSWORD))
     v = View(KEY[0])
     v.open()
@@ -311,6 +319,7 @@ def _():
     time.sleep(2)
     v.tell('unlock', s=PASSWORD)
     r = v.said('unlock', 15)
+    print([x for x in v.all if 'text' in x.get('said', {})])
     ok('The right one does', r.get('ok') is True and not A.screen_locked(), r)
     time.sleep(2)
     v.picture('unlocked')
@@ -328,7 +337,7 @@ def _():
     time.sleep(2)
     print(v.stats(2))
     ok('…with a picture', v.picture('locked-new'), v.all[-5:])
-    v.tell('k', c=53, on=1), v.tell('k', c=53, on=0)
+    v.tell('k', c=51, on=1), v.tell('k', c=51, on=0)
     time.sleep(1)
     v.tell('text', s=PASSWORD)
     time.sleep(0.5)

@@ -104,7 +104,7 @@ test('wrong PINs count like wrong sign-ins, and lock the same way', async () => 
 });
 test('nobody else: an admin, no session, the admin token alone, another website', async () => {
   const s = await site();
-  assert.equal((await s.call('/auth/register', { body: { user: 'adm', verifier: PIN } })).ok, true);
+  const made = await s.call('/auth/register', { body: { user: 'adm', verifier: PIN }, headers: { Origin: 'null' } }); assert.equal(made.ok, true, JSON.stringify(made));
   const k = JSON.parse(s.env.TELEMETRY.store.get('acct:adm')); await s.env.TELEMETRY.put('acct:adm', JSON.stringify({ ...k, role: 'admin' }));
   const adm = (await s.call('/auth/login', { body: { user: 'adm', verifier: PIN, takeover: true } })).token;
   for (const [p, body] of [['/term/screen-ticket', { agent: CID, verifier: PIN }], ['/term/ask', { agent: CID, op: 'screen' }]]) { const r = await s.call(p + '?user=adm', { token: adm, body }); assert.deepEqual([r.status, r.ownerOnly], [403, true], p); }

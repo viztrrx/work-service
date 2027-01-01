@@ -66,7 +66,7 @@ export function clip(folder, name, w, h, fps, n, jpeg) {
 function view(keyFile, folder) {
   const file = (n) => path.join(folder, n), state = () => JSON.parse(fs.readFileSync(file('state.json'), 'utf8')), put = (s) => fs.writeFileSync(file('state.json'), JSON.stringify(s));
   const write = (ch, d) => { const h = Buffer.alloc(5); h.writeUInt32BE(d.length + 1); h[4] = ch; process.stdout.write(Buffer.concat([h, d])); };
-  let want = { w: 1280, h: 720, fps: 60, codec: 'h264' }, upTo = 4, open = false, clipNow = null, i = 0, at = 0, next = 0, locked = state().locked, unlocked = process.argv.includes('relock'), clip_ = '', t0 = performance.now(), sound = 0, rate = 6e6;
+  let want = { w: 1280, h: 720, fps: 60, codec: 'h264' }, upTo = 4, open = false, clipNow = null, i = 0, at = 0, next = 0, locked = state().locked, unlocked = process.argv.includes('relock'), hidden = false, clip_ = '', t0 = performance.now(), sound = 0, rate = 6e6;
   const end = (code) => { setTimeout(() => process.exit(code), 60); };
   const bye = (code) => end(unlocked && !state().locked ? code : 0);
   const heard = (o) => fs.appendFileSync(file('heard.jsonl'), JSON.stringify(o) + '\n');
@@ -74,6 +74,7 @@ function view(keyFile, folder) {
     if (m.do !== 'ping') heard(m);
     if (m.do === 'ping') { M.tell({ t: 'pong', n: m.n, fps: want.fps, rate, enc: 1 }); return; }
     if (m.do === 'bye') { bye(11); return; }
+    if (m.hidden != null) { hidden = !!m.hidden; return; }
     if (m.do === 'open' || m.do === 'want') { Object.assign(want, m); open = true; start(); return; }
     if (!open) return;
     if (m.do === 'key') { i = 0; return; }
@@ -93,7 +94,7 @@ function view(keyFile, folder) {
     if (!open) return;
     const now = performance.now();
     if (state().locked !== locked) { locked = state().locked; if (!locked) unlocked = true; M.tell({ t: 'locked', on: locked }); start(); }
-    if (now < next || M.sent() >= upTo || !state().screen || state().still) return;
+    if (now < next || M.sent() >= upTo || !state().screen || state().still || hidden) return;
     next = Math.max(now - 4, next + 1000 / Math.min(want.fps, state().hz || 120));
     const f = clipNow[i % clipNow.length]; i++; at = Math.round(now - t0);
     M.show(want.codec === 'h264' ? 'V' : 'P', f.data, { key: f.key || want.codec !== 'h264', at, w: f.w, h: f.h, rect: want.codec === 'h264' ? null : [0, 0, f.w, f.h] });

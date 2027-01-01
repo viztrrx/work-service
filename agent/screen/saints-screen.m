@@ -171,9 +171,9 @@ static BOOL greet(NSData *m, NSData *key) {
   CGDirectDisplayID display;
   CGRect bounds;
   SCStream *stream;
-  int wantW, wantH, starting;
+  int wantW, wantH, starting, dark;
   BOOL opened, jpeg, sound, opus, locked, wasLocked, unlockedHere, leaving;
-  double lastInput, lastKey, lastMove, tookOver;
+  double lastInput, lastKey, lastMove, ticked;
   NSStatusItem *item;
   NSPanel *banner;
   IOPMAssertionID awake, touched;
@@ -181,7 +181,7 @@ static BOOL greet(NSData *m, NSData *key) {
   VTCompressionSessionRef enc;
   CVPixelBufferRef latest;
   CGRect dirtyRect;
-  BOOL dirty, wantKey, lowLatency, hardware, polishing;
+  BOOL dirty, wantKey, lowLatency, hardware, hidden;
   int width, height, inEncoder, fps, polish;
   uint64_t upTo, frames, dropped;
   double rate, lastEncode, firstTime, changedAt, encodeMs, captureMs;
@@ -223,6 +223,7 @@ static BOOL greet(NSData *m, NSData *key) {
   if ([what isEqual:@"open"]) { [self open:m]; return; }
   if ([what isEqual:@"bye"]) { [self end:BYE]; return; }
   if (!opened) return;
+  if (m[@"hidden"]) { BOOL h = num(m[@"hidden"]) != 0; dispatch_async(vq, ^{ self->hidden = h; [self pump]; }); return; }   // (nobody sees the page: no pictures)
   if ([what isEqual:@"want"]) { [self want:m]; [self start]; return; }
   if ([what isEqual:@"key"]) { dispatch_async(vq, ^{ self->wantKey = YES; [self pump]; }); return; }
   if ([what isEqual:@"clip"]) { clipUntil = now() + 3; if (num(m[@"now"])) { clip = -1; } return; }
@@ -275,6 +276,7 @@ static BOOL greet(NSData *m, NSData *key) {
     NSString *s = [p stringForType:NSPasteboardTypeString];
     tell(s ? @{@"t": @"clip", @"s": s.length > 200000 ? [s substringToIndex:200000] : s} : @{@"t": @"clip", @"none": @YES});
   }
+  if (now() - ticked > 10) { ticked = now(); tell(@{@"t": @"tick"}); }   // (a browser slows down a page nobody sees, but not its answers)
   if (now() - lastInput > IDLE_S) { tell(@{@"t": @"end", @"why": @"idle"}); [self end:BYE]; }
 }
 - (void)end:(int)code {
@@ -327,7 +329,11 @@ static BOOL greet(NSData *m, NSData *key) {
   [SCShareableContent getShareableContentExcludingDesktopWindows:NO onScreenWindowsOnly:YES completionHandler:^(SCShareableContent *c, NSError *e) {
     dispatch_async(dispatch_get_main_queue(), ^{
       if (turn != self->starting || self->leaving) return;
-      if (!c.displays.count) { [self trouble:e why:@"This Mac has no screen that can be shown." turn:turn]; return; }
+      if (!c.displays.count) {   // it's off (Esc on the lock screen does that): on again
+        IOPMAssertionDeclareUserActivity(CFSTR("Saints Screen"), kIOPMUserActiveLocal, &self->touched);
+        [self trouble:e why:++self->dark > 4 ? @"This Mac has no display that’s on. Is its lid closed?" : @"Waking the Mac’s display…" turn:turn]; return;
+      }
+      self->dark = 0;
       self->displays = [c.displays sortedArrayUsingComparator:^NSComparisonResult(SCDisplay *a, SCDisplay *b) {
         return CGDisplayIsMain(a.displayID) ? NSOrderedAscending : CGDisplayIsMain(b.displayID) ? NSOrderedDescending : [@(a.frame.origin.x) compare:@(b.frame.origin.x)]; }];
       [self begin:turn];
@@ -458,7 +464,7 @@ static BOOL greet(NSData *m, NSData *key) {
   dispatch_resume(later);
 }
 - (void)pump {   // on vq
-  if (!latest || (!jpeg && !enc)) return;
+  if (!latest || hidden || (!jpeg && !enc)) return;
   double t = now();
   // A picture that stays gets sharper: the same one again, while there's room, until it adds nothing.
   BOOL again = NO;
@@ -749,8 +755,12 @@ static OSStatus feed(AudioConverterRef c, UInt32 *n, AudioBufferList *io, AudioS
   lastKey = now();
   IOPMAssertionDeclareUserActivity(CFSTR("Saints Screen"), kIOPMUserActiveLocal, &touched);
   [self letGo];
-  [self tap:53 down:YES again:NO text:nil]; [self tap:53 down:NO again:NO text:nil];   // Esc: what was half typed goes
-  dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 700 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
+  // What was half typed goes, and a display that's off comes on. (Not with Esc: on the lock screen that turns the display off.)
+  [self modsTo:1]; [self modsTo:0];
+  [self tap:51 down:YES again:NO text:nil]; [self tap:51 down:NO again:NO text:nil];
+  dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (CGDisplayIsAsleep(CGMainDisplayID()) ? 2500 : 700) * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
+    [self modsTo:8]; [self tap:0 down:YES again:NO text:nil]; [self tap:0 down:NO again:NO text:nil]; [self modsTo:0];   // all of it
+    [self tap:51 down:YES again:NO text:nil]; [self tap:51 down:NO again:NO text:nil]; usleep(60000);
     [self type:s]; [self tap:36 down:YES again:NO text:nil]; [self tap:36 down:NO again:NO text:nil];
     __block int left = 24;
     [NSTimer scheduledTimerWithTimeInterval:0.25 repeats:YES block:^(NSTimer *t) { BOOL ok = !isLocked(); if (ok || --left <= 0) { [t invalidate]; tell(@{@"t": @"unlock", @"ok": @(ok)}); } }];
@@ -784,6 +794,13 @@ static void listen_(Screen *s, NSData *key) {
   dispatch_async(dispatch_get_main_queue(), ^{ [s gone]; });
 }
 
+@interface First : NSObject <SCStreamOutput>
+@property (copy) void (^done)(void);
+@end
+@implementation First
+- (void)stream:(SCStream *)s didOutputSampleBuffer:(CMSampleBufferRef)b ofType:(SCStreamOutputType)type { if (self.done) { self.done(); self.done = nil; } }
+@end
+
 int main(int argc, const char **argv) {
   @autoreleasepool {
     NSString *what = argc > 1 ? @(argv[1]) : @"";
@@ -793,6 +810,20 @@ int main(int argc, const char **argv) {
       if (ask && !press && argc > 2 && !strcmp(argv[2], "control")) AXIsProcessTrustedWithOptions((__bridge CFDictionaryRef)@{(__bridge id)kAXTrustedCheckOptionPrompt: @YES});
       printf("{\"screen\":%s,\"control\":%s,\"locked\":%s}\n", see ? "true" : "false", press ? "true" : "false", isLocked() ? "true" : "false");
       return 0;
+    }
+    if ([what isEqual:@"--try"]) {   // one picture: macOS asks its own question about that (Allow) while someone is at the Mac
+      __block int got = 2;
+      dispatch_semaphore_t done = dispatch_semaphore_create(0);
+      [SCShareableContent getShareableContentWithCompletionHandler:^(SCShareableContent *c, NSError *e) {
+        if (!c.displays.count) { got = 1; dispatch_semaphore_signal(done); return; }
+        static First *f; f = [First new]; f.done = ^{ got = 0; dispatch_semaphore_signal(done); };
+        SCStreamConfiguration *o = [SCStreamConfiguration new]; o.width = 320; o.height = 200;
+        static SCStream *s; s = [[SCStream alloc] initWithFilter:[[SCContentFilter alloc] initWithDisplay:c.displays.firstObject excludingWindows:@[]] configuration:o delegate:nil];
+        [s addStreamOutput:f type:SCStreamOutputTypeScreen sampleHandlerQueue:dispatch_queue_create("try", NULL) error:nil];
+        [s startCaptureWithCompletionHandler:^(NSError *bad) { if (bad) { say([NSString stringWithFormat:@"no picture yet: %@ %ld", bad.domain, (long)bad.code]); got = 1; dispatch_semaphore_signal(done); } }];
+      }];
+      dispatch_semaphore_wait(done, dispatch_time(DISPATCH_TIME_NOW, 20 * NSEC_PER_SEC));
+      return got;
     }
     if ([what isEqual:@"--lock"]) { Screen *s = [Screen new]; [s lock]; usleep(300000); return 0; }
     if (![what isEqual:@"--view"] || argc < 3) return 64;

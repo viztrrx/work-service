@@ -96,3 +96,8 @@ test('a stream that doesn’t say pictures come in order gets that said', { skip
     assert.ok(at >= 0 && end > at);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
+
+test('the console’s copy (script.js) is the same', () => {
+  const cut = (f) => { const t = fs.readFileSync(new URL(f, import.meta.url), 'utf8'); return t.slice(t.indexOf('/* screenwire:begin */'), t.indexOf('/* screenwire:end */')); };
+  assert.ok(cut('../web/screenwire.js').length > 5000); assert.equal(cut('../script.js'), cut('../web/screenwire.js'));
+});
