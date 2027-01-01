@@ -4296,7 +4296,7 @@ SCREEN_LIBS = ('AppKit', 'AudioToolbox', 'CoreGraphics', 'CoreImage', 'CoreMedia
 
 # Captures the screen, encodes it with the Mac's video chip, seals it, and presses what the viewer sends.
 # From agent/screen/saints-screen.m: change it there, then run scripts/embed-agent.mjs.
-SCREEN_M = r''/* Saints Screen: this Mac's screen, sound, mouse and keyboard, for its owner's console.
+SCREEN_M = r'''/* Saints Screen: this Mac's screen, sound, mouse and keyboard, for its owner's console.
 
    agent/saints-agent.py carries this file, compiles it on the Mac and starts it
    inside the app "Saints Screen", whose permissions it then has. One run is one

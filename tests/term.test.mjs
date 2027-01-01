@@ -14,7 +14,7 @@ import { fileURLToPath } from 'node:url';
 import os from 'node:os';
 import { pairCode, makeTicket, readTicket, agentScript, userKey, cloudUrl, cleanIce, atLeast, lanRefusal, LAN_AGENT, TERM_TICKET_MS } from '../web/term.js';
 import AGENT_PY from '../web/agent.generated.js';
-import { agentModule } from '../scripts/embed-agent.mjs';
+import { agentModule, withScreen } from '../scripts/embed-agent.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const AGENT = path.join(ROOT, 'agent/saints-agent.py');
@@ -22,6 +22,7 @@ const env = { ADMIN_TOKEN: 'test-admin-token-0123456789abcdef' };
 const ID = '0123456789abcdef';
 
 test('the agent the Worker serves is agent/saints-agent.py as it is now', () => {
+  assert.equal(withScreen(fs.readFileSync(AGENT, 'utf8'), fs.readFileSync(path.join(ROOT, 'agent/screen/saints-screen.m'), 'utf8')), fs.readFileSync(AGENT, 'utf8'), 'run: node scripts/embed-agent.mjs');
   assert.equal(agentModule(fs.readFileSync(AGENT, 'utf8')), fs.readFileSync(path.join(ROOT, 'web/agent.generated.js'), 'utf8'), 'run: node scripts/embed-agent.mjs');
 });
 
