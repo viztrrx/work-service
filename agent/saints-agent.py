@@ -4931,18 +4931,19 @@ static OSStatus feed(AudioConverterRef c, UInt32 *n, AudioBufferList *io, AudioS
     uint8_t h[32]; CC_SHA256(raw.bytes, (CC_LONG)raw.length, h);
     NSString *name = [NSString stringWithFormat:@"%02x%02x%02x%02x%02x%02x-%d-%d", h[0], h[1], h[2], h[3], h[4], h[5], (int)c.hotSpot.x, (int)c.hotSpot.y];
     if ([name isEqual:toldShape]) return;
-    toldShape = name;
     NSMutableDictionary *m = [@{@"t": @"shape", @"id": name} mutableCopy];
     if (![shapes containsObject:name]) {
       // The sharpest one there is, up to twice its size.
       NSImageRep *best = nil;
       for (NSImageRep *x in i.representations) if ([x isKindOfClass:[NSBitmapImageRep class]] && x.pixelsWide <= s.width * 2.1 && x.pixelsWide > best.pixelsWide) best = x;
       NSBitmapImageRep *rep = best ? (NSBitmapImageRep *)best : [[NSBitmapImageRep alloc] initWithCGImage:g];
-      NSData *png = [rep representationUsingType:NSBitmapImageFileTypePNG properties:@{}]; if (!png || png.length > 120000) return;
+      NSData *png = [rep representationUsingType:NSBitmapImageFileTypePNG properties:@{}];
+      if (!png || png.length > 120000) png = [[[NSBitmapImageRep alloc] initWithCGImage:g] representationUsingType:NSBitmapImageFileTypePNG properties:@{}];
+      if (!png || png.length > 120000) return;
       [shapes addObject:name];
       m[@"png"] = [png base64EncodedStringWithOptions:0]; m[@"w"] = @(s.width); m[@"h"] = @(s.height); m[@"x"] = @(c.hotSpot.x); m[@"y"] = @(c.hotSpot.y);
     }
-    tell(m);
+    toldShape = name; tell(m);
   }
 }
 

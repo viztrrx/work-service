@@ -12,6 +12,7 @@ there as the program started (Full Disk Access), and the Messages app sends only
 with HOME/.allow-send (Automation). What is opened on the screen (System
 Settings, Finder) goes to HOME/.opened. What its apps show (Find My, Messages' menu),
 the Focuses and the maps: tests/fixtures/mac-screen.py.
+SAINTS_FAKE_SCREEN=folder: the program that shows the screen is tests/fixtures/screen-mac.mjs.
 """
 import argparse, glob, http.client, ipaddress, os, platform, pty, runpy, selectors, shutil, signal, socket, ssl, struct, subprocess, sys, urllib.request  # noqa: E401,F401 (they look at sys.platform when imported)
 
@@ -112,8 +113,8 @@ def texts():
             os.remove(pid)
         with open(plist, 'rb') as f:
             job = plistlib.load(f)
-        if argv[1] == 'load' and job['Label'].endswith('.messages'):
-            loop = 'while :; do "$0"; sleep 1; done >>"%s" 2>&1' % os.path.join(home, '.messages.log')
+        if argv[1] == 'load' and job['Label'].endswith(('.messages', '.screen')):
+            loop = 'while :; do "$0"; sleep 1; done >>"%s" 2>&1' % os.path.join(home, '.%s.log' % job['Label'].split('.')[-1])
             p = subprocess.Popen(['/bin/sh', '-c', loop, *job['ProgramArguments']], start_new_session=True, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             with open(pid, 'w') as f:
                 f.write(str(p.pid))

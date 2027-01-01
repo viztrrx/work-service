@@ -56,7 +56,7 @@ export const keyBin = (text) => crypto.pbkdf2Sync(text.replace(/-/g, ''), 'saint
 // Moving pictures, made once: [{key, data}] of H.264 as the Mac's encoder gives it, or JPEGs.
 export function clip(folder, name, w, h, fps, n, jpeg) {
   const f = path.join(folder, `${name}-${w}x${h}.${jpeg ? 'mjpeg' : 'h264'}`);
-  const src = name === 'locked' ? `color=c=0x202840:size=${w}x${h}:rate=${fps},drawbox=x=iw/2-120:y=ih*0.72:w=240:h=36:color=0x8090b0:t=fill,drawbox=x='iw/2-118+mod(n,110)*2':y=ih*0.72+4:w=3:h=28:color=white:t=fill` : `testsrc2=size=${w}x${h}:rate=${fps}`;
+  const src = name === 'locked' ? `color=c=0x202840:size=${w}x${h}:rate=${fps},drawbox=x=iw/2-120:y=ih*0.72:w=240:h=36:color=0x8090b0:t=fill,drawbox=x='iw/2-118+mod(t*60,110)*2':y=ih*0.72+4:w=3:h=28:color=white:t=fill` : `testsrc2=size=${w}x${h}:rate=${fps}`;
   if (!fs.existsSync(f)) execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', src, '-frames:v', String(n), ...(jpeg ? ['-c:v', 'mjpeg', '-q:v', '6', '-f', 'mjpeg'] : ['-c:v', 'libx264', '-preset', 'veryfast', '-tune', 'zerolatency', '-profile:v', 'high', '-pix_fmt', 'yuv420p', '-g', '100000', '-crf', '24', '-x264-params', 'sliced-threads=0:slices=1', '-bsf:v', 'h264_metadata=aud=insert', '-f', 'h264']), f]);
   const d = fs.readFileSync(f), out = [], mark = jpeg ? Buffer.from([0xff, 0xd8, 0xff]) : Buffer.from([0, 0, 0, 1, 9]);
   for (let i = d.indexOf(mark), j; i >= 0; i = j) { j = d.indexOf(mark, i + 4); out.push({ key: out.length === 0, data: d.subarray(jpeg ? i : i + 6, j < 0 ? d.length : j) }); }

@@ -23,7 +23,11 @@ import { TRIVIA } from './chat/trivia.js';
 export { ChatRoom };
 import { TermHub, termPublic, termApi } from './web/term.js';
 export { TermHub };
-TermHub.log = (env, entry) => logAudit(env && env.TELEMETRY, entry);
+// A visit to the owner's Mac ends in its Durable Object, with no request around: the same line in the Audit log as logAudit() writes.
+TermHub.log = async (env, e) => {
+  const ts = Date.now();
+  await env.TELEMETRY.put(`audit:${String(ts).padStart(13, '0')}:${Math.random().toString(36).slice(2, 8)}`, JSON.stringify({ route: e.route, action: e.action, target: String(e.target || '').slice(0, 200), admin: e.admin, actor: e.actor, role: 'owner', result: 'ok', meta: e.meta, ts }), { expirationTtl: 90 * 24 * 3600 });
+};
 // Saints Service — Cloudflare Worker proxy
 // Deploy through the repository Wrangler build: npx wrangler deploy.
 // Mobile helpers are bundled imports; do not paste this file alone in the dashboard.

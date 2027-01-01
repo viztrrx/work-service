@@ -289,7 +289,10 @@ def commands(home):
         return '%d\n' % pid if pid in state(home)['running'] else (1, '', '')
 
     def ioreg(argv, given):
-        s = state(home)
+        s, fake = state(home), os.environ.get('SAINTS_FAKE_SCREEN')
+        if fake:
+            with open(os.path.join(fake, 'state.json')) as f:
+                s = {**s, 'locked': json.load(f).get('locked')}
         return '  "HIDIdleTime" = %d\n' % (s['idle'] * 1e9) if 'IOHIDSystem' in argv else plistlib.dumps({'IOConsoleUsers': [{'CGSSessionScreenIsLocked': True} if s['locked'] else {}]})
 
     def lsappinfo(argv, given):
@@ -312,8 +315,9 @@ def cc(argv):
     if '-fobjc-arc' not in argv:
         return None
     to = argv[argv.index('-o') + 1]
+    fake = os.environ.get('SAINTS_FAKE_SCREEN')
     with open(to, 'w') as f:
-        f.write('#!/bin/sh\n')
+        f.write('#!/bin/sh\n' + ('exec "$SAINTS_NODE" "%s" "$@"\n' % os.path.join(os.path.dirname(os.path.abspath(__file__)), 'screen-mac.mjs') if fake and 'ScreenCaptureKit' in argv else ''))
     os.chmod(to, 0o755)
     return ''
 

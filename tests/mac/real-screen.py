@@ -257,7 +257,7 @@ def _():
     r = press(lambda: (v.tell('k', c=1, on=1, m=8), v.tell('k', c=1, on=0, m=0)))
     ok('⌘S', any(x.startswith('short 1 “s” M') for x in r), r)
     r = press(lambda: (v.tell('k', c=123, on=1), v.tell('k', c=123, on=0), v.tell('k', c=53, on=1), v.tell('k', c=53, on=0), v.tell('k', c=36, on=1), v.tell('k', c=36, on=0)))
-    ok('Arrow, Esc and Return', [x.split()[1] for x in r if x.startswith('key ')] == ['123', '53', '36'], r)
+    ok('Arrow, Esc and Return', [x.split()[1] for x in r if x.startswith(('key ', 'short '))] == ['123', '53', '36'], r)
     r = press(lambda: (v.tell('k', c=10, on=1, u='ß'), v.tell('k', c=10, on=0)))
     ok('A letter this Mac’s keyboard doesn’t have', any('“ß”' in x for x in r), r)
     r = press(lambda: v.tell('text', s='Grüße, 日本 👋🏽!'))
@@ -276,6 +276,7 @@ def _():
         v.picture('clipboard')
     r = press(lambda: v.tell('move', x=0.5, y=0.3))
     s = [m['said'] for m in v.all if m.get('said', {}).get('t') == 'shape']
+    print('told', {t: [i for i, m in enumerate(v.all) if m.get('said', {}).get('t') == t][:6] for t in ('ready', 'at', 'shape', 'tick')}, 'of', len(v.all))
     ok('The pointer’s shape', s and s[0].get('png', 0) > 50, s[:4])
     r = press(lambda: (v.tell('k', c=49, on=1, m=8), v.tell('k', c=49, on=0, m=0)))
     time.sleep(1.5)
@@ -294,10 +295,20 @@ def _():
 def _():
     # This throwaway machine's account gets a made-up password, from a second administrator made here (its old one isn't known).
     me = os.environ.get('USER', 'runner')
+    def known():
+        r = subprocess.run(['dscl', '.', '-authonly', me, PASSWORD], capture_output=True, text=True, stdin=subprocess.DEVNULL)
+        print('authonly', r.returncode, (r.stdout + r.stderr).strip()[:200])
+        return r.returncode == 0
     print(run('sudo', 'sysadminctl', '-addUser', 'screentest', '-fullName', 'Screen Test', '-password', PASSWORD + '2', '-admin'))
     print(run('sudo', 'sysadminctl', '-resetPasswordFor', me, '-newPassword', PASSWORD, '-adminUser', 'screentest', '-adminPassword', PASSWORD + '2'))
-    known = not run('dscl', '.', '-authonly', me, PASSWORD)
-    print('the password is', 'set' if known else 'NOT set: unlocking can’t be tested here')
+    print(run('sysadminctl', '-secureTokenStatus', me))
+    known_ = known()
+    if not known_:   # (without what ties it to the old one)
+        for a in ('AuthenticationAuthority', 'ShadowHashData'):
+            print(a, run('sudo', 'dscl', '.', '-delete', '/Users/' + me, a))
+        print(run('sudo', 'dscl', '.', '-passwd', '/Users/' + me, PASSWORD))
+        known_ = known()
+    print('the password is', 'set' if known_ else 'NOT set: unlocking can’t be tested here')
     print(run('sudo', 'sysadminctl', '-screenLock', 'immediate', '-password', PASSWORD))
     v = View(KEY[0])
     v.open()
