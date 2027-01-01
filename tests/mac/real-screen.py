@@ -56,6 +56,7 @@ class View:
         self.p = subprocess.Popen(['node', os.path.join(HERE, 'screen-view.mjs'), os.path.expanduser(A.SCREEN_DIR + '/socket'), key], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
         self.q, self.all = queue.Queue(), []
         threading.Thread(target=self.read, daemon=True).start()
+        self.first = self.wait(lambda m: m, 12)
 
     def read(self):
         for line in self.p.stdout:
@@ -91,7 +92,7 @@ class View:
         return self.wait(lambda m: 'stats' in m, 5).get('stats', {})
 
     def open(self, **m):
-        self.wait(lambda m: m.get('open'), 10)
+        print('first', self.first)
         self.tell('open', **{'w': 1920, 'h': 1200, 'fps': 120, 'codec': 'h264', **m})
         return self.said('ready', 15)
 
@@ -154,11 +155,9 @@ def _():
 @part('who may look')
 def _():
     v = View('ABCD-EFGH-JKLM-NPQR-STUV')
-    r = v.wait(lambda m: 'bad' in m or 'closed' in m, 10)
-    ok('Without the right key there’s nothing', r == {'bad': 'key'}, v.all)
+    ok('Without the right key there’s nothing', v.first == {'bad': 'key'}, v.all)
     v.end()
     v = View(KEY[0])
-    v.wait(lambda m: m.get('open'))
     v.do(odd='02' + '00' * 40)
     ok('A message that was changed ends the visit', v.wait(lambda m: m.get('closed'), 6) == {'closed': True}, v.all)
     v.end()
@@ -287,7 +286,10 @@ def _():
 
 @part('locked')
 def _():
-    print(run('sudo', 'dscl', '.', '-passwd', '/Users/' + os.environ.get('USER', 'runner'), PASSWORD) or 'password set')
+    # This machine's account gets a made-up password (its old one isn't known here, so it's taken away first).
+    me = '/Users/' + os.environ.get('USER', 'runner')
+    print([run('sudo', 'dscl', '.', '-delete', me, k) for k in ('AuthenticationAuthority', 'ShadowHashData')], run('sudo', 'dscl', '.', '-passwd', me, PASSWORD) or 'password set')
+    print(run('dscl', '.', '-authonly', os.path.basename(me), PASSWORD) or 'and it works')
     print(run('sudo', 'sysadminctl', '-screenLock', 'immediate', '-password', PASSWORD))
     v = View(KEY[0])
     v.open()

@@ -23,6 +23,7 @@ import { TRIVIA } from './chat/trivia.js';
 export { ChatRoom };
 import { TermHub, termPublic, termApi } from './web/term.js';
 export { TermHub };
+TermHub.log = (env, entry) => logAudit(env && env.TELEMETRY, entry);
 // Saints Service — Cloudflare Worker proxy
 // Deploy through the repository Wrangler build: npx wrangler deploy.
 // Mobile helpers are bundled imports; do not paste this file alone in the dashboard.
@@ -5145,7 +5146,8 @@ async function handleRequest(req, env, ctx, operationReserved = false) {
     // /wisp/: the address of a Wisp server on such a computer (web/wisp.js).
     if (url.pathname.startsWith('/term/') || url.pathname.startsWith('/wisp/')) {
       const kv = env && env.TELEMETRY;
-      const pub = await termPublic(req, env, url, { json, mayUse: (u) => streamMayUse(env, u), audit: (entry) => logAudit(kv, entry) });
+      const pub = await termPublic(req, env, url, { json, mayUse: (u) => streamMayUse(env, u), isOwner: (u) => u === OWNER, audit: (entry) => logAudit(kv, entry),
+        opened: (rec) => notify({ cat: 'security', ownerOnly: true, title: 'Your Mac’s screen was opened', body: rec.name + ' · ' + ownerTime(env) + '. If that wasn’t you: change your PIN, and on the Mac press Stop in the menu bar.', url: adminLink('audit'), throttle: { key: 'screen:' + rec.id, seconds: 600 } }) });
       if (pub) return pub;
       if (!kv) return json({ ok: false, error: 'storage not configured' }, 503);
       const who = await effectiveUser(url.searchParams.get('user'));
@@ -5158,7 +5160,24 @@ async function handleRequest(req, env, ctx, operationReserved = false) {
       const role = session ? session.role : 'owner';
       if (!appStaffRole(role)) return json({ ok: false, staffOnly: true, error: 'The terminal is only for the owner and admins.' }, 403);
       if (!fromApp() && req.headers.get('Origin') !== 'null') return json({ ok: false, error: 'The terminal works in the Saints Service web app and the downloaded file.' }, 403);
-      return termApi(req, env, url, { who: me, owner: role === 'owner' && me.toLowerCase() === OWNER, json, safeUrl: safeTargetUrl, audit: (entry) => logAudit(kv, entry) });
+      // The PIN, typed again for the Mac's screen: null when it's right. Wrong ones count like wrong sign-ins.
+      const checkPin = async (b) => {
+        const ip = clientIp(req), dev = deviceId(b.device), acct = session.acct, verifier = String(b.verifier || '');
+        if (await isLockedOut(kv, 'login', ip)) { await noteSec('login_lockout'); return json({ ok: false, error: 'Too many wrong PINs. Try again later.' }, 429); }
+        const locked = await deviceLock(dev); if (locked) return lockedResponse(locked);
+        const alock = await accountLock(acct.user); if (alock) return accountLockedResponse(alock);
+        if (!/^[0-9a-f]{64}$/.test(verifier) || !(await timingSafeEqualStr(await sha256hex(acct.salt + '|' + verifier), acct.verifier))) {
+          await noteFailure(kv, 'login', ip);
+          await noteSec('login_failed', { user: acct.user, note: 'the Mac’s screen' });
+          const al = await accountFailure(acct.user, 'PINs'); if (al) return accountLockedResponse(al);
+          const l = await deviceFail(dev, 'wrong', acct.user); if (l) return lockedResponse(l);
+          return json({ ok: false, pin: true, wrong: true, error: 'Wrong PIN.' }, 401);
+        }
+        await clearFailures(kv, 'login', ip); await clearAccountFailures(acct.user);
+        return null;
+      };
+      return termApi(req, env, url, { who: me, owner: role === 'owner' && me.toLowerCase() === OWNER, json, checkPin,
+        session: session && session.acct ? { sid: String(session.sid || ''), v: [session.payload.e || 0, session.payload.g || 0] } : null, safeUrl: safeTargetUrl, audit: (entry) => logAudit(kv, entry) });
     }
 
     // ---- Spotify and Apple Music tabs: the person's own account (web/spotify.js, web/apple.js)

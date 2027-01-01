@@ -7,12 +7,12 @@ import readline from 'node:readline';
 import { screenWire } from '../../web/screenwire.js';
 
 const [, , path, typed] = process.argv, W = screenWire(), say = (o) => process.stdout.write(JSON.stringify(o) + '\n');
-const s = net.connect(path), frame = (ch, d) => { const h = Buffer.alloc(5); h.writeUInt32BE(d.length + 1); h[4] = ch; s.write(Buffer.concat([h, d])); };
+const key = await W.keyOf(typed), s = net.connect(path), frame = (ch, d) => { const h = Buffer.alloc(5); h.writeUInt32BE(d.length + 1); h[4] = ch; s.write(Buffer.concat([h, d])); };
 let room = 64, n = null, save = null, buf = Buffer.alloc(0), sent = 0;
 const fresh = () => ({ frames: 0, bytes: 0, keys: 0, pictures: 0, parts: 0, sounds: 0, opus: 0, at: performance.now(), gaps: [], last: 0, size: null, codec: '' });
 n = fresh();
 const count = (o, kind) => { const t = performance.now(); if (n.last) n.gaps.push(t - n.last); n.last = t; n[kind]++; n.bytes += o.data.length; n.size = [o.w, o.h]; };
-const link = W.link(await W.keyOf(typed), (d) => frame(0, Buffer.from(d)), {
+const link = W.link(key, (d) => frame(0, Buffer.from(d)), {
   open: () => say({ open: true }), bad: (why) => say({ bad: why }), said: (m) => { if (m.png) m.png = m.png.length; say({ said: m }); },
   video: (o) => {
     count(o, 'frames'); if (o.key) { n.keys++; n.codec = W.codec(o.data); n.sps = Buffer.from(o.data.subarray(0, 64)).toString('hex'); }

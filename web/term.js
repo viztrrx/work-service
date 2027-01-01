@@ -29,6 +29,7 @@
 //              address here, for the console's Proxy: web/wisp.js.
 // Every pairing, terminal, scan and request to a device is in the Audit log.
 import AGENT_PY from './agent.generated.js';
+import { ScreenDesk, ScreenLink, SCREEN_AGENT, PASS_MS, screenOld, screenSetup, screenState, screenTicket, stillOwner, isMac } from './screen.js';
 import { WispLink, wispPath, wispAddress, wispSecret, wispProtocol, cleanWisps, WISP_AGENT } from './wisp.js';
 
 export const TERM_TICKET_MS = 60e3;
@@ -68,10 +69,10 @@ async function ticketKey(env) {
   }
   return keyMemo.key;
 }
-// p: what else the ticket is for ('cloud-start', 'cloud-stop', 'cloud-reset'); a terminal's ticket has none.
-export async function makeTicket(env, user, agent, now = Date.now(), p) {
+// p: what else the ticket is for ('cloud-start', 'cloud-stop', 'cloud-reset', 'screen'); a terminal's ticket has none.
+export async function makeTicket(env, user, agent, now = Date.now(), p, v) {
   const k = await ticketKey(env); if (!k) return null;
-  const body = b64u(enc.encode(JSON.stringify({ u: userKey(user), a: agent, n: randHex(12), e: now + TERM_TICKET_MS, ...(p ? { p } : {}) })));
+  const body = b64u(enc.encode(JSON.stringify({ u: userKey(user), a: agent, n: randHex(12), e: now + TERM_TICKET_MS, ...(p ? { p } : {}), ...(v ? { v } : {}) })));
   return body + '.' + b64u(await crypto.subtle.sign('HMAC', k, enc.encode(body)));
 }
 export async function readTicket(env, ticket, now = Date.now()) {
@@ -91,6 +92,8 @@ const agentRec = (kv, id) => kv.get('termagent:' + id, 'json');
 async function agentIds(kv, user) { const l = await kv.get('termagents:' + userKey(user), 'json'); return Array.isArray(l) ? l.filter((x) => AGENT_ID_RE.test(x)) : []; }
 // One Durable Object of the same class for each connection to a Wisp server (web/wisp.js).
 const wispLink = (env, agent, id) => env.TERM_HUB.get(env.TERM_HUB.idFromName('w:' + agent + ':' + id));
+// … and one for each visit to the owner's own Mac's screen (web/screen.js).
+const screenLink = (env, agent, id) => env.TERM_HUB.get(env.TERM_HUB.idFromName('s:' + agent + ':' + id));
 const hub = (env, user) => env.TERM_HUB.get(env.TERM_HUB.idFromName('u:' + userKey(user)));
 const publicAgent = (r, online) => ({ id: r.id, name: r.name, host: r.host || '', os: r.os || '', at: r.at, seen: r.seen || 0, online: !!online, info: online && online.info ? online.info : null, since: online ? online.since : 0, wisp: online && online.wisp ? online.wisp : null, ...(r.cloud ? { cloud: true } : {}) });
 
@@ -195,7 +198,7 @@ export async function termPublic(req, env, url, o) {
       'Content-Type': 'text/x-python; charset=utf-8', 'Cache-Control': 'no-cache', 'Access-Control-Allow-Origin': '*',
       'Content-Disposition': 'attachment; filename="saints-agent.py"', 'X-Content-Type-Options': 'nosniff' } });
   }
-  if (!['/term/pair', '/term/agent', '/term/ws', '/term/cloud/redeem'].includes(path) && !(path === '/term/wisp' && req.method === 'GET') && !path.startsWith('/wisp/')) return null;
+  if (!['/term/pair', '/term/agent', '/term/ws', '/term/cloud/redeem', '/term/screen', '/term/screen-link'].includes(path) && !(path === '/term/wisp' && req.method === 'GET') && !path.startsWith('/wisp/')) return null;
   if (!kv || !env.TERM_HUB) return json({ ok: false, error: 'The terminal is not set up on this Worker (TERM_HUB).' }, 503);
   if (path.startsWith('/wisp/')) return wispPublic(req, env, url, o);
 
@@ -240,7 +243,8 @@ export async function termPublic(req, env, url, o) {
 
   if ((req.headers.get('Upgrade') || '').toLowerCase() !== 'websocket') return plain('This address is for WebSocket connections.', 426);
 
-  if (path === '/term/agent' || path === '/term/wisp') {
+  if (path === '/term/screen') return screenPublic(req, env, url, o);
+  if (path === '/term/agent' || path === '/term/wisp' || path === '/term/screen-link') {
     const who = await agentOf(req, env, o);
     if (who.no) return who.no;
     const h = new Headers(req.headers);
@@ -250,6 +254,12 @@ export async function termPublic(req, env, url, o) {
       if (!/^[a-f0-9]{32}$/.test(id)) return plain('Which connection?', 400);
       h.set('X-Term-Role', 'wisp'); h.set('X-Term-Side', 'ag');
       return wispLink(env, who.id, id).fetch(new Request('https://hub/wisp', { headers: h }));
+    }
+    if (path === '/term/screen-link') {   // the Mac's end of a visit to its screen
+      const id = url.searchParams.get('c') || '';
+      if (!/^[a-f0-9]{32}$/.test(id) || !o.isOwner(who.user)) return plain('Which visit?', 400);
+      h.set('X-Term-Role', 'screen'); h.set('X-Term-Side', 'ag');
+      return screenLink(env, who.id, id).fetch(new Request('https://hub/screen', { headers: h }));
     }
     h.set('X-Term-Role', 'agent'); h.set('X-Term-Name', encodeURIComponent(who.name)); h.set('X-Term-Origin', url.origin);
     return hub(env, who.user).fetch(new Request('https://hub/agent', { headers: h }));
@@ -262,6 +272,26 @@ export async function termPublic(req, env, url, o) {
   const h = new Headers(req.headers);
   h.set('X-Term-Role', 'client'); h.set('X-Term-Agent', tk.a); h.set('X-Term-Nonce', tk.n); h.set('X-Term-Exp', String(tk.e));
   return hub(env, tk.u).fetch(new Request('https://hub/client', { headers: h }));
+}
+
+// The viewer's end of a visit to the owner's Mac (web/screen.js): by a ticket that the PIN got.
+async function screenPublic(req, env, url, o) {
+  const from = req.headers.get('Origin') || '';
+  if (from !== url.origin && from !== 'null' && from !== 'file://') return plain('This opens in the Saints Service web app and the downloaded file.', 403);
+  const tk = await readTicket(env, screenTicket(req));
+  if (!tk || tk.p !== 'screen') return plain('The ticket is wrong or older than a minute.', 401);
+  const used = await hub(env, tk.u).fetch('https://hub/nonce', { method: 'POST', body: JSON.stringify({ n: tk.n, e: tk.e }) });
+  if (!used.ok) return plain('This ticket was used already.', 409);
+  const rec = await agentRec(env.TELEMETRY, tk.a);
+  if (!o.isOwner(tk.u) || !rec || rec.user !== tk.u || !(await stillOwner(env, tk.u, tk.v))) return plain('Only the owner can open this.', 403);
+  const id = randHex(16), h = new Headers({ Upgrade: 'websocket', 'X-Term-Role': 'screen', 'X-Term-Side': 'cl', 'X-Term-Visit': encodeURIComponent(JSON.stringify({ user: tk.u, v: tk.v, agent: rec.id, name: rec.name })) });
+  const res = await screenLink(env, rec.id, id).fetch(new Request('https://hub/screen', { headers: h }));
+  if (res.status !== 101) return res;
+  const r = await (await hub(env, tk.u).fetch('https://hub/screen-open', { method: 'POST', body: JSON.stringify({ agent: rec.id, id }) })).json().catch(() => ({}));
+  if (!r.ok) { const ws = res.webSocket; ws.accept(); ws.close(1013, 'offline'); return plain('The Mac isn’t connected.', 503); }
+  await o.audit({ route: '/term/screen', action: 'term_screen', actor: tk.u, admin: tk.u, target: rec.name, meta: { agent: rec.id } });
+  o.opened(rec);
+  return res;
 }
 
 // Which computer is connecting, by its key: { id, user, name }, or { no: why not }.
@@ -368,9 +398,10 @@ export async function termApi(req, env, url, o) {
     }
     if (path === '/term/ask' && req.method === 'POST') {
       const op = String(b.op || '');
-      if (!['scan', 'http', 'near', 'sessions', 'info', 'tools', 'plan', 'save', 'wisp', 'wisp-stop', 'messages'].includes(op)) return json({ ok: false, error: 'unknown op' }, 400);
+      if (!['scan', 'http', 'near', 'sessions', 'info', 'tools', 'plan', 'save', 'wisp', 'wisp-stop', 'messages', 'screen'].includes(op)) return json({ ok: false, error: 'unknown op' }, 400);
       // The texts on a Mac are the owner's alone: no admin gets here, not even with a Mac of their own.
       if (op === 'messages' && !o.owner) return json({ ok: false, ownerOnly: true, error: 'Texts are only for the owner.' }, 403);
+      if (op === 'screen' && !o.owner) return json({ ok: false, ownerOnly: true, error: 'The screen is only for the owner.' }, 403);
       const { rec, online } = await pick(b.agent);
       if (!online) return json({ ok: false, offline: true, error: rec.name + ' isn’t connected. Start the agent there: python3 saints-agent.py' }, 409);
       const args = b.args && typeof b.args === 'object' ? b.args : {};
@@ -395,10 +426,42 @@ export async function termApi(req, env, url, o) {
         if (q.do === 'send' && !d.ok && !d.offline) d.unsure = d.lost = true;
         return json(d.ok && d.result && d.result.fail ? { ok: false, ...d.result, error: d.result.fail } : d, r.status);
       }
+      if (op === 'screen') {   // is it set up there?
+        if (!isMac(rec, online)) return json({ ok: false, need: 'mac', error: 'Only a Mac’s screen can be shown.' }, 409);
+        if (!atLeast(online.info.v, SCREEN_AGENT)) return json({ ok: false, old: true, need: 'setup', error: screenOld(rec, url.origin) }, 409);
+        const r = await (await hub(env, me).fetch('https://hub/ask', { method: 'POST', body: JSON.stringify({ agent: rec.id, op, args: {}, wait: 25000 }) })).json().catch(() => ({ ok: false, error: 'The Mac’s answer was garbled.' }));
+        if (!r.ok || r.result.fail) return json({ ok: false, need: r.ok ? r.result.need : undefined, error: r.ok ? r.result.fail : r.error }, 200);
+        return json({ ok: true, result: screenState(r.result), setup: screenSetup(url.origin) });
+      }
       if (op.startsWith('wisp') && !atLeast(online.info && online.info.v, WISP_AGENT)) return json({ ok: false, old: true, error: wispOld(rec, url.origin) }, 409);
       const r = await hub(env, me).fetch('https://hub/ask', { method: 'POST', body: JSON.stringify({ agent: rec.id, op, args, wait: op === 'scan' ? 40000 : op === 'save' ? 60000 : 25000 }) });
       const d = await r.json().catch(() => ({ ok: false, error: 'The computer’s answer was garbled.' }));
       return json({ ...d, agent: publicAgent(rec, online) }, r.status);
+    }
+    // A way to the Mac's screen: the owner, with a session, and with the PIN typed just now (or the pass of a visit that broke off).
+    if (path === '/term/screen-ticket' && req.method === 'POST') {
+      if (!o.owner || !o.session) return json({ ok: false, ownerOnly: true, error: 'The screen is only for the owner, signed in with the PIN.' }, 403);
+      const { rec, online } = await pick(b.agent);
+      if (!isMac(rec, online)) return json({ ok: false, need: 'mac', error: 'Only a Mac’s screen can be shown.' }, 409);
+      const desk = async (d) => (await (await hub(env, me).fetch('https://hub/screen-pass', { method: 'POST', body: JSON.stringify({ agent: rec.id, sid: o.session.sid, ...d }) })).json().catch(() => ({}))).pass || '';
+      let pass = '';
+      if (b.pass) {
+        pass = await desk({ pass: String(b.pass).slice(0, 100) });
+        if (!pass) return json({ ok: false, pin: true, error: 'Type your PIN again.' }, 401);
+      } else {
+        const no = await o.checkPin(b); if (no) return no;
+        pass = await desk({ until: Date.now() + PASS_MS });
+      }
+      if (!online) return json({ ok: false, offline: true, pass, error: rec.name + ' isn’t connected: it’s off, asleep, or its agent isn’t running.' }, 409);
+      if (!atLeast(online.info && online.info.v, SCREEN_AGENT)) return json({ ok: false, old: true, need: 'setup', error: screenOld(rec, url.origin) }, 409);
+      const ticket = await makeTicket(env, me, rec.id, Date.now(), 'screen', o.session.v);
+      if (!ticket) return json({ ok: false, error: 'The Worker has no ADMIN_TOKEN, which signs tickets.' }, 503);
+      return json({ ok: true, ticket, pass, ws: url.origin.replace(/^http/, 'ws') + '/term/screen', agent: publicAgent(rec, online) });
+    }
+    if (path === '/term/screen-leave' && req.method === 'POST') {   // closed by hand: the pass is over too
+      if (!o.owner) return json({ ok: false }, 403);
+      await hub(env, me).fetch('https://hub/screen-leave', { method: 'POST' });
+      return json({ ok: true });
     }
     if (path === '/term/wisp-new' && req.method === 'POST') {
       const { rec, online } = await pick(b.agent);
@@ -510,8 +573,10 @@ async function workerNet(req, b, o, audit) {
 // hibernation API the hub sleeps between messages and keeps the sockets open;
 // pings are answered without waking it.
 export class TermHub {
+  static log = null;   // (env, entry): the Audit log, from worker.js
   constructor(ctx, env) {
     this.ctx = ctx; this.env = env; this.asks = new Map(); this.wispLogged = new Map(); this.link = new WispLink(ctx);
+    this.screen = new ScreenLink(ctx, env, TermHub.log); this.desk = new ScreenDesk(ctx, (agent, id) => screenLink(env, agent, id));
     try { ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('{"t":"ping"}', '{"t":"pong"}')); } catch (e) { /* older runtime */ }
   }
   sockets(tag) { try { return this.ctx.getWebSockets(tag); } catch (e) { return []; } }
@@ -546,6 +611,18 @@ export class TermHub {
   async fetch(req) {
     const u = new URL(req.url), role = req.headers.get('X-Term-Role');
     if (role === 'wisp') return this.link.join(req, req.headers.get('X-Term-Side'));
+    if (role === 'screen') return this.screen.join(req, req.headers.get('X-Term-Side'));
+    if (u.pathname === '/screen-end') { const { code, why } = await req.json().catch(() => ({})); this.screen.finish(code, why); return Response.json({ ok: true }); }
+    if (u.pathname === '/screen-pass') {
+      const { agent, sid, pass, until } = await req.json().catch(() => ({}));
+      return Response.json({ pass: pass ? await this.desk.use(pass, agent, sid) : await this.desk.pass(agent, sid, until) });
+    }
+    if (u.pathname === '/screen-open') {
+      const { agent, id } = await req.json().catch(() => ({})), ws = this.agentSocket(agent);
+      if (ws) await this.desk.open(agent, id);
+      return Response.json({ ok: !!ws && this.send(ws, { t: 'screen-open', id }) });
+    }
+    if (u.pathname === '/screen-leave') { await this.desk.drop(''); return Response.json({ ok: true }); }
     if (u.pathname === '/status') {
       const all = (await this.ctx.storage.get('wisp')) || {};
       return Response.json({ agents: this.agentSockets('agent').map((ws) => { const a = this.att(ws); return { id: a.id, since: a.since, info: a.info || null, wisps: a.wisps || [], secret: a.info && atLeast(a.info.v, WISP_AGENT) ? all[a.id] || '' : '' }; }) });
@@ -571,6 +648,7 @@ export class TermHub {
       const { agent } = await req.json().catch(() => ({}));
       for (const ws of this.sockets('a:' + agent)) this.replace(ws, 4001, 'removed');
       this.toClients(agent, { t: 'agent', online: false, removed: true });
+      await this.desk.drop(agent);
       const all = await this.ctx.storage.get('wisp');
       if (all && all[agent]) { delete all[agent]; await this.ctx.storage.put('wisp', all); }
       return Response.json({ ok: true });
@@ -636,6 +714,7 @@ export class TermHub {
   async webSocketMessage(ws, msg) {
     const a = this.att(ws);
     if (a.k === 'w') { this.link.message(ws, msg, a.side); return; }
+    if (a.k === 's') { if (!a.over) this.screen.message(ws, msg, a); return; }
     if (typeof msg !== 'string') return;   // text only
     let m; try { m = JSON.parse(msg); } catch (e) { return; }
     if (!m || typeof m !== 'object' || a.gone) return;
@@ -664,9 +743,11 @@ export class TermHub {
   async webSocketClose(ws, code, why) {
     const a = this.att(ws);
     if (a.k === 'w') { this.link.closed(ws, a.side, code, why); return; }
+    if (a.k === 's') { this.screen.closed(ws, a, code, why); return; }
     try { ws.close(code === 1005 || code === 1006 ? 1000 : code, 'bye'); } catch (e) { /* already closed */ }
     if (a.k === 'a') { const now = this.agentSocket(a.id); if (!now || now === ws) this.toClients(a.id, { t: 'agent', online: false }); }
     else if (a.k === 'c') { const ag = this.agentSocket(a.agent); if (ag) this.send(ag, { t: 'detach', c: a.id }); }
   }
   async webSocketError(ws) { return this.webSocketClose(ws, 1011); }
+  async alarm() { await this.screen.alarm(); }   // (only a visit sets one)
 }
