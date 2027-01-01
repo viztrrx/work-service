@@ -305,6 +305,17 @@ try {
   check('The playing row is marked and the heart shows it’s a favorite', await waitFor(pg, (r) => r.querySelector('#gam .gsp-row.now')?.dataset.id === '1001' && r.querySelector('#gam-like').getAttribute('aria-pressed') === 'true'));
   await pg.waitForTimeout(400);
   await pg.screenshot({ path: path.join(OUT, '06-playing.png') });
+  // The same bar as Spotify's (tests/browser/spotify-player.mjs has the rest).
+  const mini = () => ctx.pages().find((p) => p !== pg && !p.isClosed() && p.url() === 'about:blank');
+  for (let i = 0; i < 40 && !mini(); i++) await pg.waitForTimeout(100);
+  check('The mini player opened with the song', !!mini() && await mini().evaluate(() => document.querySelector('.top b').textContent) === await R(pg, (r) => r.querySelector('#gam-title').textContent));
+  if (mini()) await mini().close();
+  const art = () => R(pg, (r) => { const b = r.querySelector('#gam-art').getBoundingClientRect(); return [b.x, b.width].map(Math.round).join(); }), artWas = await art();
+  await pg.click(sr('#gam-art')); await pg.waitForTimeout(900);
+  check('Pressing the cover puts the song big in the middle', await R(pg, (r) => r.querySelector('#gam').classList.contains('is-big') && r.querySelector('#gam-art').getBoundingClientRect().width >= 200));
+  await pg.screenshot({ path: path.join(OUT, '06c-big.png') });
+  await pg.click(sr('#gam-art')); await pg.waitForTimeout(900);
+  check('…and pressing it again puts it back', await art() === artWas, artWas + ' → ' + await art());
   await pg.click(sr('#gam-like'));
   check('The heart removes it from favorites', await until(() => !loved.has('songs/1001')));
   await pg.waitForTimeout(1300);

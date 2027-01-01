@@ -297,7 +297,8 @@ export function makeRelay(o) {
   });
 
   // One request of the player's. `rest` is "<host>/<path>" after the ticket.
-  async function relay(req, env, url, ticket, rest, extra) {
+  // csp: what the player's own pages may reach, if not only this Worker.
+  async function relay(req, env, url, ticket, rest, extra, csp) {
     const cut = rest.indexOf('/'), host = (cut < 0 ? rest : rest.slice(0, cut)).toLowerCase(), path = cut < 0 ? '/' : rest.slice(cut);
     if (!relayHost(host)) return refuse(403, 'Only ' + o.name + '’s player goes through here.');
     if (o.blocked && o.blocked.test(path)) return refuse(403, 'Not from here.');
@@ -359,7 +360,7 @@ export function makeRelay(o) {
       if (/html/.test(type)) {
         const tag = '<script>' + relayShim(url.origin, ticket).replace(/<\//g, '<\\/') + '</script>';
         text = /<head[^>]*>/i.test(text) ? text.replace(/<head[^>]*>/i, (m) => m + tag) : tag + text;
-        out.set('Content-Security-Policy', RELAY_CSP);
+        out.set('Content-Security-Policy', csp || RELAY_CSP);
         out.set('Cache-Control', 'no-store');   // it carries this ticket
       } else if (/worker/.test(req.headers.get('Sec-Fetch-Dest') || '')) {
         text = relayShim(url.origin, ticket, true) + '\n' + text;

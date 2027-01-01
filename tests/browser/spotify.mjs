@@ -36,10 +36,11 @@ const calls = [];
 const saved = new Set(['spotify:track:tr1']);
 let phonePlaying = false, phoneApp = true;   // is the phone's own Spotify app open?
 const SDK = `(function(){var ch=new BroadcastChannel('fake-spotify');function P(o){var self=this;this.o=o;this.l={};this.s=null;window.__player=this;
-  ch.onmessage=function(e){var d=e.data;if(d.play){self.q=d.play;self.i=d.i||0;self.load(false);}if(d.gone){self.s=null;self.emit('player_state_changed',null);}if(d.shuffle!==undefined&&self.s){self.s.shuffle=d.shuffle;self.push();}};}
+  ch.onmessage=function(e){var d=e.data;if(d.play){self.q=d.play;self.i=d.i||0;self.load(false);}if(d.gone){self.s=null;self.emit('player_state_changed',null);}if(d.shuffle!==undefined&&self.s){self.s.shuffle=d.shuffle;self.push();}};
+  setInterval(function(){if(self.s&&!self.s.paused)self.emit('progress',{position:self.s.position+Date.now()-self.t});},500);}
   P.prototype={addListener:function(n,f){this.l[n]=f;},emit:function(n,d){this.l[n]&&this.l[n](d);},
   connect:function(){var s=this;this.o.getOAuthToken(function(t){window.__token=t;if(!t){s.emit('authentication_error',{message:'no'});return;}setTimeout(function(){s.emit('ready',{device_id:'tab1'});},50);});return Promise.resolve(true);},
-  load:function(p){var t=this.q[this.i];this.s={paused:p,position:0,duration:t.duration_ms,shuffle:false,repeat_mode:0,context:{uri:''},track_window:{current_track:t}};this.push();},push:function(){this.emit('player_state_changed',this.s);},
+  load:function(p){var t=this.q[this.i];this.s={paused:p,position:0,duration:t.duration_ms,shuffle:false,repeat_mode:0,context:{uri:''},track_window:{current_track:t}};this.push();},push:function(){this.t=Date.now();this.emit('player_state_changed',this.s);},
   togglePlay:function(){this.s.paused=!this.s.paused;this.push();},pause:function(){this.s.paused=true;this.push();},resume:function(){this.s.paused=false;this.push();return Promise.resolve();},nextTrack:function(){this.i=(this.i+1)%this.q.length;this.load(false);},previousTrack:function(){this.i=Math.max(0,this.i-1);this.load(false);},
   seek:function(ms){this.s.position=ms;this.push();},setVolume:function(v){window.__volume=v;},activateElement:function(){},getCurrentState:function(){return Promise.resolve(this.s);}};
   window.Spotify={Player:P};window.onSpotifyWebPlaybackSDKReady();})();`;
@@ -235,9 +236,9 @@ try {
   await ph.screenshot({ path: path.join(OUT, '03c-phone-ask.png') });
   // No Spotify app around: it plays in the web app. The iPhone wants a tap first.
   phoneApp = false;
-  const phPlayer = () => ph.frames().find((f) => /\/spotify\/player$/.test(f.url()));
+  const phPlayer = () => ph.frames().find((f) => /\/spotify\/r\/[^/]+\/player$/.test(f.url()));
   onPlay = async (d) => { await phPlayer().evaluate((x) => { const q = window.__player; if (x.play) { q.q = x.play; q.i = x.i || 0; q.load(true); q.emit('autoplay_failed'); } }, d); };
-  await phone.addInitScript(() => { if (/\/spotify\/player$/.test(location.pathname)) { let P; Object.defineProperty(window, 'Spotify', { configurable: true, get: () => P, set: (v) => { P = v; v.Player.prototype.activateElement = () => { window.__woken = true; }; } }); } });
+  await phone.addInitScript(() => { if (/\/spotify\/r\/[^/]+\/player$/.test(location.pathname)) { let P; Object.defineProperty(window, 'Spotify', { configurable: true, get: () => P, set: (v) => { P = v; v.Player.prototype.activateElement = () => { window.__woken = true; }; } }); } });
   await ph.reload(); await ph.waitForFunction(() => !!document.getElementById('gpa-root-host'), null, { timeout: 30000 });
   await ph.waitForTimeout(1500);
   if (!(await waitFor(ph, (r) => r.querySelector('#gpa-login').style.display === 'none', null, 6000))) await signIn(ph, NAME);

@@ -1004,7 +1004,9 @@ function modelSupportsReasoning(id) { return /^(gpt-[5-9]|o\d)/i.test((id || '')
       admin: ['feature', 'Owner and admins: a Wisp server you start in a terminal on your Mac, another computer or the cloud computer, with Node or Python, now gets a wss:// address of its own instead of only 127.0.0.1, so the Proxy can use it from anywhere. wisp mac or wisp cloud starts one for you; wisp shows the address again, wisp stop stops it, wisp new gives it another. The address stays the same for each computer. (Computers paired before need the agent downloaded again: wisp says how.)'] } },
     { at: '2026-12-28T23:00:00-05:00', commit: '', title: 'Wisp servers run until you shut them down', parts: {
       browser: ['feature', 'In the downloaded file, the Proxy’s Wisp server setting has Shut down next to each of your computers where one runs'],
-      admin: ['feature', 'Owner and admins: a Wisp server you start on your Mac, another computer or the cloud computer keeps running when you close its terminal, the shell (✕) or the page, until you press Shut down (above the terminal, in the Proxy’s Wisp server setting, or wisp stop). If it ends by itself, or that computer restarts, it’s started again at the same address. A Mac stays awake while one runs. The cloud computer stays on with it instead of stopping after 30 minutes, and comes back by itself if Cloudflare restarts its machine; Cloudflare bills it while it runs. (Get the agent again on computers paired before, and cloud stop, then cloud: wisp says how.)'] } }
+      admin: ['feature', 'Owner and admins: a Wisp server you start on your Mac, another computer or the cloud computer keeps running when you close its terminal, the shell (✕) or the page, until you press Shut down (above the terminal, in the Proxy’s Wisp server setting, or wisp stop). If it ends by itself, or that computer restarts, it’s started again at the same address. A Mac stays awake while one runs. The cloud computer stays on with it instead of stopping after 30 minutes, and comes back by itself if Cloudflare restarts its machine; Cloudflare bills it while it runs. (Get the agent again on computers paired before, and cloud stop, then cloud: wisp says how.)'] } },
+    { at: '2026-12-31T16:30:00-05:00', commit: '', title: 'Music: the right time, the song big in the middle, a mini player', parts: {
+      music: ['feature', 'Owner and admins: Spotify shows the right time on your lock screen and in your computer’s media controls, and dragging it there goes to the right spot. In the tab, the time comes from the sound itself. Press the cover (Spotify and Apple Music) to put the song big in the middle; press it again, the arrow or Escape, or swipe it down, to put it back. On a computer there’s a mini player that stays on top of other windows: start again, back, pause, skip and what’s up next. The downloaded file opens it by itself with your first song; close it and it stays closed until you press its button'] } }
   ];
   const PART_NAMES = {
     console: 'Console shell', selection: 'Selection assistant', welcome: 'Welcome', scan: 'Page Insights', ask: 'Ask AI', chat: 'Chat',
@@ -1186,6 +1188,9 @@ function modelSupportsReasoning(id) { return /^(gpt-[5-9]|o\d)/i.test((id || '')
     heart: gpsSvg('<path d="M12 19.5l-6.9-6.7a4.4 4.4 0 0 1 6.2-6.2l.7.7.7-.7a4.4 4.4 0 0 1 6.2 6.2z"/>'),
     heartFill: gpsSvg('<path d="M12 19.5l-6.9-6.7a4.4 4.4 0 0 1 6.2-6.2l.7.7.7-.7a4.4 4.4 0 0 1 6.2 6.2z" fill="currentColor"/>'),
     queue: gpsSvg('<path d="M4 6.5h16M4 11.5h16M4 16.5h8"/><path d="M15.5 14.2v5.2l4.3-2.6z" fill="currentColor"/>'),
+    less: gpsSvg('<path d="M5.5 9l6.5 6.5L18.5 9"/>'),
+    pip: gpsSvg('<rect x="3" y="5" width="18" height="14" rx="2.6"/><rect x="11.8" y="11.4" width="6.4" height="4.8" rx="1.1" fill="currentColor"/>'),
+    restart: gpsSvg('<path d="M4.5 12a7.5 7.5 0 1 0 2.2-5.3L4.5 8.9"/><path d="M4.5 4v4.9h4.9"/>'),
     shuffle: gpsSvg('<path d="M3.5 7h3.2c4.8 0 5.6 10 10.4 10H20M3.5 17h3.2c1.7 0 2.9-1.2 3.8-2.8M13.3 9.5C14.2 8 15.3 7 17.1 7H20M17.5 4.5L20 7l-2.5 2.5M17.5 14.5L20 17l-2.5 2.5"/>'),
     repeat: gpsSvg('<path d="M4.5 11V9.5a3 3 0 0 1 3-3h12M17 4l2.5 2.5L17 9M19.5 13v1.5a3 3 0 0 1-3 3h-12M7 20l-2.5-2.5L7 15"/>'),
     speaker: gpsSvg('<rect x="6.5" y="3.5" width="11" height="17" rx="2.5"/><circle cx="12" cy="14.5" r="3"/><circle cx="12" cy="7.5" r=".8" fill="currentColor"/>'),
@@ -2975,6 +2980,12 @@ function modelSupportsReasoning(id) { return /^(gpt-[5-9]|o\d)/i.test((id || '')
       .gsp-bar { flex: none; display: grid; grid-template-columns: minmax(0, 1fr) minmax(332px, 1.4fr) minmax(0, 1fr); align-items: center; gap: 16px; padding-top: 12px; border-top: 1px solid var(--gpa-border); }
       .gsp-now { display: flex; align-items: center; gap: 12px; min-width: 0; }
       .gsp-now .gsp-art { width: 52px; }
+      .gsp-cover { position: relative; flex: none; display: block; padding: 0; border: 0; border-radius: 6px; background: none; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+      .gsp-cover:disabled { cursor: default; }
+      .gsp-cover > i { position: absolute; inset: 0; display: grid; place-items: center; border-radius: inherit; background: rgba(0,0,0,0.5); color: #fff; opacity: 0; transition: opacity var(--gps-t1) ease; }
+      .gsp-cover > i svg { width: 20px; height: 20px; }
+      @media (hover: hover) { .gsp-cover:not(:disabled):hover > i { opacity: 1; } }
+      .gsp-glow, .gsp-less { display: none; }
       .gsp-ctl { display: flex; flex-direction: column; align-items: center; gap: 8px; min-width: 0; }
       .gsp-seek { width: 100%; display: flex; align-items: center; gap: 8px; font-size: 11px; color: var(--gpa-sub); font-variant-numeric: tabular-nums; }
       .gsp-seek input { flex: 1; min-width: 0; }
@@ -2988,6 +2999,7 @@ function modelSupportsReasoning(id) { return /^(gpt-[5-9]|o\d)/i.test((id || '')
       .gpa-panel:has(.gpa-pane.active .gsp) .gpa-toast-wrap { bottom: 140px; }
       .gpa-panel.gpa-narrow:has(.gpa-pane.active .gsp) .gpa-toast-wrap { bottom: 206px; }
       .gpa-panel.gpa-narrow:has(.gpa-pane.active #gsp) .gpa-toast-wrap { bottom: 252px; }
+      .gpa-panel.gpa-panel.gpa-panel:has(.gpa-pane.active .gsp.is-big) .gpa-toast-wrap { bottom: auto; top: 62px; }   /* (messages would cover the buttons) */
       .gsp-status { flex: none; margin: 0; font-size: 12px; color: var(--gpa-sub); text-align: center; }
       .gsp-status:empty { display: none; }
       .gsp-frame { position: absolute; width: 1px; height: 1px; border: 0; opacity: 0; pointer-events: none; bottom: 0; right: 0; }
@@ -3063,7 +3075,7 @@ function modelSupportsReasoning(id) { return /^(gpt-[5-9]|o\d)/i.test((id || '')
         .gsp-ctl { grid-column: 1 / -1; order: 3; }
         .gsp-end input { display: none; }
         .gsp-bar:has(#gsp-sb) .gsp-now { grid-column: 1 / -1; }
-        .gsp-bar:has(#gsp-sb) .gsp-end { grid-column: 1 / -1; order: 4; justify-content: space-around; margin-top: -6px; }
+        .gsp:not(.is-big) > .gsp-bar:has(#gsp-sb) .gsp-end { grid-column: 1 / -1; order: 4; justify-content: space-around; margin-top: -6px; }
         .gsp-snd { bottom: 58px; width: 100%; max-height: calc(100% - 70px); box-shadow: 0 -10px 44px -10px rgba(0,0,0,0.6); }
         .gsp-head .gsp-art { width: 96px; }
         .gsp-head { gap: 14px; }
@@ -3117,6 +3129,7 @@ function modelSupportsReasoning(id) { return /^(gpt-[5-9]|o\d)/i.test((id || '')
       .gpb-moon::before { content: ''; position: absolute; left: 50%; top: -2.4px; width: 7px; height: 7px; margin-left: -3.5px; border-radius: 50%; background: color-mix(in srgb, var(--gpa-accent) 35%, var(--gpa-text)); box-shadow: 0 0 9px 1px var(--gpa-accent); }
       .gpb-pp:disabled :is(.gpb-ring, .gpb-moon) { display: none; }
       @keyframes gpb-air { 0%, 100% { opacity: 0.32; transform: scale(0.97); } 50% { opacity: 0.8; transform: scale(1.05); } }
+      @container gsp (min-width: 721px) and (max-width: 940px) { .gsp-bar { grid-template-columns: minmax(0, 0.85fr) minmax(300px, 1.3fr) minmax(0, 1fr); } }
       @container gsp (max-width: 940px) { .gsp-end { gap: 2px; } .gsp-end input { width: auto; flex: 0 1 70px; min-width: 0; } }
       @container gsp (max-width: 720px) {
         .gsp-frame.ask { bottom: 236px; }
@@ -3125,6 +3138,47 @@ function modelSupportsReasoning(id) { return /^(gpt-[5-9]|o\d)/i.test((id || '')
       }
       @media (pointer: coarse) { .gpb:not(.gpb-pp) { width: 44px; height: 44px; } }
       @media (prefers-reduced-motion: reduce) { .gpb, .gpb *, .gpb::after { transition: none !important; animation: none !important; } }
+
+      /* ---- The song, big and in the middle (streamKit's showBig) ----
+         Pressing the cover lays the same bar out over the whole tab: cover,
+         title, time, buttons, in the light of the cover itself. */
+      .gsp.is-big { container-type: size; }
+      .is-big > .gsp-app { position: absolute; top: 0; left: 0; right: 0; visibility: hidden; }   /* (still laid out: the page is where it was afterwards) */
+      .is-big > .gsp-status { position: absolute; z-index: 2; top: 6px; left: 52px; right: 52px; }
+      .is-big .gsp-bar { --cover: clamp(112px, min(100cqw - 20px, 100cqh - 318px), 500px); flex: 1; min-height: 0; box-sizing: border-box; width: min(100%, max(var(--cover), 380px)); margin: 0 auto; padding: 0 0 6px; border: 0;
+        grid-template: 'art art' auto 'tx like' auto 'seek seek' auto 'btns btns' auto 'end end' auto / minmax(0, 1fr) auto; align-content: center; align-items: center; gap: 0 12px; }
+      .is-big :is(.gsp-now, .gsp-ctl) { display: contents; }
+      .is-big .gsp-cover { grid-area: art; justify-self: center; width: var(--cover); margin-bottom: 20px; border-radius: 14px; }
+      .is-big .gsp-cover .gsp-art { width: 100%; border-radius: inherit; box-shadow: 0 30px 70px -26px rgba(0,0,0,0.75), 0 0 0 1px color-mix(in srgb, var(--gpa-text) 8%, transparent); }
+      .is-big .gsp-cover > i { display: none; }
+      .is-big .gsp-tx { grid-area: tx; }
+      .is-big .gsp-tx b { font-size: 21px; font-weight: 700; letter-spacing: -0.02em; line-height: 1.25; }
+      .is-big .gsp-tx small { margin-top: 2px; font-size: 14.5px; }
+      .is-big #gsp-like, .is-big #gam-like { grid-area: like; width: 44px; height: 44px; margin-right: -8px; }
+      .is-big #gsp-like svg, .is-big #gam-like svg { width: 23px; height: 23px; }
+      .is-big .gsp-seek { grid-area: seek; flex-wrap: wrap; justify-content: space-between; gap: 7px 0; margin: 14px 0 12px; font-size: 11.5px; }
+      .is-big .gsp-seek input { order: -1; flex: 1 0 100%; margin: 0; height: 5px; border-radius: 3px; }
+      .is-big .gsp-seek span:first-child { text-align: left; }
+      .is-big .gsp-seek span:last-child { text-align: right; }
+      .is-big .gsp-btns { grid-area: btns; justify-self: center; width: min(100%, 420px); box-sizing: border-box; justify-content: space-between; padding: 9px 14px; }
+      .is-big .gsp-btns .gpb-pp { width: 60px; height: 60px; }
+      .is-big .gsp-btns .gpb-pp svg { width: 29px !important; height: 29px !important; }
+      .is-big .gsp-end { grid-area: end; justify-content: center; gap: 10px; margin-top: 12px; }
+      .is-big .gsp-less { position: absolute; z-index: 2; top: 0; left: 0; display: grid; width: 44px; height: 44px; }
+      .is-big .gsp-less svg { width: 22px; height: 22px; }
+      .is-big .gsp-glow { display: block; position: absolute; z-index: -1; inset: 0; overflow: hidden; pointer-events: none; opacity: 0.42; -webkit-mask-image: radial-gradient(closest-side, #000 25%, transparent); mask-image: radial-gradient(closest-side, #000 25%, transparent); }
+      .gsp-glow img { position: absolute; inset: -8%; width: 116%; height: 116%; object-fit: cover; filter: blur(46px) saturate(1.5); }
+      .is-big .gsp-snd { right: 0; left: 0; bottom: 8px; margin: 0 auto; max-height: calc(100% - 16px); }
+      .is-big .gsp-frame.ask { top: 40%; bottom: auto; }
+      /* A low, wide window: the cover on the left, the rest beside it. */
+      @container gsp (max-width: 599px) { .is-big .gsp-end { justify-content: space-around; } }
+      @container gsp (max-height: 560px) and (min-width: 600px) {
+        .is-big .gsp-bar { --cover: min(100cqh - 24px, 40cqw, 400px); width: min(100% - 52px, 900px); margin: 0 auto 0 max(52px, (100% - 900px) / 2); column-gap: clamp(20px, 4cqw, 44px);
+          grid-template: 'art tx like' 1fr 'art seek seek' auto 'art btns btns' auto 'art end end' 1fr / auto minmax(0, 1fr) auto; align-content: center; }
+        .is-big .gsp-cover { margin: 0; align-self: center; }
+        .is-big :is(.gsp-tx, #gsp-like, #gam-like) { align-self: end; }
+        .is-big .gsp-end { align-self: start; }
+      }
 
       /* ---- The admin shell: a drawer whose top edge is lit like the horizon ---- */
       .gsh { position: absolute; z-index: 30; left: 0; right: 0; bottom: 0; height: min(46%, 440px); min-height: min(270px, 100%); display: flex; flex-direction: column; outline: none; color: var(--gpa-text);
@@ -4532,8 +4586,10 @@ function modelSupportsReasoning(id) { return /^(gpt-[5-9]|o\d)/i.test((id || '')
             </div>
             <p class="gsp-status" id="${id}-status" role="status"></p>
             <footer class="gsp-bar" id="${id}-bar" aria-label="Now playing" hidden>
+              <div class="gsp-glow" id="${id}-glow" aria-hidden="true"></div>
+              <button type="button" class="gsp-ib gsp-less" id="${id}-less" aria-label="Back to the small player" title="Back to the small player">${GPS_ICONS.less}</button>
               <div class="gsp-now">
-                <div class="gsp-art" id="${id}-art" aria-hidden="true">${GPS_ICONS.music}</div>
+                <button type="button" class="gsp-cover" id="${id}-art" aria-label="Show this song big" aria-expanded="false" title="Show this song big" disabled><span class="gsp-art" aria-hidden="true">${GPS_ICONS.music}</span><i aria-hidden="true">${GPS_ICONS.maximize}</i></button>
                 <div class="gsp-tx"><b id="${id}-title">Nothing playing</b><small id="${id}-artist">Pick a song</small></div>
                 <button type="button" class="gsp-ib" id="${id}-like" aria-label="${heart}" aria-pressed="false" hidden>${GPS_ICONS.heart}</button>
               </div>
@@ -4552,6 +4608,7 @@ function modelSupportsReasoning(id) { return /^(gpt-[5-9]|o\d)/i.test((id || '')
                 <button type="button" class="gsp-ib" id="${id}-sb" aria-label="Sound: equalizer and sleep timer" aria-expanded="false" aria-controls="${id}-snd" title="Equalizer and sleep timer">${GPS_ICONS.sliders}</button>` : ''}
                 ${devices ? `<button type="button" class="gsp-ib" id="${id}-qb" aria-label="Queue" aria-expanded="false" aria-controls="${id}-q" title="Queue">${GPS_ICONS.queue}</button>` : ''}
                 ${devices ? `<button type="button" class="gsp-ib" id="${id}-dev" aria-label="Devices" aria-haspopup="true" title="Devices">${GPS_ICONS.speaker}</button>` : ''}
+                <button type="button" class="gsp-ib" id="${id}-mini" aria-label="Mini player" aria-pressed="false" title="Mini player: a small window that stays on top" hidden>${GPS_ICONS.pip}</button>
                 <input type="range" class="gpa-range" id="${id}-vol" min="0" max="100" value="60" aria-label="Volume" />
               </div>
             </footer>
@@ -15655,6 +15712,10 @@ let refreshReasoning = () => {};
   const spNames = (list) => (list || []).map((a) => a && a.name).filter(Boolean).join(', ');
   const spMs = (ms) => fmtDur((ms || 0) / 1000);
   const streams = [];   // both tabs, so starting one pauses the other
+  // The mini player (further down): its window, and whose song it shows.
+  const mini = { win: null, kit: null, parts: null, list: false, sig: '', art: '', mine: false, asking: false, seeking: false };
+  const MINI_CAN = SHELL_MODE && !/^(?:ios|android)$/.test(ENV.os);
+  const MINI_TOP = MINI_CAN && !!(window.documentPictureInPicture && window.documentPictureInPicture.requestWindow);
 
   // o: name, id (its elements' prefix), path (its Worker routes), tab, msg (its
   // frame's message name), needs (what playing takes), setup(add, gate, status),
@@ -15669,10 +15730,10 @@ let refreshReasoning = () => {};
       root: panel.querySelector('#' + o.id), gate: find('gate'), app: find('app'), main: find('main'), into: find('main'), bar: find('bar'), pop: find('pop'), status: find('status'), pls: find('pls'),
       user: '', on: false, me: null, playlists: [], stack: [], view: null, gen: 0, linkTimer: 0,
       frame: null, frameUntil: 0, localId: '', localWait: [], localFail: '',
-      now: null, seeking: false, liked: false, likedFor: '', query: ''
+      now: null, seeking: false, liked: false, likedFor: '', query: '', big: false
     };
     const active = () => !!st.root.offsetParent && !document.hidden;
-    const say = (text) => { st.status.textContent = text || ''; };
+    const say = (text) => { st.status.textContent = text || ''; miniDraw(kit); };
     // Cover art comes through the Worker too. The smallest one that's big enough.
     function art(images, want, icon) {
       const box = spEl('div', 'gsp-art'); box.innerHTML = GPS_ICONS[icon || 'music']; box.setAttribute('aria-hidden', 'true');
@@ -15711,7 +15772,7 @@ let refreshReasoning = () => {};
     // ---- Before the player: sign in, set up, connect ----
     function gate(kind, note, status) {
       clearInterval(st.linkTimer); st.linkTimer = 0;
-      st.on = false; st.app.hidden = true; st.bar.hidden = true; st.gate.hidden = false; popClose(); say('');
+      st.on = false; st.app.hidden = true; st.bar.hidden = true; st.gate.hidden = false; popClose(); showBig(false); miniClose(kit); say('');
       dropFrame();
       const g = st.gate; g.innerHTML = '';
       const add = (tag, text, cls) => { const e = spEl(tag, cls, text); g.appendChild(e); return e; };
@@ -15864,13 +15925,68 @@ let refreshReasoning = () => {};
     // (lag: how long the sound had to wait for the network since then; held:
     // when it was last seen waiting, if it still is.)
     const pos = () => (st.now ? Math.max(0, Math.min(st.now.dur || 0, st.now.pos - (st.now.lag || 0) + (st.now.paused ? 0 : (st.now.held || Date.now()) - st.now.at))) : 0);
-    let artUrl = null;
+    // The bar's cover. A larger one is loaded once it's shown big, over the
+    // small one, which stays until it's there.
+    let artUrl = null, artBig = false;
+    function drawArt() {
+      const n = st.now, images = n && n.images, url = images && images[0] ? images[0].url : '', box = find('art');
+      if (url !== artUrl || (st.big && !artBig)) {
+        const old = box.querySelector('.gsp-art'), a = art(images, st.big ? 600 : 100), img = a.querySelector('img');
+        if (img) img.loading = 'eager';
+        if (url !== artUrl) old.replaceWith(a); else if (img) old.appendChild(img);
+        artUrl = url; artBig = st.big;
+      }
+      const glow = find('glow');
+      if (!st.big) glow.replaceChildren();
+      else if (glow.dataset.of !== url || !glow.firstChild) { glow.dataset.of = url; const img = art(images, 100).querySelector('img'); glow.replaceChildren(...(img ? [img] : [])); if (img) img.loading = 'eager'; }
+      box.disabled = !n && !st.big;
+    }
+    // The cover pressed: the song big and in the middle, with the same buttons
+    // (.is-big). Pressed again, or the arrow, Escape or a swipe down: back to
+    // the bar. The cover travels between the two places.
+    function showBig(on, still) {
+      if (on === st.big || (on && !st.on)) return;
+      const cover = find('art'), was = cover.getBoundingClientRect(), label = on ? 'Back to the small player' : 'Show this song big';
+      popClose(); if (o.resized) o.resized(on);
+      st.app.style.height = on ? st.app.offsetHeight + 'px' : '';
+      st.big = on; st.root.classList.toggle('is-big', on);
+      cover.setAttribute('aria-expanded', String(on)); cover.setAttribute('aria-label', label); cover.title = label;
+      st.bar.style.transform = '';
+      drawArt(); tick();
+      if (still || !cover.animate || !was.width || !st.root.offsetParent || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+      const now = cover.getBoundingClientRect(), easing = 'cubic-bezier(0.22, 1, 0.36, 1)';
+      cover.animate([{ transformOrigin: '0 0', transform: `translate(${was.left - now.left}px, ${was.top - now.top}px) scale(${was.width / now.width})` }, { transformOrigin: '0 0', transform: 'none' }], { duration: 440, easing });
+      [st.bar.querySelector('.gsp-tx'), find('like'), st.bar.querySelector('.gsp-seek'), st.bar.querySelector('.gsp-btns'), st.bar.querySelector('.gsp-end'), on ? find('glow') : st.app].forEach((el, i) => {
+        el.animate([{ opacity: 0, transform: on ? 'translateY(16px)' : 'none' }, {}], { duration: 340, delay: on ? 50 + i * 25 : 0, easing, fill: 'backwards' });
+      });
+    }
+    find('art').addEventListener('click', () => showBig(!st.big));
+    find('less').addEventListener('click', () => { showBig(false); find('art').focus({ preventScroll: true }); });
+    st.root.addEventListener('keydown', (e) => { if (e.key === 'Escape' && st.big && st.pop.hidden && !e.defaultPrevented) { e.stopPropagation(); showBig(false); } });
+    // Lyrics and the queue belong to the small size: they open there.
+    st.bar.querySelector('.gsp-end').addEventListener('click', (e) => {
+      const b = st.big && e.target.closest('button');
+      if (!b || !/-(?:ly|q)$/.test(b.getAttribute('aria-controls') || '')) return;
+      if (b.getAttribute('aria-expanded') === 'true') e.stopPropagation();   // open already, under the big song
+      showBig(false);
+    }, true);
+    {
+      let from = null;
+      const end = (e) => { if (!from) return; const far = from.by; from = null; if (e.type === 'touchend' && far > 90) { showBig(false); return; } st.bar.style.transform = ''; if (far && st.bar.animate) st.bar.animate([{ transform: `translateY(${far * 0.7}px)` }, { transform: 'none' }], { duration: 260, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' }); };
+      st.bar.addEventListener('touchstart', (e) => { from = st.big && e.touches.length === 1 && !e.target.closest('input') ? { x: e.touches[0].clientX, y: e.touches[0].clientY, by: 0 } : null; }, { passive: true });
+      st.bar.addEventListener('touchmove', (e) => {
+        if (!from) return;
+        const dy = e.touches[0].clientY - from.y, dx = Math.abs(e.touches[0].clientX - from.x);
+        if (!from.by && (dy < 12 || dx > dy)) return;
+        from.by = Math.max(0, dy); st.bar.style.transform = `translateY(${from.by * 0.7}px)`;
+      }, { passive: true });
+      st.bar.addEventListener('touchend', end); st.bar.addEventListener('touchcancel', end);
+    }
     function renderNow() {
       const n = st.now;
       find('title').textContent = n ? n.name : 'Nothing playing';
       find('artist').textContent = n ? n.artists + (n.local ? '' : ' · on ' + (n.where || 'another device')) : 'Pick a song';
-      const url = n && n.images && n.images[0] ? n.images[0].url : '';
-      if (url !== artUrl) { artUrl = url; const a = art(n && n.images, 100); a.id = o.id + '-art'; find('art').replaceWith(a); }
+      drawArt();
       const pp = find('pp'), playing = !!n && !n.paused;
       if (pp.dataset.on !== String(playing)) gpbPlays(pp, playing);
       ['pp', 'prev', 'next', 'shuffle', 'repeat', 'seek'].forEach((k) => { find(k).disabled = !n; });
@@ -15879,7 +15995,7 @@ let refreshReasoning = () => {};
       const known = !!n && st.likedFor === n.uri;
       find('like').hidden = !known; find('like').innerHTML = GPS_ICONS[st.liked ? 'heartFill' : 'heart']; find('like').classList.toggle('on', st.liked); find('like').setAttribute('aria-pressed', String(st.liked));
       if (o.rendered) o.rendered();
-      tick(); mark();
+      tick(); mark(); miniDraw(kit);
     }
     function tick() {
       const n = st.now, at = pos();
@@ -15894,7 +16010,8 @@ let refreshReasoning = () => {};
     setInterval(() => { if (st.on && active()) tick(); }, 500);
     const seekMs = () => Math.round((find('seek').value / 1000) * st.now.dur);
     find('seek').addEventListener('input', () => { st.seeking = true; if (st.now) find('cur').textContent = spMs(seekMs()); });
-    find('seek').addEventListener('change', () => { st.seeking = false; if (!st.now) return; const ms = seekMs(); st.now.pos = ms; st.now.lag = st.now.held = 0; st.now.at = Date.now(); o.seek(ms); });
+    const seekTo = (ms) => { if (!st.now) return; st.now.pos = ms; st.now.lag = st.now.held = 0; st.now.at = Date.now(); o.seek(ms); tick(); };
+    find('seek').addEventListener('change', () => { st.seeking = false; if (st.now) seekTo(seekMs()); });
 
     // ---- Small menus (devices, a song's ⋯) ----
     let popFor = null;
@@ -15998,7 +16115,7 @@ let refreshReasoning = () => {};
       st.view = [view, arg];
       if (!arg) st.stack = [];
       const gen = ++st.gen, live = () => gen === st.gen && st.on;
-      popClose();
+      popClose(); if (!back) showBig(false);
       st.root.querySelectorAll('.gsp-nav').forEach((b) => { const on = b.dataset.sp === view; b.classList.toggle('on', on); if (on) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); });
       st.main.innerHTML = ''; st.main.scrollTop = 0; st.into = st.main;
       if (arg && st.stack.length) { const b = spEl('button', 'gsp-back'); b.innerHTML = gpxLbl('back', 'Back'); b.addEventListener('click', () => { const p = st.stack.pop(); if (p) go(p[0], p[1], true); }); st.main.appendChild(b); }
@@ -16015,16 +16132,160 @@ let refreshReasoning = () => {};
       if (!confirm('Disconnect ' + o.name + ' from Saints Service?')) return;
       try { await call('/disconnect', {}); gate('connect'); } catch (e) { showToast(e.message, { type: 'danger' }); }
     });
-    function stop() { clearInterval(st.linkTimer); st.linkTimer = 0; st.on = false; st.user = ''; st.gen++; st.now = null; dropFrame(); }
+    function stop() { clearInterval(st.linkTimer); st.linkTimer = 0; st.on = false; st.user = ''; st.gen++; st.now = null; showBig(false, true); miniClose(kit); dropFrame(); }
     gpaCleanups.push(stop);
     panel.querySelectorAll('.gpa-dropdown-item[data-tab="' + o.tab + '"]').forEach((b) => b.addEventListener('click', open));
     // After start-up: the sign-in state is declared further down this file.
     // Signing out (or in as someone else) lets go of the last person's music.
     setTimeout(() => onSessionChange(() => { refreshTabVisibility(); if (st.user && st.user !== currentUser) { stop(); gate('signin'); if (st.root.offsetParent && currentUser) open(); } }), 0);
 
-    const kit = { st, find, active, say, call, api, gate, showPlaylists, post, ensureFrame, localReady, isReady, cantPlay, heard, dropFrame, setNow, pos, renderNow, isLiked, popClose, popOpen, popIs, popItem, out, rows, list, title, cards, note, head, more, searchBox, go, stop, art, ensure, wake, frameDo, linkTo: (kind, id) => o.link(kind, id), name: o.name, id: o.id, tab: o.tab };
+    const kit = { st, find, active, say, call, api, gate, showPlaylists, post, ensureFrame, localReady, isReady, cantPlay, heard, dropFrame, setNow, pos, renderNow, isLiked, popClose, popOpen, popIs, popItem, out, rows, list, title, cards, note, head, more, searchBox, go, stop, art, ensure, wake, frameDo, linkTo: (kind, id) => o.link(kind, id), name: o.name, id: o.id, tab: o.tab, seekTo, showBig, next: () => (o.next ? o.next() : []), nextShown: o.nextShown };
     streams.push(kit);
+    const mb = find('mini');
+    mb.hidden = !MINI_CAN;
+    mb.addEventListener('click', () => { if (miniOpen() && mini.kit === kit) { miniClose(); miniKeep(false); } else { miniKeep(true); miniShow(kit); } });
+    find('pp').addEventListener('click', () => { if (st.now && st.now.paused) miniAuto(kit); });
     return kit;
+  }
+
+  // ---- The mini player ----
+  // A small window that stays on top of everything else (Document
+  // Picture-in-Picture: Chrome and Edge, on a Chromebook too), or an ordinary
+  // small one in a browser without that. The page does the work: the buttons
+  // here press the ones there. There's one, for whichever service plays.
+  //
+  // In the downloaded file it opens by itself when a song is put on. Closing it
+  // is remembered: then only the button in the bar opens it, here and next time.
+  const MINI_KEY = 'gpa_mini_player', MINI_W = 348, MINI_H = 214, MINI_LIST = 232;
+  const MINI_VARS = ['accent', 'accent2', 'accent-fg', 'text', 'sub', 'panel', 'border', 'field', 'shade', 'bg'].map((v) => '--gpa-' + v).concat(['--gps-soft', '--gps-t1', '--gps-t2', '--gps-t3', '--gps-spring', '--gps-r1']);
+  const miniOpen = () => !!mini.win && !mini.win.closed;
+  const miniKeep = (on) => { try { localStorage.setItem(MINI_KEY, on ? '1' : '0'); } catch (e) { /* only for this visit */ } };
+  // Browsers only open it while a press is still fresh.
+  function miniAuto(kit) {
+    if (!MINI_TOP || miniOpen() || mini.asking || (navigator.userActivation && !navigator.userActivation.isActive)) return;
+    let was = null; try { was = localStorage.getItem(MINI_KEY); } catch (e) { /* never asked */ }
+    if (was === '1' || (FILE_MODE && was !== '0')) miniShow(kit, true);
+  }
+  async function miniShow(kit, quiet) {
+    if (mini.asking) return;
+    if (miniOpen()) { miniUse(kit); return; }
+    let win = null;
+    mini.asking = true;
+    if (MINI_TOP) { try { win = await window.documentPictureInPicture.requestWindow({ width: MINI_W, height: MINI_H }); } catch (e) { /* not allowed on this computer */ } }
+    if (!win && !quiet) { try { win = window.open('', 'saints-mini-player', `popup,width=${MINI_W},height=${MINI_H}`); } catch (e) { /* blocked */ } }
+    mini.asking = false;
+    if (!win) { if (!quiet) showToast('The browser blocked the mini player. Allow pop-ups for this page, then press it again.', { type: 'danger' }); return; }
+    mini.win = win; mini.list = false; mini.sig = mini.art = ''; mini.mine = false;
+    miniBuild(win);
+    // (Closed with its own ×. When the whole page goes, this never runs.)
+    win.addEventListener('pagehide', () => setTimeout(() => {
+      if (mini.win !== win) return;
+      const mine = mini.mine; mini.win = null; mini.parts = null; miniMark();
+      if (!mine) { miniKeep(false); showToast('The mini player stays closed now. Its button next to the volume opens it again.'); }
+    }, 0));
+    miniUse(kit);
+  }
+  function miniUse(kit) { mini.kit = kit; mini.sig = mini.art = ''; miniMark(); miniDraw(kit); }
+  function miniMark() { streams.forEach((k) => { const on = miniOpen() && mini.kit === k, b = k.find('mini'); b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); }); }
+  function miniClose(kit) {
+    if (!miniOpen() || (kit && mini.kit !== kit)) return;
+    const win = mini.win; mini.mine = true; mini.win = null; mini.parts = null;
+    try { win.close(); } catch (e) { /* gone already */ }
+    miniMark();
+  }
+  gpaCleanups.push(() => miniClose());
+  onWin('pagehide', () => { if (!MINI_TOP) miniClose(); });
+  function miniBuild(win) {
+    const d = win.document, el = (tag, cls, more) => { const e = d.createElement(tag); if (cls) e.className = cls; if (more) Object.entries(more).forEach(([k, v]) => e.setAttribute(k, v)); return e; };
+    const button = (cls, label, svg, press) => { const b = el('button', cls, { type: 'button', 'aria-label': label, title: label }); b.innerHTML = svg; b.addEventListener('click', press); return b; };
+    // The player's buttons and sliders look the way they do on the page.
+    const ours = [...root.styleSheets].flatMap((x) => { try { return [...x.cssRules]; } catch (e) { return []; } })
+      .filter((r) => (r.selectorText ? /^\.(?:gpb|gpa-range)\b/.test(r.selectorText) : r.name === 'gpb-air' || (r.media && /^@media[^{]*\{\s*\.gpb/.test(r.cssText)))).map((r) => r.cssText).join('\n');
+    d.documentElement.lang = 'en'; d.title = 'Mini player';
+    d.head.replaceChildren(el('meta', '', { name: 'color-scheme', content: 'dark light' }), el('style'));
+    d.head.lastChild.textContent = ours + `
+      * { box-sizing: border-box; } [hidden] { display: none !important; }
+      html, body { margin: 0; height: 100%; }
+      body { position: relative; isolation: isolate; display: flex; flex-direction: column; gap: 10px; padding: 12px 14px; overflow: hidden; background: var(--gpa-panel, #15171c); color: var(--gpa-text, #e8eaed); font: 13px/1.4 -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, system-ui, sans-serif; user-select: none; }
+      button { font: inherit; color: inherit; } button:focus-visible, input:focus-visible { outline: 2px solid var(--gpa-accent); outline-offset: 2px; }
+      .glow { position: absolute; z-index: -1; inset: 0; overflow: hidden; opacity: 0.34; } .glow img { width: 100%; height: 100%; object-fit: cover; filter: blur(34px) saturate(1.5); transform: scale(1.4); }
+      .top { flex: none; display: flex; align-items: center; gap: 12px; min-width: 0; }
+      .gsp-art { position: relative; flex: none; width: 60px; aspect-ratio: 1; display: grid; place-items: center; overflow: hidden; border-radius: 9px; background: var(--gpa-field); color: var(--gpa-sub); }
+      .gsp-art svg { width: 36%; } .gsp-art img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+      .tx { min-width: 0; flex: 1; } .tx b, .tx small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .top b { font-size: 15.5px; font-weight: 650; letter-spacing: -0.01em; } .tx small { color: var(--gpa-sub); font-size: 12.5px; }
+      .seek { flex: none; display: flex; align-items: center; gap: 8px; font-size: 11px; color: var(--gpa-sub); font-variant-numeric: tabular-nums; } .seek input { flex: 1; min-width: 0; margin: 0; } .seek span { min-width: 30px; } .seek span:first-child { text-align: right; }
+      .gpb-dock { flex: none; align-self: center; width: min(100%, 330px); justify-content: space-between; gap: 4px; padding: 5px 10px; } .gpb-pp { margin: 6px 4px; }
+      .next { flex: 1; min-height: 0; margin: 0 -6px -4px; padding: 0; overflow-y: auto; overscroll-behavior: contain; list-style: none; border-top: 1px solid var(--gpa-border); scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--gpa-text) 28%, transparent) transparent; }
+      .next button { width: 100%; display: flex; align-items: center; gap: 10px; padding: 6px; border: 0; border-radius: 8px; background: none; text-align: left; cursor: pointer; } .next button:hover { background: var(--gps-soft); }
+      .next .gsp-art { width: 36px; border-radius: 6px; } .next b { font-weight: 550; } .next p { margin: 0; padding: 12px 6px; color: var(--gpa-sub); }
+      @media (max-height: 190px) { body { gap: 6px; padding: 8px 12px; } .gsp-art { width: 44px; } .gpb-dock { padding: 2px 10px; } }
+      @media (max-height: 158px) { .seek { display: none; } } @media (max-height: 120px) { .top { display: none; } body { justify-content: center; } }`;
+    const p = mini.parts = { glow: el('div', 'glow'), art: el('span', 'gsp-art'), title: el('b'), artist: el('small'), cur: el('span'), seek: el('input', 'gpa-range', { type: 'range', min: '0', max: '1000', value: '0', 'aria-label': 'Seek' }), dur: el('span'), next: el('ul', 'next') };
+    const press = (id) => () => mini.kit.find(id).click();
+    p.restart = button('gpb', 'Start this song again', GPS_ICONS.restart, () => { const k = mini.kit, n = k.st.now; if (!n) return; k.seekTo(0); if (n.paused) k.find('pp').click(); miniTick(); });
+    p.prev = button('gpb gpb-skip', 'Previous song', GPS_ICONS.solidPrev, () => { gpbPush(p.prev, -1); press('prev')(); });
+    p.pp = button('gpb gpb-pp', 'Play', GPB_PLAY, press('pp'));
+    p.skip = button('gpb gpb-skip', 'Next song', GPS_ICONS.solidNext, () => { gpbPush(p.skip, 1); press('next')(); });
+    p.more = button('gpb gpb-mode', 'Up next', GPS_ICONS.queue, () => miniList(!mini.list));
+    p.more.setAttribute('aria-expanded', 'false');
+    p.next.hidden = true;
+    const top = el('div', 'top'), tx = el('div', 'tx'), seek = el('div', 'seek'), dock = el('div', 'gpb-dock');
+    tx.append(p.title, p.artist); top.append(p.art, tx); seek.append(p.cur, p.seek, p.dur); dock.append(p.restart, p.prev, p.pp, p.skip, p.more);
+    d.body.replaceChildren(p.glow, top, seek, dock, p.next);
+    const at = () => Math.round((p.seek.value / 1000) * ((mini.kit.st.now && mini.kit.st.now.dur) || 0));
+    p.seek.addEventListener('input', () => { mini.seeking = true; p.cur.textContent = spMs(at()); });
+    p.seek.addEventListener('change', () => { mini.seeking = false; mini.kit.seekTo(at()); });
+    d.addEventListener('keydown', (e) => { if (e.key === ' ' && e.target === d.body) { e.preventDefault(); press('pp')(); } });
+    // Its own clock: this page's may be slowed down while it's out of sight.
+    win.setInterval(() => { if (mini.win === win) miniTick(); }, 400);
+  }
+  // What plays (kit: the service that has news). A song put on in the other
+  // service takes the window over.
+  function miniDraw(kit) {
+    if (!kit || !miniOpen() || !mini.parts) return;
+    if (kit !== mini.kit) { const n = kit.st.now; if (!n || !n.local || n.paused) return; miniUse(kit); return; }
+    const n = kit.st.now, p = mini.parts, d = mini.win.document, note = kit.st.status.textContent, playing = !!n && !n.paused, url = n && n.images && n.images[0] ? n.images[0].url : '';
+    const cs = getComputedStyle(panel); MINI_VARS.forEach((v) => d.documentElement.style.setProperty(v, cs.getPropertyValue(v)));
+    p.title.textContent = n ? n.name : 'Nothing playing'; p.artist.textContent = note || (n ? n.artists + (n.local ? '' : ' · on ' + (n.where || 'another device')) : 'Pick a song on the page');
+    d.title = n ? n.name + ' · ' + n.artists : 'Mini player';
+    if (mini.art !== 'x' + url) {
+      mini.art = 'x' + url;
+      const a = kit.art(n && n.images, 120), g = kit.art(n && n.images, 60).querySelector('img');
+      a.querySelectorAll('img').forEach((i) => { i.loading = 'eager'; }); if (g) g.loading = 'eager';
+      p.art.replaceChildren(...a.childNodes); p.glow.replaceChildren(...(g ? [g] : []));
+    }
+    if (p.pp.dataset.on !== String(playing)) gpbPlays(p.pp, playing);
+    ['restart', 'prev', 'pp', 'skip', 'seek'].forEach((k) => { p[k].disabled = !n; });
+    miniNext(); miniTick();
+  }
+  function miniTick() {
+    if (!miniOpen() || !mini.parts || mini.seeking) return;
+    const k = mini.kit, n = k.st.now, p = mini.parts, at = k.pos();
+    p.cur.textContent = spMs(at); p.dur.textContent = spMs(n && n.dur);
+    p.seek.value = n && n.dur ? Math.round((at / n.dur) * 1000) : 0;
+    gpbTurn(p.pp, n && n.dur ? at / n.dur : 0);
+  }
+  // The songs that come next, under the buttons. The window grows for them.
+  function miniList(on) {
+    const p = mini.parts;
+    mini.list = on; mini.sig = ''; p.next.hidden = !on; p.more.classList.toggle('on', on); p.more.setAttribute('aria-expanded', String(on));
+    try { mini.win.resizeBy(0, on ? MINI_LIST : -MINI_LIST); } catch (e) { /* they can pull it larger themselves */ }
+    if (on && mini.kit.nextShown) mini.kit.nextShown();
+    miniNext();
+  }
+  const miniListed = (kit) => miniOpen() && mini.list && mini.kit === kit;
+  function miniNext() {
+    if (!mini.list || !mini.parts) return;
+    const list = mini.kit.next().slice(0, 30), sig = JSON.stringify(list.map((t) => t.name + '|' + t.artists)), ul = mini.parts.next, d = mini.win.document;
+    if (sig === mini.sig) return;
+    mini.sig = sig; ul.replaceChildren();
+    if (!list.length) { const li = d.createElement('li'), t = d.createElement('p'); t.textContent = 'Nothing after this song yet.'; li.appendChild(t); ul.appendChild(li); return; }
+    list.forEach((t) => {
+      const li = d.createElement('li'), b = d.createElement('button'), tx = d.createElement('span'), name = d.createElement('b'), by = d.createElement('small');
+      name.textContent = t.name; by.textContent = t.artists; tx.className = 'tx'; tx.append(name, by);
+      b.type = 'button'; b.append(mini.kit.art(t.images, 80), tx); b.addEventListener('click', () => t.play()); li.appendChild(b); ul.appendChild(li);
+    });
   }
 
   // ---- Spotify: drawn from its Web API, played by its Web Playback SDK --------
@@ -16058,9 +16319,12 @@ let refreshReasoning = () => {};
       if (!sp.volHeld && !sp.device && (!sp.now || sp.now.local)) spq('vol').value = sp.vol;   // it showed another device's
       spQueueTick(); spLyricsTick(); spSoundTick();
     },
-    carried: () => spEqOn() && !spEq.no,
+    carried: () => !spPlain.on || (spEqOn() && !spEq.no),
     volume: () => sp.vol,
     loaded: () => { spEqSend(); },
+    resized: () => { if (spSndOpen()) spShowSound(false); },
+    next: () => spQ.list.map((t, i) => ({ name: t.name, artists: spNames(t.artists) || (t.show && t.show.name) || '', images: (t.album && t.album.images) || t.images || [], play: () => spSkipTo(i, t) })),
+    nextShown: () => spLoadQueue(),
     add: (t, button) => spAddSong(t, button),
     // The queue makes way for the page when it lies over it, and for its own page.
     views: () => { spShowLyrics(false); if (spQOpen() && (sp.root.clientWidth <= 900 || sp.view[0] === 'queue')) spShowQueue(false); return SP_VIEWS; },
@@ -16132,6 +16396,47 @@ let refreshReasoning = () => {};
       try { await spApi('/me/player/play', { device_id: id }, 'PUT', body); return await back(8000); } catch (e) { return false; }
     })().finally(() => { spRestoring = null; }));
   }
+  // The web app's player comes through the Worker, like the downloaded file's:
+  // only there can the lock screen be given the right time (web/spotify-card.js)
+  // and the sound be looked at. It isn't how Spotify means it to be used, so if
+  // it doesn't get a song going on this device, Spotify's own frame takes over,
+  // as it was before. Where this player never worked and that one does, it stays
+  // that way for a week. (ok: it has worked here before; over: which song it was
+  // changed for, as in spRun, 'any' if it never got ready, null if it's settled.)
+  const SP_PKEY = 'gpa_sp_plain', spPlain = { on: false, ok: false, over: null };
+  if (APP_MODE) { try { const p = JSON.parse(localStorage.getItem(SP_PKEY)); if (p && p.v === APP_VERSION) { spPlain.ok = p.ok === true; spPlain.on = p.until > Date.now(); } } catch (e) { /* never tried */ } }
+  const spPlainKeep = (v) => { try { localStorage.setItem(SP_PKEY, JSON.stringify({ v: APP_VERSION, ...v })); } catch (e) { /* only for this visit */ } };
+  const spCarried = () => !!sp.frame && /\/r\//.test(sp.frame.src);
+  const spDoubt = () => APP_MODE && !spPlain.on && !sp.proved && spCarried() && navigator.onLine !== false;
+  // Sound that moves: the player there is now works here.
+  function spProved() {
+    if (!APP_MODE) return;
+    if (spCarried()) { sp.proved = true; if (!spPlain.ok) { spPlain.ok = true; spPlainKeep({ ok: true }); } }
+    else if (spPlain.over !== null) { if (!spPlain.ok && (spPlain.over === 'any' || spPlain.over === spRun)) spPlainKeep({ until: Date.now() + 7 * 86400e3 }); spPlain.over = null; }
+  }
+  // → true: the next player (spRenew) is Spotify's own frame
+  function spGoPlain(song) {
+    if (!spDoubt()) return false;
+    Object.assign(spPlain, { on: true, over: song ? spRun : 'any' });
+    Object.assign(sp, { failFinal: false, localFail: '', initTries: 0, authTries: 0, mute: 0, unready: 0 });
+    return true;
+  }
+  // …with the song that didn't start
+  function spPlainSong() {
+    const p = sp.asked;
+    spSay(SP_WAIT);
+    if (p && p.run === spRun && !sp.device) spRenew().then(() => { if (p.run === spRun) p.go(); }); else spRestore();
+  }
+  // (Counted in looks, not by the clock: a computer that slept a while in
+  // between says nothing about the player.)
+  setInterval(() => {
+    if (!sp.on || !spDoubt() || sp.frame.classList.contains('ask') || spRenewing || spRestoring) { sp.mute = sp.unready = 0; return; }
+    if (!sp.localId) { sp.mute = 0; if (!sp.localFail && ++sp.unready > 15 && spGoPlain()) spRenew(); return; }
+    sp.unready = 0;
+    // It says a song plays. For how long, without any sound seen to move?
+    if (!spHere() || sp.now.paused) sp.mute = 0;
+    else if (++sp.mute > (spPlain.ok ? 25 : 12) && spGoPlain(true)) spPlainSong();
+  }, 1000);
   // What plays now, from where it is, with everything that comes after it: the
   // playlist or album, the list that was pressed, or what Spotify has queued.
   async function spFromHere(n) {
@@ -16144,8 +16449,9 @@ let refreshReasoning = () => {};
   }
   // A song that doesn't go on is started again from where it stopped: in a new
   // player, which loses nothing of the queue, and in the one there is (the
-  // other way round where a new player may need a tap first). Then the next
-  // song. Two songs in a row that won't: it isn't them.
+  // other way round where a new player may need a tap first: on a phone, and
+  // with Spotify's own frame). Then the next song. Two songs in a row that
+  // won't: it isn't them.
   const spStuck = { uri: '', n: 0, at: 0, skips: 0 };
   let spUnsticking = false;
   async function spUnstick() {
@@ -16159,7 +16465,7 @@ let refreshReasoning = () => {};
         if (++spStuck.skips > 2) { spSay(SP_NO); return; }
         await spSend('next', 'POST', {}, { once: true });
         showToast('Spotify couldn’t play “' + n.name + '”, so it went on to the next song.');
-      } else if ((spStuck.n === 1) === /\/r\//.test(sp.frame.src)) {
+      } else if ((spStuck.n === 1) === (spCarried() && !ON_PHONE)) {
         n.paused = false;   // it was playing: a new player goes on with it
         if (!(await spRestore())) { if (run === spRun) spSay(SP_NO); return; }
       } else {
@@ -16232,6 +16538,7 @@ let refreshReasoning = () => {};
       spClear(); spRenderNow();
     } else if (type === 'error') {
       if (data.kind === 'playback_error') {
+        if (!spPlain.ok && spGoPlain(true)) { spPlainSong(); return; }
         // One more go: more often the connection than the song.
         const p = sp.asked, at = Date.now(), run = spRun, uri = sp.now && sp.now.uri;
         // In the middle of a list, with nobody pressing anything, the music
@@ -16253,6 +16560,7 @@ let refreshReasoning = () => {};
       }
       if (data.kind === 'authentication_error' && sp.authTries < 3) { sp.freshToken = true; if (sp.authTries++) { await spNap(2000 * sp.authTries); if (sp.on) spRenew(); } else spPost('connect'); return; }
       if (data.kind === 'initialization_error' && sp.initTries < 2) { sp.initTries++; await spNap(1500 * sp.initTries); if (sp.on) spRenew(); return; }   // protected audio may still be starting
+      if (data.kind !== 'account_error' && spGoPlain()) { spRenew(); return; }
       sp.failFinal = SP_FINAL.includes(data.kind);
       spCantPlay(SP_FAIL[data.kind] || 'Playing here isn’t working.');
     } else if (type === 'eq') spEqHeard(data);
@@ -16264,11 +16572,18 @@ let refreshReasoning = () => {};
       // looked at the wrong thing, good music must not be started over.
       if (data.ran > 1000 && data.ran < 4000) sp.ran = (sp.ran || 0) + 1;
       if (!(sp.ran > 1)) return;
+      spProved();
       n.lag = Math.max(0, Number(data.behind) || 0); n.held = data.moving ? 0 : Date.now();
       if (data.moving) { if (sp.still > 2) spClear(); sp.still = 0; if (Date.now() - spStuck.at > 15000) spStuck.n = spStuck.skips = 0; return; }
       sp.still = (sp.still || 0) + 1;
       if (sp.still === 3 && !sp.status.textContent) spSay(SP_SLOW);
       if (sp.still >= SP_STILL && navigator.onLine !== false) { sp.still = 0; spUnstick(); }
+    } else if (type === 'at') {
+      // Where the song is, about once a second, from the sound itself.
+      const n = sp.now;
+      if (!n || !n.local || n.paused || n.uri !== data.uri) return;
+      if (data.position > n.from + 1000) spProved();
+      if (n.lag || n.held || Math.abs(data.position - spPos()) > 120) { n.pos = data.position; n.at = Date.now(); n.lag = n.held = 0; }
     } else if (type === 'state') {
       if (!data || !data.track) {
         if (!sp.now || !sp.now.local) return;
@@ -16280,7 +16595,7 @@ let refreshReasoning = () => {};
       if (sp.device && data.paused) return;
       const t = data.track;
       sp.device = null; sp.still = 0;
-      spSetNow({ id: t.id, uri: t.uri, altId: t.linked, name: t.name, artists: spNames(t.artists), artist: ((t.artists || [])[0] || {}).name || '', album: (t.album && t.album.name) || '', quality: data.quality || '', images: (t.album && t.album.images) || [], dur: data.duration, pos: data.position, paused: data.paused,
+      spSetNow({ id: t.id, uri: t.uri, altId: t.linked, name: t.name, artists: spNames(t.artists), artist: ((t.artists || [])[0] || {}).name || '', album: (t.album && t.album.name) || '', quality: data.quality || '', images: (t.album && t.album.images) || [], dur: data.duration, pos: data.position, from: data.position, paused: data.paused,
         shuffle: data.shuffle, repeat: ['off', 'context', 'track'][data.repeat] || 'off', context: data.context || '', local: true });
       if (!data.paused) { sp.frame.classList.remove('ask'); if (!sp.localFail) spSay(''); }
     }
@@ -16309,7 +16624,7 @@ let refreshReasoning = () => {};
       } else if (!d && sp.now && !sp.now.local) { sp.now = null; spRenderNow(); }
     } catch (e) { if (e.status !== 429 && sp.on && !sp.now) spSay(e.message); }
   }
-  setInterval(() => { if (sp.on && spActive()) spPoll(); }, 6000);
+  setInterval(() => { if (sp.on && (spActive() || (miniOpen() && mini.kit === spKit))) spPoll(); }, 6000);
 
   // ---- Playing ----
   // On a phone, the Spotify app on it is the better player: it keeps going when
@@ -16325,6 +16640,7 @@ let refreshReasoning = () => {};
   let spRun = 0;
   async function spPlay(body) {
     const run = ++spRun, old = () => run !== spRun || !sp.on;
+    miniAuto(spKit);
     spSay('');
     if (sp.localFail && !sp.failFinal && !sp.device) spRenew();   // it couldn't before; maybe now
     // (Not when the music is already in this player: it stays here.)
@@ -16350,7 +16666,7 @@ let refreshReasoning = () => {};
         if (sp.localFail) return no(sp.localFail);
         if (!id) {
           if (Date.now() > end) return no(SP_NO);
-          spSay(SP_WAIT); await spNap(Math.min(8000, 1000 * news++)); if (!old() && !sp.localId) await spRenew();
+          spSay(SP_WAIT); await spNap(Math.min(8000, 1000 * news++)); if (!old() && !sp.localId) { spGoPlain(); await spRenew(); }
           continue;
         }
       }
@@ -16385,9 +16701,10 @@ let refreshReasoning = () => {};
       // Taken, but did it reach the player?
       setTimeout(async () => {
         if (old() || sp.device || sp.heardAt >= since || spRestoring || (sp.frame && sp.frame.classList.contains('ask'))) return;
-        if (looks < 2) { no(SP_NO); return; }
+        const other = spGoPlain(true);
+        if (looks < 2 && !other) { no(SP_NO); return; }
         spSay(SP_WAIT); await spRenew();
-        if (!old()) spStart(body, old, looks - 1);
+        if (!old()) spStart(body, old, other ? looks : looks - 1);
       }, 12000);
       return '';
     }
@@ -16461,7 +16778,7 @@ let refreshReasoning = () => {};
   // and right after anything that changes it.
   const spQ = { list: [], cur: null, key: '', got: 0, fails: 0, until: 0, busy: false, error: '', views: [] };
   const spQOpen = () => !spq('q').hidden;
-  const spQShown = () => sp.on && spActive() && (spQOpen() || (sp.view && sp.view[0] === 'queue'));
+  const spQShown = () => sp.on && (miniListed(spKit) || (spActive() && ((spQOpen() && !sp.big) || (sp.view && sp.view[0] === 'queue'))));
   // Spotify fills its answer up to 20 by going round and round: once is enough.
   function spTrimQueue(list, cur, repeat) {
     const n = list.length, same = (a, b) => a.uri === b.uri;
@@ -16509,6 +16826,7 @@ let refreshReasoning = () => {};
     spQSoon(600); setTimeout(() => spQSoon(0), 2600);   // Spotify's own list takes a moment
   }
   function spDrawQueue() {
+    if (miniListed(spKit)) miniNext();
     spQ.views = spQ.views.filter((v) => v.el.isConnected);
     const n = sp.now, now = n ? { id: n.id, uri: n.uri, name: n.name, artists: [{ name: n.artists }], album: { images: n.images }, duration_ms: n.dur } : spQ.cur;
     const sig = JSON.stringify([now && now.uri, n && n.where, spQ.list.map((t) => t.uri), spQ.error, !spQ.got]);
@@ -16717,9 +17035,9 @@ let refreshReasoning = () => {};
 
   // ---- Equalizer, mono, sleep timer (the Sound panel) ----
   // The equalizer sits in the player itself (web/spotify-sound.js), and only in
-  // one that comes through the Worker: Spotify's own frame, which the web app
-  // normally uses, can't be reached. So the web app changes players when it's
-  // turned on. Nothing touches the sound while it's off.
+  // one that comes through the Worker: Spotify's own frame, where the web app
+  // had to go back to that (spGoPlain), can't be reached. Then it changes
+  // players when it's turned on. Nothing touches the sound while it's off.
   const SP_EKEY = 'gpa_sp_eq', SP_DB = 12;
   const SP_BANDS = ['60 Hz', '150 Hz', '400 Hz', '1 kHz', '2.4 kHz', '15 kHz'];
   const SP_PRESETS = {
@@ -16757,10 +17075,10 @@ let refreshReasoning = () => {};
     if (spEqOn()) { spEq.no = false; if (!was) { spEq.sure = false; spSoundSay(''); } }
     spEqKeep(); spSoundDraw();
     // (In the web app: is the player there now one that has the equalizer?)
-    if (!spEqOn() || !APP_MODE || !sp.frame || /\/r\//.test(sp.frame.src)) { spEqSend(); return; }
+    if (!spEqOn() || !APP_MODE || !sp.frame || spCarried()) { spEqSend(); return; }
     clearTimeout(spEqTimer);
     spEqTimer = setTimeout(async () => {
-      if (!spEqOn() || !sp.on || !sp.frame || /\/r\//.test(sp.frame.src)) return;
+      if (!spEqOn() || !sp.on || !sp.frame || spCarried()) return;
       spSoundSay('Getting the equalizer ready. The music goes on in a moment…');
       const ok = sp.now && sp.now.local ? await spRestore() : !!(await spRenew());
       spSoundSay(ok ? '' : SP_NO);
@@ -17045,6 +17363,7 @@ let refreshReasoning = () => {};
     },
     views: () => AM_VIEWS, menu: (t) => amTrackMenu(t), checkLiked: (uri) => amCheckLiked(uri),
     seek: (ms) => amPost('seek', { value: ms }),
+    next: () => am.queue.slice(am.at + 1).map((t, i) => ({ name: t.name, artists: t.artist, images: amArt(t.artwork), play: () => amPost('jump', { value: am.from + am.at + 1 + i }) })),
     link: (kind, id) => (amIsLib(id) ? '' : 'https://music.apple.com/' + encodeURIComponent((am.me && am.me.store) || 'us') + '/' + kind + '/' + encodeURIComponent(id))
   });
 
@@ -17077,7 +17396,7 @@ let refreshReasoning = () => {};
     if (type === 'token') { try { const d = await amCall('/token'); amPost('token', { developer: d.developer, user: d.user, store: d.store }); } catch (err) { amSay(err.message); } }
     else if (type === 'ready') amIsReady('here');
     else if (type === 'added') { const f = amAdding.get(data.n); if (f) f(data.ok); }
-    else if (type === 'queue') { am.queue = data.items; am.at = data.at; am.from = data.from; if (am.view && am.view[0] === 'queue' && am.on) amGo('queue', undefined, true); }
+    else if (type === 'queue') { am.queue = data.items; am.at = data.at; am.from = data.from; if (miniListed(amKit)) miniNext(); if (am.view && am.view[0] === 'queue' && am.on) amGo('queue', undefined, true); }
     else if (type === 'error') { if (data.fatal) amCantPlay(AM_FAIL[data.kind] || 'Playing here isn’t working.'); else amSay(AM_FAIL[data.kind] || 'Apple Music couldn’t play that one.'); }
     else if (type === 'state') {
       if (!data || !data.track) { if (am.now) { am.now = null; amRenderNow(); } return; }
@@ -17088,6 +17407,7 @@ let refreshReasoning = () => {};
   });
   // Resolves to '' once the player has been asked, or to what went wrong.
   async function amPlay(what) {
+    miniAuto(amKit);
     if ((!am.localId || Date.now() > am.frameUntil) && !am.localFail) amSay('Getting the player ready…');
     if (!(await amLocalReady())) { const why = am.localFail || 'The player didn’t start. Try again.'; amSay(why); return why; }
     amSay('');
@@ -25315,7 +25635,7 @@ let refreshReasoning = () => {};
     ADMIN_KEYS.MODEL, ADMIN_KEYS.SMART_MODEL, ADMIN_KEYS.AUTO_UPGRADE,
     ADMIN_KEYS.SYSPREFIX, ADMIN_KEYS.MAXCHARS, ADMIN_KEYS.TEMP,
     ADMIN_KEYS.LOGS, ADMIN_KEYS.TELE_TOKEN, ADMIN_KEYS.TELE_ENDPOINT,
-    ADMIN_KEYS.TELE_NOTICE_SEEN, 'gpa_script_src', 'gpa_chat_rooms', 'gpa_ann_seen', 'gpa_bc_dismissed', 'gpa_push_device', 'gpa_session_token', 'gpa_ask_chat', ASK_MODEL_KEY
+    ADMIN_KEYS.TELE_NOTICE_SEEN, 'gpa_script_src', 'gpa_chat_rooms', 'gpa_ann_seen', 'gpa_bc_dismissed', 'gpa_push_device', 'gpa_session_token', 'gpa_ask_chat', 'gpa_sp_plain', ASK_MODEL_KEY
   ];
 
   const loginOverlay = panel.querySelector('#gpa-login');

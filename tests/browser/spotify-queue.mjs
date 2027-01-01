@@ -32,7 +32,8 @@ let sdkFails = 0;
 const tell = async () => { const d = st && devs.get(st.dev); if (d && d.frame) await d.frame.evaluate((s) => window.__state(s), { paused: st.paused, position: 0, duration: 200000, shuffle: false, repeat_mode: 0, context: { uri: st.ctx || '' }, track_window: { current_track: st.cur } }).catch(() => {}); };
 const next = async () => { if (st.queue.length) st.cur = st.queue.shift(); else { st.i++; st.cur = st.list[st.i % st.list.length]; } st.paused = false; await tell(); };
 const upNext = () => { const rest = st.list.slice(st.i + 1), full = [...st.queue, ...rest]; while (full.length < 20 && st.list.length > 1) full.push(...st.list); return full.slice(0, 20); };   // padded to 20, like the real one
-const SDK = `(function(){function P(o){this.o=o;this.l={};this.id='dev'+Math.random().toString(36).slice(2,9);window.__player=this;var s=this;window.__state=function(x){s.s=x;s.emit('player_state_changed',x);};}
+const SDK = `(function(){function P(o){this.o=o;this.l={};this.id='dev'+Math.random().toString(36).slice(2,9);window.__player=this;var s=this;window.__state=function(x){s.s=x;s.t=Date.now();s.emit('player_state_changed',x);};
+  setInterval(function(){if(s.s&&!s.s.paused)s.emit('progress',{position:s.s.position+Date.now()-s.t});},500);}
   P.prototype={addListener:function(n,f){this.l[n]=f;},emit:function(n,d){this.l[n]&&this.l[n](d);},
   connect:function(){var s=this;this.o.getOAuthToken(function(t){window.__sp('ready',s.id,s.o.name).then(function(){s.emit('ready',{device_id:s.id});});});return Promise.resolve(true);},
   nextTrack:function(){window.__sp('next',this.id);},previousTrack:function(){},togglePlay:function(){window.__sp('toggle',this.id);},pause:function(){},resume:function(){return Promise.resolve();},seek:function(){},setVolume:function(){},activateElement:function(){},getCurrentState:function(){return Promise.resolve(this.s||null);}};

@@ -182,10 +182,14 @@ async function lyrics() {
   check('The lyrics open in place of the page', await waitFor(page, (r) => r.querySelectorAll('#gsp-ly .gsp-lys button').length === 15 && !r.querySelector('#gsp-main').offsetParent) && await R(page, (r) => r.querySelector('#gsp-lyb').getAttribute('aria-expanded') === 'true'));
   check('…asked with the song’s name, artist, album and length', /track_name=Paper\+Boats&artist_name=The\+Lanterns&album_name=Window\+Seat&duration=60/.test(lyricsAsked[0].replace(/%20/g, '+')), lyricsAsked[0]);
   await page.evaluate(() => { window.__lit = []; const box = document.getElementById('gpa-root-host').shadowRoot.querySelector('#gsp-ly'); new MutationObserver(() => { const b = box.querySelector('.on'); if (b && __lit.at(-1)?.[0] !== b.textContent) __lit.push([b.textContent, Date.now()]); }).observe(box, { subtree: true, attributes: true, attributeFilter: ['class'] }); });
+  // On a busy computer the sound itself starts late, and the lines follow the
+  // sound: so not before their time, and not after they're heard.
   const t0 = st.at - st.pos;
+  await inPage(() => { window.__heard = []; setInterval(() => { const e = window.__player.el; if (e) __heard.push([Date.now(), e.currentTime * 1000]); }, 25); });
   await until(async () => (await page.evaluate(() => __lit.length)) >= 3, 13000);
-  const got = await page.evaluate(() => __lit), late = got.slice(0, 3).map(([w, t]) => t - t0 - (3000 + LINES.indexOf(w) * 3000));
-  check('Each line lights up when it’s sung (within a third of a second)', got.slice(0, 3).map((x) => x[0]).join() === LINES.slice(0, 3).join() && late.every((x) => x > -350 && x < 330), JSON.stringify([got.map((x) => x[0]), late]));
+  const got = (await page.evaluate(() => __lit)).slice(0, 3), heard = await inPage(() => __heard);
+  const off = got.map(([w, t]) => { const due = 3000 + LINES.indexOf(w) * 3000, h = heard.find((x) => x[0] >= t) || heard.at(-1); return [t - t0 - due, Math.round(h[1] - due)]; });
+  check('Each line lights up when it’s sung (within a third of a second)', got.map((x) => x[0]).join() === LINES.slice(0, 3).join() && off.every(([clock, sound]) => clock > -350 && sound < 330), JSON.stringify([got.map((x) => x[0]), off]));
   await page.waitForTimeout(700);
   await shot('lyrics');
   const mid = () => R(page, (r) => { const b = r.querySelector('#gsp-ly .on').getBoundingClientRect(), x = r.querySelector('#gsp-ly .gsp-lyw').getBoundingClientRect(); return (b.top + b.height / 2 - x.top) / x.height; });
@@ -213,6 +217,12 @@ async function lyrics() {
   check('When they can’t be fetched there’s a way to try again', tryAgain && await waitFor(page, (r) => r.querySelectorAll('#gsp-ly .gsp-lys button').length === 2, null, 15000));
   check('What’s in them is only ever text', await R(page, (r) => !r.querySelector('#gsp-ly img') && /<img/.test(r.querySelector('#gsp-ly').innerText)) && !(await page.evaluate(() => window.__xss)));
   await page.click(sr('#gsp-ly .gsp-lyh button'));
+}
+// As on a device where the player that comes through the Worker never worked.
+async function plain() {
+  const v = await until(() => page.evaluate(() => (JSON.parse(localStorage.getItem('gpa_sp_plain')) || {}).v), 12000);
+  await page.evaluate((x) => { localStorage.setItem('gpa_sp_plain', JSON.stringify({ v: x, until: Date.now() + 86400e3 })); localStorage.removeItem('gpa_sp_eq'); }, v);
+  st = null; await again();
 }
 async function sound() {
   await song(1); await playing(NAMES[1]);
@@ -270,13 +280,13 @@ async function refused() {
   await inPage(() => {}); await tell();
   set({ paused: true }); await tell(); await inPage(() => window.__player.emit('playback_error', { message: 'x' }));
   check('Spotify gives up on a song in the middle of a list: it goes on by itself, in the same place', await until(() => st && !st.paused, 12000) && await playing(NAMES[2]) && at() < 20000 && st.list.length === 4, await says());
-  // The web app's own player, which can't look at its sound, does the same.
+  // Spotify's own frame, which can't be looked at, does the same.
   if (PART === 'app') {
-    await page.evaluate(() => { localStorage.setItem('gpa_sp_eq', '{}'); }); st = null; await again(); await song(2); await playing(NAMES[2]); await page.waitForTimeout(1200);
+    await plain(); await song(2); await playing(NAMES[2]); await page.waitForTimeout(1200);
     await page.evaluate(() => { const n = Date.now; Date.now = () => n() + 61000; }); await tell();
     const f = player(), k = count('PUT', '/me/player/play');
     set({ paused: true }); await tell(); await inPage(() => window.__player.emit('playback_error', { message: 'x' }));
-    check('…and so does the web app’s own player, without needing a new one', !carried() && await until(() => count('PUT', '/me/player/play') > k, 8000) && await playing(NAMES[2]) && player() === f && last('PUT', '/me/player/play').b.uris.length === 4, await says());
+    check('…and so does Spotify’s own frame, without needing a new one', !carried() && await until(() => count('PUT', '/me/player/play') > k, 8000) && await playing(NAMES[2]) && player() === f && last('PUT', '/me/player/play').b.uris.length === 4, await says());
   }
   // Pausing isn't giving up.
   const n = count('PUT', '/me/player/play'); await page.click(sr('#gsp-pp')); await paused(); await page.waitForTimeout(3500);
@@ -361,9 +371,9 @@ async function volume() {
 async function ticket() {
   // The player's address: it's time for a new one (20 minutes before it ends)
   // in the middle of this song.
-  await page.route('**/spotify/player-link**', async (route) => { const r = await route.fetch(), d = await r.json(); d.until = Date.now() + 21 * 60000 + 10000; await route.fulfill({ response: r, json: d }); }, { times: 1 });
+  await page.route('**/spotify/player-link**', async (route) => { const r = await route.fetch(), d = await r.json(); d.until = Date.now() + 21 * 60000 + 16000; await route.fulfill({ response: r, json: d }); }, { times: 1 });
   st = null; await again(); await song(1); await playing(NAMES[1]); await page.waitForTimeout(1500);
-  const old = player(); set({ pos: 20000 }); await tell(); await page.waitForTimeout(13000);
+  const old = player(); set({ pos: 20000 }); await tell(); await page.waitForTimeout(18000);
   const during = player() === old;
   await page.click(sr('#gsp-pp'));
   check('A player whose address soon ends is replaced while nothing plays, not in the middle of a song', during && await until(() => player() && player() !== old, 9000));
@@ -373,13 +383,13 @@ async function ticket() {
 }
 async function noSound() {
   await R(page, (r) => { if (r.querySelector('#gsp-snd').hidden) r.querySelector('#gsp-sb').click(); });
-  await page.evaluate(() => localStorage.setItem('gpa_sp_eq', '{}')); st = null; await again();
+  await plain();
   await page.context().addInitScript(() => { if (/\/spotify\/r\//.test(location.pathname)) AnalyserNode.prototype.getFloatTimeDomainData = function (a) { a.fill(0); }; });
   await song(1); await playing(NAMES[1]);
-  check('With the equalizer off, the web app uses Spotify’s player as it is', !carried());
+  check('Where only Spotify’s own frame works, that’s used while the equalizer is off', !carried());
   await page.click(sr('#gsp-sb')); await page.click(sr('#gsp-snd [aria-label="Equalizer"]'));
   await until(() => carried(), 9000);
-  check('A browser that gives no sound with it: back to the normal player, and it says so', await until(() => player() && !carried(), 25000) && await playing(NAMES[1]) && await waitFor(page, (r) => /doesn’t let an equalizer/.test(r.querySelector('#gsp-snd').innerText)) && (await kept()).no === true && (await kept()).on === false, JSON.stringify(await kept()));
+  check('A browser that gives no sound with it: back to the one before, and it says so', await until(() => player() && !carried(), 25000) && await playing(NAMES[1]) && await waitFor(page, (r) => /doesn’t let an equalizer/.test(r.querySelector('#gsp-snd').innerText)) && (await kept()).no === true && (await kept()).on === false, JSON.stringify(await kept()));
 }
 
 try {
@@ -393,7 +403,7 @@ try {
   } else if (PART === 'app') {
     home = env.workerUrl + '/console/';
     await openPlace({ viewport: { width: 1200, height: 820 }, deviceScaleFactor: 2 });
-    if (HALF === '1') { await volume(); await sound(); await noSound(); } else { await R(page, (r) => { r.querySelector('#gsp-sb').click(); r.querySelector('#gsp-snd [aria-label="Equalizer"]').click(); r.querySelector('#gsp-sb').click(); }); await until(() => carried()); await (HALF === '2' ? stuck() : refused()); }
+    if (HALF === '1') { await volume(); check('The web app starts with the player that comes through the Worker', carried()); await song(0); await playing(NAMES[0]); await plain(); await sound(); await noSound(); } else { await R(page, (r) => { r.querySelector('#gsp-sb').click(); r.querySelector('#gsp-snd [aria-label="Equalizer"]').click(); r.querySelector('#gsp-sb').click(); }); await until(() => carried()); await (HALF === '2' ? stuck() : refused()); }
   } else {
     home = env.workerUrl + '/console/';
     const { defaultBrowserType: _b, ...dev } = PHONES['iPhone 15'] || PHONES['iPhone 14'];

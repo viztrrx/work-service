@@ -11,10 +11,13 @@
 //   /spotify/status      is this account connected?
 //   /spotify/api         (POST) one Spotify Web API call, from a fixed list
 //   /spotify/token       a short-lived token for the player below
-//   /spotify/player-link the player's address for the downloaded file
-//   /spotify/r/…         that player, with everything it needs from Spotify
-//                        carried by this Worker (web/spotify-relay.js)
-//   /spotify/player      the player for the web app: Spotify's Web Playback SDK
+//   /spotify/player-link the player's address, for the web app and the
+//                        downloaded file
+//   /spotify/r/…         that player: Spotify's Web Playback SDK, with
+//                        everything it needs from Spotify carried by this
+//                        Worker (web/spotify-relay.js)
+//   /spotify/player      the same with Spotify's own frame, for a web app where
+//                        the one above doesn't work
 //   /spotify/img         cover art (Spotify's image hosts only)
 //   /spotify/lyrics      the words of a song, with their times (web/lyrics.js)
 //   /spotify/disconnect  (POST) forget the sign-in
@@ -30,7 +33,7 @@
 // SPOTIFY_SDK, SPOTIFY_IMG_TEST (one extra image host), SPOTIFY_RELAY_TEST,
 // LYRICS_API.
 
-import { RELAY, RELAY_CSP, relay, relayShim } from './spotify-relay.js';
+import { APP_CSP, RELAY, RELAY_CSP, relay, relayShim } from './spotify-relay.js';
 import { findLyrics } from './lyrics.js';
 import { connectPage, coverArt, esc, randomId, readCookie, ticketChecker, vault } from './vault.js';
 
@@ -42,7 +45,7 @@ export const SCOPES = [
   'user-read-recently-played', 'user-top-read'
 ].join(' ');
 const LINK_MS = 10 * 60e3;          // how long a "connect" link works
-const TICKET_MS = 24 * 3600e3;      // how long the file's player address works
+const TICKET_MS = 24 * 3600e3;      // how long a player's address works
 const EARLY_MS = 2 * 60e3;          // renew the access token this long before it ends
 const COOKIE = 'sp_link';
 const PAGE_COOKIE = '__Host-sp_page';   // proves Continue was pressed on our own page
@@ -205,7 +208,7 @@ export async function spotifyApi(req, env, url, { who, inApp, json }) {
       const a = await readAccount(env, kv, who);
       if (!a) throw err('Connect your Spotify account first.', 401, { connect: true });
       const until = Date.now() + TICKET_MS;
-      const t = await signLink(env, { u: who, n: randomId(12), x: until, k: 'player', at: a.at || 1 });
+      const t = await signLink(env, { u: who, n: randomId(12), x: until, k: 'player', at: a.at || 1, ...(inApp ? { app: 1 } : {}) });
       return json({ ok: true, url: url.origin + RELAY + t + '/player', until });
     }
     if (path === '/spotify/lyrics' && req.method === 'GET') {
@@ -235,9 +238,11 @@ export async function spotifyPages(req, env, url, { mayUse }) {
   const path = url.pathname;
   if (path.startsWith(RELAY)) {
     const [, ticket, rest] = /^([\w.-]+)\/(.*)$/.exec(path.slice(RELAY.length)) || [];
-    if (!ticket || !spotifyReady(env) || !env.TELEMETRY || !(await ticketGood(env, ticket, mayUse))) return new Response('This player link has ended.', { status: 403, headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' } });
-    if (rest === 'player' && req.method === 'GET') return playerPage(env, { origin: url.origin, ticket });
-    return relay(req, env, url, ticket, rest);
+    const link = ticket && spotifyReady(env) && env.TELEMETRY && (await ticketGood(env, ticket, mayUse));
+    if (!link) return new Response('This player link has ended.', { status: 403, headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' } });
+    const csp = link.app ? APP_CSP : RELAY_CSP;
+    if (rest === 'player' && req.method === 'GET') return playerPage(env, { origin: url.origin, ticket, csp });
+    return relay(req, env, url, ticket, rest, null, csp);
   }
   if (path === '/spotify/player' && req.method === 'GET') return playerPage(env);
   if (path === '/spotify/img' && req.method === 'GET') return coverArt(url, /(?:^|\.)(?:scdn\.co|spotifycdn\.com)$/, env.SPOTIFY_IMG_TEST);
@@ -292,9 +297,10 @@ export async function spotifyPages(req, env, url, { mayUse }) {
 // and nothing else: no session, no token of its own. It asks the page that
 // framed it for a token, and reports the device and what's playing. Messages
 // back go to '*' because the downloaded file's origin is "null"; they carry
-// only what is playing. `via` (the file's player, and the web app's while the
-// equalizer is on) sends everything through the Worker, and has the equalizer
-// (web/spotify-sound.js); otherwise the web app's loads the SDK the usual way.
+// only what is playing. `via` sends everything through the Worker, and has the
+// equalizer (web/spotify-sound.js) and the right time on the lock screen
+// (web/spotify-card.js): the file's player, and the web app's. Without it the
+// SDK is loaded the usual way, for a web app where that one doesn't work.
 function playerPage(env, via) {
   const sdk = (!via && env.SPOTIFY_SDK) || 'https://sdk.scdn.co/spotify-player.js';
   const sdkOrigin = new URL(sdk).origin;
@@ -328,28 +334,48 @@ function playerPage(env, via) {
     else if (a === 'seek') player.seek(d.value);
     else if (a === 'state') player.getCurrentState().then(function (s) { tell('state', slim(s)); }, function () {});
   });
-  // Spotify's player counts the time by the clock, so while the sound waits for
-  // the network it still says the song goes on. Here the audio itself can be
-  // looked at: 'beat' says whether it moves, how many ms it went on since the
-  // last one (ran), and how far it has fallen behind.
-  var song = null, seen = null, behind = 0;
+  // Spotify's player says where the song is when something changes. In between
+  // that would be a guess by the clock, and while the sound waits for the
+  // network the guess runs ahead of it. So two things are used that know:
+  //   'at'    the player's own 'progress', which comes from the sound itself.
+  //           Passed on about once a second.
+  //   'beat'  a look at the audio, where it can be seen (hub): does it move, how
+  //           many ms did it go on since the last look (ran), and how far has it
+  //           fallen behind since the last 'state' or 'at'.
+  var song = null, seen = null, from = null, behind = 0, real = 0, odd = 0;
+  function clock() { var at = hub ? hub.clock() : null; return at !== null && at >= 0 ? { at: at, now: Date.now() } : null; }
+  function put(ms) { song.pos = ms; song.at = Date.now(); behind = 0; from = clock(); }
+  function card(what) { if (hub) hub.run(what); }   // the lock screen (web/spotify-card.js)
   if (hub) {
     hub.say = function (what) { tell('eq', what); };
+    hub.where = function () { return song ? { pos: Math.max(0, Math.min(song.dur, song.pos + (song.paused ? 0 : Date.now() - song.at - behind))), dur: song.dur, paused: song.paused } : null; };
     setInterval(function () {
       var at = hub.clock(), now = Date.now();
-      if (at === null || !song || song.paused) { seen = null; return; }
-      if (seen) {
-        var miss = (now - seen.now) - (at - seen.at);
-        if (at >= seen.at && miss > 250) behind += Math.min(miss, now - seen.now);
-        tell('beat', { uri: song.uri, moving: at !== seen.at, ran: at >= 0 && seen.at >= 0 ? at - seen.at : 0, behind: behind });
+      if (at === null || !song || song.paused) { seen = from = null; return; }
+      if (from) {
+        var miss = (now - from.now) - (at - from.at);
+        if (at >= from.at && miss > 250) behind += Math.min(miss, now - from.now);
       }
-      seen = { at: at, now: now };
+      if (seen) tell('beat', { uri: song.uri, moving: at !== seen.at, ran: at >= 0 && seen.at >= 0 ? at - seen.at : 0, behind: behind });
+      seen = from = { at: at, now: now };
+      card('drift');
     }, 2000);
+  }
+  function progress(p) {
+    var at = p && p.position, now = Date.now();
+    if (!song || song.paused || typeof at !== 'number' || !(at >= 0) || now - real < 900) return;
+    // Back to the start: that's the next song already, and its 'state' comes in
+    // a moment.
+    if (at < song.pos - 1500) { odd = odd || now; if (now - odd < 3000) return; }
+    odd = 0; real = now; put(at);
+    tell('at', { uri: song.uri, position: at });
+    card('drift');
   }
   function state(s) {
     var t = slim(s);
-    song = t && t.track ? { uri: t.track.uri, paused: t.paused } : null; behind = 0; seen = song && !song.paused && hub && hub.clock() >= 0 ? { at: hub.clock(), now: Date.now() } : null;
-    tell('state', t);
+    song = t && t.track ? { uri: t.track.uri, paused: t.paused, dur: t.duration || 0 } : null; seen = from = null; real = odd = 0;
+    if (song) { put(t.position || 0); if (!song.paused) seen = from; }
+    tell('state', t); card('time');
   }
   // On an iPhone: a music player's sound, so the silent switch and a locked
   // screen don't stop it.
@@ -368,6 +394,7 @@ function playerPage(env, via) {
     player.addListener('ready', function (d) { tell('ready', d.device_id); });
     player.addListener('not_ready', function (d) { tell('not_ready', d.device_id); });
     player.addListener('player_state_changed', state);
+    player.addListener('progress', progress);
     player.addListener('autoplay_failed', function () { tell('blocked'); });
     ['initialization_error', 'authentication_error', 'account_error', 'playback_error'].forEach(function (n) { player.addListener(n, function (e) { tell('error', { kind: n, message: e && e.message || '' }); }); });
     player.connect();
@@ -387,6 +414,6 @@ function playerPage(env, via) {
 })();
 </script></body></html>`, { headers: {
     'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': via ? 'no-store' : 'no-cache', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': via ? 'no-referrer' : 'strict-origin-when-cross-origin',
-    'Content-Security-Policy': via ? RELAY_CSP : `default-src 'none'; script-src 'unsafe-inline' ${sdkOrigin}; style-src 'unsafe-inline'; frame-src ${sdkOrigin}; connect-src https://*.spotify.com wss://*.spotify.com https://*.scdn.co https://*.spotifycdn.com; media-src blob: https://*.scdn.co https://*.spotifycdn.com; img-src https: data:; base-uri 'none'; form-action 'none'`
+    'Content-Security-Policy': via ? via.csp : `default-src 'none'; script-src 'unsafe-inline' ${sdkOrigin}; style-src 'unsafe-inline'; frame-src ${sdkOrigin}; connect-src https://*.spotify.com wss://*.spotify.com https://*.scdn.co https://*.spotifycdn.com; media-src blob: https://*.scdn.co https://*.spotifycdn.com; img-src https: data:; base-uri 'none'; form-action 'none'`
   } });
 }

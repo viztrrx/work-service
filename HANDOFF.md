@@ -11,6 +11,19 @@ list (rounds 1–3) was finished and pushed.
 ## 0. Read this first
 
 ### Status right now
+- **Spotify: the right time, the big song, the mini player (2026-12-31)**, branch `claude/fervent-shannon-dj43f6`, pushed to
+  `main` when the owner says so. README: "Spotify". The owner's words: "it guesses the time stamp of the song instead of getting
+  the correct time stamp … when i press the song image … it should center the song … enable (or the html file auto enables the mini player)".
+  - The cause, read in the REAL SDK: its inner frame calls `mediaSession.setPositionState` with milliseconds. Only a frame on
+    the Worker's own address can be patched, so the **web app now uses the carried player by default** (`/spotify/player-link`,
+    ticket with `app: 1`, `APP_CSP`). `spPlain` in script.js is the way back to Spotify's own frame, kept per browser in `gpa_sp_plain`.
+  - `web/spotify-card.js` (the card), `progress` → `'at'` (the page's clock). Chromium on Linux gives the card out over D-Bus (MPRIS):
+    before, `mpris:length` was 193000000000 µs for a song of 193 s; now 193000000.
+  - `showBig` in `streamKit`, `mini*` after it: both are Apple Music's too. The mini player is Document Picture-in-Picture
+    (works from `file://`), else a pop-up; it needs a fresh press, so it can't open without one.
+  - **Not checked for real:** a live Spotify account, and a real iPhone (does its protected sound play through the Worker? If not, the
+    web app goes back to the old player after 12 s, with the old wrong time on the lock screen).
+  - Test: `tests/browser/spotify-player.mjs [outDir] [file | app | phone | mute | never]`.
 - **Read receipts, locations, Mute and Focus in the owner's texts (2026-12-29)**, branch `claude/texts-findmy`,
   pushed to `main` when the owner says so. README: "Your texts, through your Mac" (#texts). The owner's words: "add message read
   recipents … a separate tab where you can see the users location on find my … say their location right next to their
@@ -383,8 +396,8 @@ list (rounds 1–3) was finished and pushed.
     element) → `lag`/`held` in `pos()`, `spUnstick`. Beats are only believed
     once the sound was seen running (`sp.ran`), and must not touch `sp.heardAt`.
   - `web/spotify-sound.js` hooks `HTMLMediaElement.prototype.play` in the
-    relayed frames; that needs them on the Worker's own address, so the web app
-    uses `/spotify/player-link` too while the equalizer is on (`carried`).
+    relayed frames; that needs them on the Worker's own address, so where
+    the web app is on Spotify's own frame, the equalizer changes players (`carried`).
     An element joined to Web Audio can't be taken out again: with no sound
     ('silent') only a new player helps. Off by default, not on iOS.
   - Lyrics: LRCLIB, no key. `LYRICS_API` points it elsewhere (tests).
