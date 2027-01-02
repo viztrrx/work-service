@@ -11,6 +11,19 @@ list (rounds 1–3) was finished and pushed.
 ## 0. Read this first
 
 ### Status right now
+- **The Mac's screen: one key for all devices, and a sharper picture (2027-01-02)**, branch `claude/fervent-shannon-dj43f6`, pushed to
+  `main` when the owner says so. README: "Your Mac's screen" (#mac-screen). The owner's words: "make it work across all my devices im signed in on thru the web app
+  or html file … so i dont have to use the pair code for every device", and "improve the quality of the remote control screening".
+  - **What changed in who gets in:** before, the screen key was needed on every device, on top of account and PIN. Now account + PIN is enough, because a locked copy of the
+    key is in the account. `screen share off` is the old way. The copy: `lockbox` in `web/screenwire.js` (AES-GCM, PBKDF2 of the PIN, 600,000 rounds, bound to account and
+    Mac), once more with a key from ADMIN_TOKEN in `ScreenDesk.keep`, in the hub as `screencopy:<agent>`. `/term/screen-ticket` hands it out after a right PIN only
+    (never for a pass); another PIN (`pinMark`) or another ADMIN_TOKEN throws it away. What a device keeps can't be read out, so it asks the Mac over the sealed line
+    (`{do:'share'}`, agent 1.8.0) and uploads with its current pass (`/term/screen-copy`).
+  - **The picture:** the Mac (`saints-screen.m`) captures BGRA and compares every picture with the one before in tiles of 64 (not trusting macOS's dirty rects).
+    Little that changes goes as PNG pieces, what moves as H.264 with the rectangles it's for (flag 8 in the 'V' head), and what has come to rest as pieces again. The
+    viewer keeps one line of both and paints in that order (`sc.line`, `scPaint`): a later video picture must not paint over a piece. `rects: []` paints nothing, `null` everything.
+    The viewer says `exact: 1`; without it (older viewers, Data saver) the Mac does as before.
+  - There is no update of the agent from afar: the owner runs the set-up command once more on the Mac. The viewer says so, with a button that copies it (agent before 1.8.0).
 - **The owner's Mac on the console: see it, use it, unlock it (2027-01-02)**, branch `claude/fervent-shannon-dj43f6`, pushed to
   `main` when the owner says so. README: "Your Mac's screen" (#mac-screen). The owner's words: "build my own viewer but harden the
   relay as hard as you can, make it so even if my mac locks i can still be able to see the screen and type the password to unlock
@@ -37,7 +50,7 @@ list (rounds 1–3) was finished and pushed.
     `authenticate-session-owner-or-admin` didn't get in either). `real-screen.py` prints NOT TRIED there. Also not: the owner's own Mac (its switches, 120 on a
     ProMotion display, the hardware encoder), and the wait through Cloudflare.
   - Cost: a Durable Object bills incoming WebSocket messages 20 to 1, about 65,000 requests for an hour of full motion at 120.
-  - Tests: `tests/screen.test.mjs`, `tests/screenwire.test.mjs`, `tests/browser/screen.mjs [outDir] [app | file | phone | speed | docs]`
+  - Tests: `tests/screen.test.mjs`, `tests/screenwire.test.mjs`, `tests/browser/screen.mjs [outDir] [app | file | phone | share | speed | docs]`
     (`tests/fixtures/screen-mac.mjs` is the stand-in Mac), `tests/mac/real-screen.py` on GitHub's Macs (job `screen`).
 - **Spotify: the right time, the big song, the mini player (2026-12-31)**, branch `claude/fervent-shannon-dj43f6`, pushed to
   `main` when the owner says so. README: "Spotify". The owner's words: "it guesses the time stamp of the song instead of getting
@@ -1471,7 +1484,7 @@ node tests/browser/eaglercraft.e2e.mjs     # 83
 node tests/browser/console-app.mjs         # 20
 node tests/browser/announcements.mjs       # 15
 node tests/browser/admin-shell.mjs         # 73, in three parts at once
-node tests/browser/screen.mjs              # 87, in three parts at once (the Mac's screen); `speed` by itself
+node tests/browser/screen.mjs              # 112, in four parts at once (the Mac's screen); `speed` by itself
 node tests/browser/notifications.mjs       # 15
 node tests/browser/notification-links.mjs  # 15
 node tests/browser/allowlist.mjs           # 6

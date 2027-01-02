@@ -69,7 +69,8 @@ readline.createInterface({ input: process.stdin }).on('line', (l) => {
   if (c.save) { fs.rmSync(c.save, { force: true }); save = { path: c.save, left: c.frames || 30, jpeg: /jpe?g$/.test(c.save) }; link.tell({ do: 'key' }); }
   if (c.stats) { const ms = performance.now() - n.at, g = n.gaps.sort((a, b) => a - b); say({ stats: { ...n, gaps: undefined, last: undefined, at: undefined, s: Math.round(ms) / 1000, fps: Math.round((n.frames + n.pictures) / ms * 1e4) / 10, mbps: Math.round(n.bytes * 8 / ms / 10) / 100, gap50: g[g.length >> 1], gap95: g[Math.floor(g.length * 0.95)] } }); }
   if (c.stop && save) { say({ saved: save.path }); save = null; }
-  if (c.paper) {   // how each pixel came, in per cent; the picture as a file; and how far it is from another one, the truth
+  if (c.paper && !paper) say({ paper: {} });
+  else if (c.paper) {   // how each pixel came, in per cent; the picture as a file; and how far it is from another one, the truth
     const all = paper.how.length, o = { size: [paper.w, paper.h], how: [0, 1, 2, 3].map((k) => Math.round(paper.how.reduce((s, v) => s + (v === k), 0) / all * 1e4) / 100) };
     if (typeof c.paper === 'string') fs.writeFileSync(c.paper, asPng(paper));
     if (c.truth) { const t = png(fs.readFileSync(c.truth)); o.truth = [t.w, t.h]; if (t.w === paper.w && t.h === paper.h) { let off = 0, far = 0, most = 0; const where = [1e9, 1e9, 0, 0]; for (let i = 0; i < all; i++) { if (paper.how[i] === 3) continue; const d = Math.max(...[0, 1, 2].map((k) => Math.abs(t.rgb[3 * i + k] - paper.rgb[3 * i + k]))); off += d; most = Math.max(most, d); if (d > 12) { far++; const x = i % t.w, y = (i / t.w) | 0; where[0] = Math.min(where[0], x); where[1] = Math.min(where[1], y); where[2] = Math.max(where[2], x); where[3] = Math.max(where[3], y); } } Object.assign(o, { mean: Math.round(off / all * 1000) / 1000, most, far: Math.round(far / all * 1e5) / 1000, where }); } }

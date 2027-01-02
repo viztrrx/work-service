@@ -611,22 +611,22 @@ typedef struct { BOOL dirty, soft, fresh; float heat; double when, sent; } Tile;
 }
 // The tiles as rectangles, for the viewer: count, and x, y, width, height of each.
 - (NSData *)rects:(uint8_t *)o {
-  enum { MOST = 48 }; int at[MOST][4], n = 0;
+  enum { MOST = 48 }; int list[MOST][4], n = 0;
   for (int r = 0; r < rows && n <= MOST; r++) for (int c = 0; c < cols;) {
     if (!o[r * cols + c]) { c++; continue; }
     int w = 1; while (c + w < cols && o[r * cols + c + w]) w++;
-    int k = 0; while (k < n && !(at[k][0] == c && at[k][2] == w && at[k][1] + at[k][3] == r)) k++;   // (goes on from the row above)
-    if (k < n) at[k][3]++; else if (n == MOST) { n++; break; } else { at[n][0] = c; at[n][1] = r; at[n][2] = w; at[n++][3] = 1; }
+    int k = 0; while (k < n && !(list[k][0] == c && list[k][2] == w && list[k][1] + list[k][3] == r)) k++;   // (goes on from the row above)
+    if (k < n) list[k][3]++; else if (n == MOST) { n++; break; } else { list[n][0] = c; list[n][1] = r; list[n][2] = w; list[n++][3] = 1; }
     c += w;
   }
   if (n > MOST) {   // many little places: the one rectangle around them
     int a = cols, b = rows, c = 0, d = 0;
     for (int i = 0; i < cols * rows; i++) if (o[i]) { a = MIN(a, i % cols); c = MAX(c, i % cols + 1); b = MIN(b, i / cols); d = MAX(d, i / cols + 1); }
     for (int r = b; r < d; r++) memset(o + r * cols + a, 1, (size_t)(c - a));
-    at[0][0] = a; at[0][1] = b; at[0][2] = c - a; at[0][3] = d - b; n = 1;
+    list[0][0] = a; list[0][1] = b; list[0][2] = c - a; list[0][3] = d - b; n = 1;
   }
   uint8_t count = (uint8_t)n; NSMutableData *d = [NSMutableData dataWithBytes:&count length:1];
-  for (int k = 0; k < n; k++) { int x = at[k][0] * TILE, y = at[k][1] * TILE; uint16_t v[4] = {(uint16_t)x, (uint16_t)y, (uint16_t)(MIN(width, x + at[k][2] * TILE) - x), (uint16_t)(MIN(height, y + at[k][3] * TILE) - y)}; for (int i = 0; i < 4; i++) v[i] = CFSwapInt16HostToBig(v[i]); [d appendBytes:v length:8]; }
+  for (int k = 0; k < n; k++) { int x = list[k][0] * TILE, y = list[k][1] * TILE; uint16_t v[4] = {(uint16_t)x, (uint16_t)y, (uint16_t)(MIN(width, x + list[k][2] * TILE) - x), (uint16_t)(MIN(height, y + list[k][3] * TILE) - y)}; for (int i = 0; i < 4; i++) v[i] = CFSwapInt16HostToBig(v[i]); [d appendBytes:v length:8]; }
   return d;
 }
 - (CGRect)around:(const uint8_t *)o {

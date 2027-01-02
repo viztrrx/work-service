@@ -1019,9 +1019,11 @@ python3 saints-agent.py --messages focus "Do Not Disturb"
    It makes a small app on that Mac, **Saints Screen** (compiled and signed there, with Apple's free Command Line Tools), and updates the agent.
 3. System Settings opens twice: turn on *Saints Screen* at **Screen & System Audio Recording** (to see) and at **Accessibility** (mouse and keyboard). If it isn't in the list, press **+** or drag it in from the Finder window that opens too.
 4. macOS may ask whether *Saints Screen* may "bypass the system private window picker": press **Allow**. It asks that again about once a month; then you can press it from the console as well.
-5. It shows your **screen key**, 20 letters and digits. Each device asks for it the first time.
+5. It shows your **screen key**, 20 letters and digits. Type it into the first device you use.
 
-**Then** type `screen` (or `screen studio` with more than one Mac): your PIN, the first time the screen key, and the Mac is there.
+**Then** type `screen` (or `screen studio` with more than one Mac): your PIN, on the first device the screen key, and the Mac is there.
+
+**Your other devices** need only your PIN: sign in to the same account, in the web app or the downloaded file, and type `screen`. (The first device says so when it's ready, a few seconds after the picture is there. Agents before 1.8.0 can't do that yet: run the command from step 2 once more.)
 
 | In the bar | What it does |
 | --- | --- |
@@ -1037,6 +1039,7 @@ python3 saints-agent.py --messages focus "Do Not Disturb"
 - **Without an Apple keyboard**, Ctrl is ⌘ and the Windows or search key is ⌃. The sliders change that.
 - **On a phone**, one finger moves the pointer like on a trackpad and a tap clicks; tap, then hold and move, drags. Two fingers scroll, two apart zoom, a tap with two (or a long press) is the right button. One button changes to *Direct*: it clicks where you touch. The keyboard button brings a bar with esc, tab, ⌃ ⌥ ⌘ ⇧ and the arrows.
 - **How fast:** up to 120 pictures a second, when the Mac's display has 120 (ProMotion), the line is fast enough and this device's browser shows that many. A display with 60 gives 60, and Safari shows pages 60 at most. On a slow line it makes the pictures smaller first, so that it still moves. The numbers in the bar are measured: pictures really painted, the way there and back, and the line.
+- **How sharp:** what stands still is there pixel for pixel, without the softness of video, a moment after it came to rest, and so is what you type. Only what moves is video. The picture has as many pixels as your window shows, up to 3840 × 2304, and more of the Mac's own when you zoom in. *Sharpest* (sliders) always takes all of them; *Data saver* sends small, softer video only.
 - When nothing moves, almost nothing is sent. When the page is hidden, nothing is.
 
 **While it's open, the Mac shows it:** a red notice, and *Screen shared* in its menu bar with **Stop** and **Stop, and keep it off**. You get a notification, and the Audit log has when it was opened and closed (never what was on it).
@@ -1046,9 +1049,12 @@ python3 saints-agent.py --messages focus "Do Not Disturb"
 **Who can get in:**
 
 - Only you: the owner, signed in, with the PIN typed each time. (A connection that breaks comes back without it for up to four hours, with a pass that works once, in the same sign-in only.) Wrong PINs lock the account like at the sign-in. Admins don't have the command, and the Worker refuses them.
-- The **screen key** never leaves your devices and the Mac. What goes over the line is encrypted between the two with keys made new for each visit, so the Worker in between passes on what it can't read, change or repeat. Someone who had your account and your PIN would still need the key.
+- The **screen key** never leaves your devices and the Mac. What goes over the line is encrypted between the two with keys made new for each visit, so the Worker in between passes on what it can't read, change or repeat.
+- **How your other devices get it:** a device that has the key puts a copy into your account, locked on that device with your PIN (and once more by the Worker). It's given out only right after the right PIN, and is thrown away when you change your PIN. So **your account and your PIN together are enough to get in**: take a PIN that nobody guesses, the longer the better. Someone who had the Worker's secrets and its storage could also try out short PINs on that copy.
+- **Stricter:** `screen share off` deletes the copy. Then a new device has to be given the screen key itself, and your account with your PIN is not enough. `screen share on` allows it again.
+- **A device was lost or stolen:** change your PIN, which signs out everywhere, and make a `new-key` on the Mac (below).
 - The Mac opens no port. One visit at a time; a new one ends the one before.
-- On a device, the key is kept so that the browser uses it but doesn't give it out. `screen forget` removes it there.
+- On a device, the key is kept so that the browser uses it but doesn't give it out. `screen forget` removes it there; with your PIN that device can get it from your account again.
 - The web app's own code comes from the Worker each time. The **downloaded file** doesn't, so it's the stricter of the two.
 
 At the Mac, in its Terminal:
@@ -1063,7 +1069,7 @@ python3 saints-agent.py --screen new-key
 python3 saints-agent.py --screen off
 ```
 
-(`key` shows it again. `new-key` makes another one, and every device has to type that. `off` turns it all off; `--screen` alone turns it on again.)
+(`key` shows it again. `new-key` makes another one and locks every device out; type it into one of them, and the others follow with your PIN. `off` turns it all off; `--screen` alone turns it on again.)
 
 **What can't work:** a Mac that is off, asleep, or not past its first sign-in after a start (FileVault: nothing runs before that). Plugged in, the Mac stays awake for this; on battery it may fall asleep. With the lid closed and no other display there's no picture. Some films show black, as in any recording.
 

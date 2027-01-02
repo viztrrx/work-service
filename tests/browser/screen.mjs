@@ -238,6 +238,11 @@ try {
     KEY = (await onMac('--screen', 'new-key')).trim(); asked = 0; await cmd(q, 'screen'); await title(q, 'Your PIN'); await fill(q, PIN);
     check('Another key on the Mac: it says so', await title(q, 'another screen key now', 8000), await card(q)); await shot(q, 'other-key'); await fill(q, KEY); check('…typed here once', await live(q), await card(q)); await nap(1500); await q.click(sr('.gsc [data-do="close"]')); await nap(700);
     check('…and a device that had the old one follows with the PIN alone', await enter(p) && asked === 0, [asked, await card(p)]); await p.click(sr('.gsc [data-do="close"]')); await nap(700);
+    // Another key while a visit is open: typed in there, and next time the copy is found to be the old one and replaced.
+    await cmd(p, 'screen'); await title(p, 'Your PIN'); await fill(p, PIN); await live(p); await nap(1200); KEY = (await onMac('--screen', 'new-key')).trim(); await p.evaluate(() => window.__wire.socks.at(-1).close(3001));
+    check('Another key in the middle of a visit: it asks for it', await title(p, 'another screen key now', 12000), await card(p)); await fill(p, KEY); await live(p); await p.click(sr('.gsc [data-do="close"]')); await nap(700);
+    await cmd(p, 'screen'); await title(p, 'Your PIN'); await fill(p, PIN); await live(p); await waitFor(p, (r) => /don’t need the screen key/.test(r.querySelector('.gsc-say').innerText), null, 8000); await p.click(sr('.gsc [data-do="close"]')); await nap(700);
+    asked = 0; check('…and the others follow after this device’s next visit', await enter(q) && asked === 0, [asked, await card(q)]); await q.click(sr('.gsc [data-do="close"]')); await nap(700);
     // Turned off: a new device needs the key itself.
     check('screen share off', /is gone/.test(await cmd(p, 'screen share off'))); const s2 = await open(W + '/console/', 'ivan'); asked = 0; check('…then a new device needs the key', await enter(s2) && asked === 1, asked); await nap(1200);
     await s2.click(sr('.gsc [data-do="close"]')); await nap(600); asked = 0; const s3 = await open(W + '/console/', 'ivan'); check('…and nothing is left in the account', await enter(s3) && asked === 1, asked); await s3.click(sr('.gsc [data-do="close"]')); await nap(600);

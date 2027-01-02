@@ -36965,22 +36965,27 @@ function screenWire() {
     // sealed (scShare): what is kept here can't be read out. sc.copy: 'has', 'none' (to be made), 'off'.
     async function scCopy(pin, c) {
       c = c || {}; sc.copy = c.off ? 'off' : c.box ? 'has' : 'none'; sc.tried = !c.box;
-      sc.box = c.off ? null : scWire.lockbox(pin, String(st.user).toLowerCase() + '|' + sc.mac.id, c.box); if (sc.box) sc.box.catch(() => {});
+      sc.safe = c.off ? null : scWire.lockbox(pin, String(st.user).toLowerCase() + '|' + sc.mac.id, c.box); if (sc.safe) sc.safe.catch(() => {});
       if (!sc.key) await scOpenCopy();
     }
     async function scOpenCopy() {
-      if (sc.tried || !sc.box) return;
-      const gen = sc.gen; sc.tried = true; let k = null; try { k = await (await sc.box).open(); } catch (e) { /* no key then */ }
+      if (sc.tried || !sc.safe) return;
+      const gen = sc.gen; sc.tried = true; let k = null; try { k = await (await sc.safe).open(); } catch (e) { /* no key then */ }
       if (gen !== sc.gen) return;
       if (k) { sc.key = k; sc.keep = true; } else sc.copy = 'none';
     }
-    function scShare() {
+    async function scShare() {
+      sc.typed = false;
       const v = String((sc.mac.info && sc.mac.info.v) || '').split('.').map(Number);
       if (!(v[0] > 1 || v[1] >= 8)) { if (!sc.hinted && sc.ready.control) { sc.hinted = true; scSay('There’s an update for ' + sc.mac.name + ': a sharper picture, and no screen key on your other devices. Run this once in its Terminal.', 'Copy the command', () => tmCopy(scSetup()).then((ok) => showToast(ok ? 'Copied.' : 'The browser didn’t allow copying.'))); } return; }
-      if (sc.copy === 'none' && sc.box) { sc.copy = 'asked'; scTell({ do: 'share' }); } else if (sc.copy !== 'asked') sc.box = null;
+      const box = sc.safe, key = sc.key; if (!box || sc.copy === 'asked' || sc.copy === 'off') return;
+      // (A copy that's there may be of a key the Mac had before.)
+      if (sc.copy === 'has') { sc.safe = null; if (await box.then((b) => b.open()).then((k) => scSame(k, key)).catch(() => true) || !sc.live) return; sc.safe = box; }
+      sc.copy = 'asked'; scTell({ do: 'share' });
     }
+    async function scSame(a, b) { if (!a || !b) return false; const [x, y] = await Promise.all([a, b].map((k) => crypto.subtle.sign('HMAC', k, new TextEncoder().encode('saints-screen same')))); return new Uint8Array(x).join() === new Uint8Array(y).join(); }
     async function scShared(m) {
-      const box = sc.box, pass = sc.pass; sc.box = null; if (sc.copy !== 'asked' || !box) return;
+      const box = sc.safe, pass = sc.pass; sc.safe = null; if (sc.copy !== 'asked' || !box) return;
       try {
         const raw = Uint8Array.from(atob(m.k), (c) => c.charCodeAt(0)); if (raw.length !== 32) return;
         const o = await (await box).lock(raw); raw.fill(0);
@@ -37112,7 +37117,8 @@ function screenWire() {
       const at = sc.line.findIndex((x) => x.n === Math.round(f.timestamp / 1000)); if (at < 0) { f.close(); return; }
       const me = sc.line[at]; me.f = f;
       let from = at; while (from && sc.line[from - 1].n) from--;
-      sc.line.splice(from, at - from).forEach((x) => { me.rects = scBoth(x.rects, me.rects); if (x.f) x.f.close(); });
+      // (They come in order: an earlier one that isn't there by now never will be, and must not hold up the rest.)
+      sc.line = sc.line.filter((x, i) => { if (i >= at || !x.n || (i < from && x.f)) return true; me.rects = scBoth(x.rects, me.rects); if (x.f) x.f.close(); return false; });
       scSoon();
     }
     const scSoon = () => { if (!sc.raf) sc.raf = requestAnimationFrame(scPaint); };
@@ -37234,7 +37240,7 @@ function screenWire() {
       if (sc.player) { sc.player.close(); sc.player = null; }
       if (sc.wake) { sc.wake.release().catch(() => {}); sc.wake = null; }
       if (document.fullscreenElement === host) document.exitFullscreen().catch(() => {});
-      sc.el.remove(); screenOpen = false; panel.classList.remove('gpa-under'); Object.assign(sc, { el: null, key: null, box: null, copy: '', typed: false, hinted: false, pass: '', ready: null, stage: null, shapes: new Map(), clipSent: null, noVideo: false, mac: null });
+      sc.el.remove(); screenOpen = false; panel.classList.remove('gpa-under'); Object.assign(sc, { el: null, key: null, safe: null, copy: '', typed: false, hinted: false, pass: '', ready: null, stage: null, shapes: new Map(), clipSent: null, noVideo: false, mac: null });
       if (!box.hidden) (matchMedia('(pointer: coarse)').matches ? box : inp).focus();
     }
     async function scAwake() { try { if (navigator.wakeLock && !sc.wake && document.visibilityState === 'visible') { const w = sc.wake = await navigator.wakeLock.request('screen'); w.addEventListener('release', () => { if (sc.wake === w) sc.wake = null; }); } } catch (e) { /* not here */ } }

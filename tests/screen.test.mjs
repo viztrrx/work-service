@@ -98,6 +98,29 @@ test('a ticket takes the owner’s session and the PIN; the next time the pass i
   const old = await s.get({ verifier: PIN }), now = await s.get({ verifier: PIN }); await s.call('/term/screen-leave?user=boss', { token: s.token, body: { pass: old.pass } }); assert.equal((await s.get({ pass: now.pass })).ok, true, 'the card of a visit that was taken over ends nothing');
   assert.ok(PASS_MS <= 4 * 3600e3);
 });
+const BOX = ['1', 'S'.repeat(24), 'I'.repeat(16), 'K'.repeat(64)].join('.');
+test('the key for the other devices: kept by a visit that’s open, given out only right after the PIN', async () => {
+  const s = await site(), keep = (body, o) => s.call('/term/screen-copy?user=boss', { token: s.token, body: { agent: ID, ...body }, ...o });
+  const r = await s.get({ verifier: PIN }); assert.deepEqual(r.copy, {}, 'none yet');
+  for (const body of [{ box: BOX }, { box: BOX, pass: 'wrong' }, { box: 'x'.repeat(108), pass: r.pass }, { box: BOX + 'K', pass: r.pass }, { pass: r.pass }]) assert.equal((await keep(body)).status, 409, JSON.stringify(body));
+  assert.deepEqual((await s.get({ verifier: PIN })).copy, {}); const now = await s.get({ verifier: PIN });
+  assert.equal((await keep({ box: BOX, pass: now.pass })).ok, true); assert.equal((await s.get({ pass: now.pass })).ok, true, 'that uses up no pass');
+  assert.deepEqual((await s.get({ verifier: PIN })).copy, { box: BOX });
+  const held = [...s.hub('u:boss').ctx.storage.m]; assert.ok(held.some(([k]) => k === 'screencopy:' + ID)); assert.doesNotMatch(JSON.stringify(held), /K{20}/, 'locked once more here');
+  const bad = await s.get({ verifier: BAD }), by = await s.get({ pass: (await s.get({ verifier: PIN })).pass }); assert.deepEqual([bad.copy, by.ok, by.copy], [undefined, true, undefined], 'not with a wrong PIN, and not with the pass');
+  const off = await keep({ share: false }); assert.equal(off.ok, true); const p2 = await s.get({ verifier: PIN }); assert.deepEqual(p2.copy, { off: true }); assert.equal((await keep({ box: BOX, pass: p2.pass })).ok, false, 'turned off stays off');
+  assert.doesNotMatch(JSON.stringify([...s.hub('u:boss').ctx.storage.m]), /"box"/); await keep({ share: true }); assert.deepEqual((await s.get({ verifier: PIN })).copy, {});
+  const log = s.audit(); for (const a of ['term_screen_copy', 'term_screen_share_off', 'term_screen_share_on']) assert.ok(log.includes(a), a); assert.ok(!/K{20}|S{20}/.test(log));
+  assert.equal(s.told.length, 0, 'the Mac isn’t asked for it by the Worker');
+});
+test('the copy goes with another PIN, another secret, and the computer', async () => {
+  const fill = async (o) => { const s = await site(o), r = await s.get({ verifier: PIN }); assert.equal((await s.call('/term/screen-copy?user=boss', { token: s.token, body: { agent: ID, box: BOX, pass: r.pass } })).ok, true); return s; }, left = (s) => [...s.hub('u:boss').ctx.storage.m.keys()].filter((k) => k.startsWith('screencopy'));
+  const a = await fill(), k = JSON.parse(a.env.TELEMETRY.store.get('acct:boss')); await a.env.TELEMETRY.put('acct:boss', JSON.stringify({ ...k, salt: k.salt + '1' }));
+  await a.get({ verifier: PIN }); await a.env.TELEMETRY.put('acct:boss', JSON.stringify(k)); assert.equal(left(a).length, 1, 'a wrong PIN throws nothing away');
+  const d = new ScreenDesk({ storage: a.hub('u:boss').ctx.storage }, null, a.env); assert.deepEqual(await d.copy(ID, 'the mark of another PIN'), {}); assert.equal(left(a).length, 0);
+  const b = await fill(); b.env.ADMIN_TOKEN = 'another-secret-1234567'; const at = new ScreenDesk({ storage: b.hub('u:boss').ctx.storage }, null, b.env), c = b.hub('u:boss').ctx.storage.m.get('screencopy:' + ID); assert.deepEqual(await at.copy(ID, c.pin), {}); assert.equal(left(b).length, 0);
+  const e = await fill(); await new ScreenDesk({ storage: e.hub('u:boss').ctx.storage }, () => ({ fetch: async () => {} }), e.env).drop(ID); assert.equal(left(e).length, 0);
+});
 test('wrong PINs count like wrong sign-ins, and lock the same way', async () => {
   const s = await site(); let r;
   for (let i = 0; i < 7; i++) { r = await s.get({ verifier: BAD, device: String(i).repeat(32) }); assert.deepEqual([r.status, r.wrong], [401, true]); }
@@ -110,10 +133,11 @@ test('nobody else: an admin, no session, the admin token alone, another website'
   const made = await s.call('/auth/register', { body: { user: 'adm', verifier: PIN }, headers: { Origin: 'null' } }); assert.equal(made.ok, true, JSON.stringify(made));
   const k = JSON.parse(s.env.TELEMETRY.store.get('acct:adm')); await s.env.TELEMETRY.put('acct:adm', JSON.stringify({ ...k, role: 'admin' }));
   const adm = (await s.call('/auth/login', { body: { user: 'adm', verifier: PIN, takeover: true } })).token;
-  for (const [p, body] of [['/term/screen-ticket', { agent: CID, verifier: PIN }], ['/term/ask', { agent: CID, op: 'screen' }]]) { const r = await s.call(p + '?user=adm', { token: adm, body }); assert.deepEqual([r.status, r.ownerOnly], [403, true], p); }
+  for (const [p, body] of [['/term/screen-ticket', { agent: CID, verifier: PIN }], ['/term/ask', { agent: CID, op: 'screen' }], ['/term/screen-copy', { agent: CID, share: true }], ['/term/screen-copy', { agent: CID, box: BOX, pass: 'x' }]]) { const r = await s.call(p + '?user=adm', { token: adm, body }); assert.deepEqual([r.status, r.ownerOnly], [403, true], p); }
   assert.equal((await s.call('/term/screen-ticket?user=boss', { body: { agent: ID, verifier: PIN } })).status, 401);
   assert.equal((await s.call('/term/screen-ticket?user=boss', { headers: { Authorization: 'Bearer ' + s.env.ADMIN_TOKEN }, body: { agent: ID, verifier: PIN } })).status, 403, 'the token isn’t the PIN');
   assert.equal((await s.get({ verifier: PIN }, { headers: { Origin: 'https://evil.example' } })).status, 403);
+  for (const h of [{ token: undefined }, { headers: { Origin: 'https://evil.example' }, token: s.token }, { token: undefined, headers: { Authorization: 'Bearer ' + s.env.ADMIN_TOKEN } }]) assert.ok([401, 403].includes((await s.call('/term/screen-copy?user=boss', { body: { agent: ID, share: false }, ...h })).status));
   assert.equal(s.told.length, 0, 'the Mac never heard of any of it');
 });
 test('the door itself: origin, ticket, once, still the owner', async () => {

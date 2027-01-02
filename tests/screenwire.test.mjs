@@ -48,6 +48,21 @@ test('pictures in parts, and sound', async () => {
   assert.deepEqual([got.sounds[0].opus, got.sounds[0].packets.map((p) => Buffer.from(p).toString())], [true, ['ab', 'c']]);
 });
 
+test('video for some places only; the first part says which', async () => {
+  const { got, mac } = await pair(), rects = [[0, 0, 640, 64], [1856, 1024, 64, 56]];
+  mac.show('V', Buffer.alloc(2500, 3), { at: 5, w: 1920, h: 1080, rects }, 1000); mac.show('V', Buffer.from('all'), { at: 6, w: 1920, h: 1080 }); mac.show('V', Buffer.from('none'), { at: 7, w: 1920, h: 1080, rects: [] });
+  await until(() => got.video.length === 3);
+  assert.deepEqual(got.video.map((v) => [v.data.length, v.rects]), [[2500, rects], [3, null], [4, []]]);
+});
+test('the key for the owner’s other devices: locked with the PIN, for that account and that Mac only', async () => {
+  const raw = new Uint8Array(keyBin(KEY)), box = await (await W.lockbox('246810', 'boss|m1')).lock(raw);
+  assert.match(box, /^1\.[A-Za-z0-9+/]{24}\.[A-Za-z0-9+/]{16}\.[A-Za-z0-9+/]{64}$/);
+  const k = await (await W.lockbox('246810', 'boss|m1', box)).open(); assert.equal(k.extractable, false); assert.equal(k.algorithm.name, 'HMAC');
+  // It's the same key as the typed one: a link made with it is one that the Mac takes.
+  const same = (x) => crypto.subtle.sign('HMAC', x, new Uint8Array([1, 2, 3])).then((d) => Buffer.from(d).toString('hex')); assert.equal(await same(k), await same(await W.keyOf(KEY)));
+  const again = await (await W.lockbox('246810', 'boss|m1')).lock(raw); assert.notEqual(again.split('.')[1], box.split('.')[1], 'another salt each time'); assert.ok(!box.includes(Buffer.from(raw).toString('base64').slice(0, 20)));
+  for (const [pin, about, b] of [['246811', 'boss|m1', box], ['246810', 'boss|m2', box], ['246810', 'ada|m1', box], ['246810', 'boss|m1', box.slice(0, -2) + (box.endsWith('AA') ? 'BB' : 'AA')], ['246810', 'boss|m1', 'nonsense'], ['246810', 'boss|m1', undefined]]) assert.equal(await (await W.lockbox(pin, about, b)).open(), null, pin + about);
+});
 test('another key: neither side says anything', async () => {
   const a = await pair({ typed: 'ZZZZ-EFGH-JKLM-NPQR-STUV' });
   assert.deepEqual([a.got.open, a.got.bad, a.got.ends, a.got.mac], [0, ['key'], ['key'], []]);
