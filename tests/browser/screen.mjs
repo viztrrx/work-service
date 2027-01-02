@@ -6,6 +6,7 @@
 //   file   the downloaded file: the same way in, the speed it reaches, JPEG when there's no video, full screen
 //   phone  an iPhone: trackpad and direct, scrolling, zoom, the keyboard and its bar of keys
 //   docs   (only when named) the README's pictures, with two that a real Mac of GitHub's gave (tests/fixtures/mac-*.jpg)
+//   share  the key reaches the other devices with the PIN; a new key; turned off; and the picture put together from pieces
 //   speed  (only when named) where the time goes
 //   node tests/browser/screen.mjs [outDir] [app | file | phone | speed]
 import fs from 'node:fs';
@@ -23,7 +24,7 @@ void chromium;
 const OUT = path.resolve(process.argv[2] || 'screen-out'), PART = process.argv[3] || '';
 fs.mkdirSync(OUT, { recursive: true });
 if (!PART) {
-  const runs = await Promise.all(['app', 'file', 'phone'].map((p) => new Promise((done) => {
+  const runs = await Promise.all(['app', 'file', 'phone', 'share'].map((p) => new Promise((done) => {
     const c = spawn(process.execPath, [fileURLToPath(import.meta.url), OUT, p], { stdio: ['ignore', 'pipe', 'inherit'] }); let text = '';
     c.stdout.on('data', (d) => { text += d; }); c.on('close', (code) => done({ code, text }));
   })));
@@ -99,10 +100,10 @@ const say = (page) => R(page, (r) => { const s = r.querySelector('.gsc-say'); re
 const pixels = (page) => R(page, (r) => { const c = r.querySelector('.gsc canvas'), x = document.createElement('canvas'); x.width = 32; x.height = 18; const g = x.getContext('2d'); g.drawImage(c, 0, 0, 32, 18); return [...g.getImageData(0, 0, 32, 18).data]; });
 const differ = (a, b) => a.reduce((n, v, i) => n + (Math.abs(v - b[i]) > 12 ? 1 : 0), 0);
 const box = (page) => R(page, (r) => { const b = r.querySelector('.gsc canvas').getBoundingClientRect(); return { x: b.x, y: b.y, w: b.width, h: b.height }; });
-let KEY = '';
+let KEY = '', asked = 0;   // asked: how often the screen key had to be typed
 async function enter(page, name = 'studio') {
   await shell(page); await cmd(page, 'screen ' + name); await title(page, 'Your PIN'); await fill(page, PIN);
-  if (await title(page, 'The screen key', 3000)) await fill(page, KEY);
+  if (await waitFor(page, (r) => { const e = r.querySelector('.gsc'), c = r.querySelector('.gsc-card'); return (e && e.dataset.state === 'on') || (!c.hidden && /The screen key/.test(c.innerText)); }) && /The screen key/.test(await card(page))) { asked++; await fill(page, KEY); }
   return live(page);
 }
 
@@ -203,7 +204,7 @@ try {
     check('The connection breaks: it comes back by itself, without the PIN', lost !== 'on' && await live(p, 15000) && (await card(p)) === '', [lost, await state(p), await card(p)]);
     check('…still unlocked: it was back within a minute', !macState().locked);
     // A second device takes over
-    const p2 = await open(W + '/console/', 'ivan'); check('Another device: PIN and key, and it’s there', await enter(p2), await card(p2)); await title(p, 'somewhere else'); check('…and the first one says so', /opened somewhere else/.test(await card(p)), await card(p));
+    const p2 = await open(W + '/console/', 'ivan'); asked = 0; check('Another device: only the PIN, and it’s there', await enter(p2) && !asked, [asked, await card(p2)]); await title(p, 'somewhere else'); check('…and the first one says so', /opened somewhere else/.test(await card(p)), await card(p));
     await p.click(sr('.gsc-card .no')); await nap(1200); check('…whose Close doesn’t end the other one’s visit', await state(p2) === 'on' && !macState().locked, await state(p2));
     await p2.click(sr('.gsc [data-do="close"]')); for (let i = 0; i < 40 && !macState().locked; i++) await nap(200);
     check('Closed by hand: the Mac that was unlocked from here is locked again', macState().locked === true && !(await R(p2, (r) => !!r.querySelector('.gsc'))), JSON.stringify(heard().slice(-4)) + fs.readFileSync(path.join(home, '.screen.log'), 'utf8').slice(-500));
@@ -213,6 +214,35 @@ try {
     const q = await open(W + '/console/', 'ada'); await shell(q); check('An admin has no such command', /no command|Only the owner/.test(await cmd(q, 'screen')));
     const log = JSON.stringify(await admin('/admin/audit?limit=200')); check('The Audit log: opened and closed, nothing of what was there', /term_screen"/.test(log) && /term_screen_end/.test(log) && !/from the Mac|pass wörd/.test(log), log.slice(0, 400));
     const mlog = agentLog + fs.readFileSync(path.join(home, '.screen.log'), 'utf8') + fs.readFileSync(path.join(home, 'agent.json'), 'utf8'); check('No password and no key in the Mac’s logs or the agent’s file', !mlog.includes(MACPASS) && !mlog.replace(set, '').includes(KEY));
+  }
+
+  if (PART === 'share') {
+    const at = (page, x, y) => R(page, (r, q) => { const c = r.querySelector('.gsc canvas'), x = document.createElement('canvas'); x.width = x.height = 1; const g = x.getContext('2d'); g.drawImage(c, c.width * q[0], c.height * q[1], 1, 1, 0, 0, 1, 1); return [...g.getImageData(0, 0, 1, 1).data].slice(0, 3); }, [x, y]);
+    check('The first device was asked for the key, and says that the others needn’t be', asked === 1 && await waitFor(p, (r) => /don’t need the screen key any more/.test(r.querySelector('.gsc-say').innerText), null, 8000), [asked, await say(p)]);
+    check('The Mac was asked for it once', heard().filter((m) => m.do === 'share').length === 1, heard()); await shot(p, 'told');
+    // The picture from video and pieces: the left half is video, on the right are pieces as they are.
+    setMac({ mix: true }); await nap(2500); const right = []; for (let i = 0; i < 4; i++) right.push(await at(p, 0.95, (64 * i + 32) / 720)); const l1 = await at(p, 0.2, 0.5), all = []; for (let i = 0; i < 12; i++) { await nap(90); all.push(await at(p, 0.95, 96 / 720)); }
+    check('Pieces are there to the last bit, and video beside them doesn’t paint over them', right.every((c, i) => c.join() === [200, 30 + i, 90].join()) && all.every((c) => c.join() === '200,31,90'), [right, all.at(-1)]);
+    const moved = []; for (let i = 0; i < 8; i++) { await nap(120); moved.push((await pixels(p)).filter((v, j) => (j >> 2) % 32 < 15)); } check('…while the video goes on', moved.some((m) => differ(m, moved[0]) > 4), l1); await shot(p, 'pieces');
+    const fps = await num(p); check('…as fast as before', +/^\d+/.exec(fps)[0] >= 45, fps); setMac({ mix: false });
+    const exact = await R(p, (r) => { const c = r.querySelector('.gsc canvas'), b = c.getBoundingClientRect(), d = devicePixelRatio; return { x: b.left * d % 1, y: b.top * d % 1 }; }); check('The picture starts on a whole pixel', [exact.x, exact.y].every((v) => Math.min(v, 1 - v) < 0.02), exact);
+    // Other devices: a computer, a phone. (The downloaded file: part "file".)
+    await p.click(sr('.gsc [data-do="close"]')); await nap(700);
+    asked = 0; const q = await open(W + '/console/', 'ivan'); check('Another computer: only the PIN', await enter(q) && asked === 0, [asked, await card(q)]); await q.click(sr('.gsc [data-do="close"]')); await nap(700);
+    const ph = await open(W + '/console/', 'ivan', { ...PHONES['iPhone 15'], defaultBrowserType: undefined }); check('A phone: only the PIN', await enter(ph) && asked === 0, [asked, await card(ph)]);
+    check('…and it asks the Mac for nothing', heard().filter((m) => m.do === 'share').length === 1);
+    // Zoomed in, it asks for more pixels.
+    const want = heard().filter((m) => m.w).at(-1).w; await ph.evaluate(() => { const s = document.getElementById('gpa-root-host').shadowRoot.querySelector('.gsc-stage'), f = (t, l) => l.forEach(([id, x]) => s.dispatchEvent(new PointerEvent(t, { pointerId: id, pointerType: 'touch', clientX: x, clientY: 400, bubbles: true, cancelable: true, isPrimary: id === 10, button: t === 'pointermove' ? -1 : 0, buttons: 1 }))); f('pointerdown', [[10, 180], [11, 210]]); for (let i = 1; i < 12; i++) f('pointermove', [[10, 180 - i * 8], [11, 210 + i * 8]]); f('pointerup', [[10, 92], [11, 298]]); });
+    await nap(1100); const more = heard().filter((m) => m.w).at(-1).w; check('Zoomed in, it asks for more of the Mac’s pixels', more > want * 1.3, [want, more]); await ph.click(sr('.gsc [data-do="close"]')); await nap(700);
+    // The Mac makes another key: typed into one device, and the others follow.
+    KEY = (await onMac('--screen', 'new-key')).trim(); asked = 0; await cmd(q, 'screen'); await title(q, 'Your PIN'); await fill(q, PIN);
+    check('Another key on the Mac: it says so', await title(q, 'another screen key now', 8000), await card(q)); await shot(q, 'other-key'); await fill(q, KEY); check('…typed here once', await live(q), await card(q)); await nap(1500); await q.click(sr('.gsc [data-do="close"]')); await nap(700);
+    check('…and a device that had the old one follows with the PIN alone', await enter(p) && asked === 0, [asked, await card(p)]); await p.click(sr('.gsc [data-do="close"]')); await nap(700);
+    // Turned off: a new device needs the key itself.
+    check('screen share off', /is gone/.test(await cmd(p, 'screen share off'))); const s2 = await open(W + '/console/', 'ivan'); asked = 0; check('…then a new device needs the key', await enter(s2) && asked === 1, asked); await nap(1200);
+    await s2.click(sr('.gsc [data-do="close"]')); await nap(600); asked = 0; const s3 = await open(W + '/console/', 'ivan'); check('…and nothing is left in the account', await enter(s3) && asked === 1, asked); await s3.click(sr('.gsc [data-do="close"]')); await nap(600);
+    const log = JSON.stringify(await admin('/admin/audit?limit=200')); check('The Audit log says so, without the key', /term_screen_copy/.test(log) && /term_screen_share_off/.test(log) && !log.includes(KEY), log.slice(0, 300));
+    const q2 = await open(W + '/console/', 'ada'), no = await q2.evaluate(async (w) => { const t = JSON.parse(localStorage.getItem('gpa_session_token') || '{}').token, r = await fetch(w + '/term/screen-copy?user=ada', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-GPA-Session': t }, body: '{"share":true}' }); return [r.status, (await r.json()).ownerOnly]; }, W); check('An admin can’t touch it', no.join() === '403,true', no);
   }
 
   if (PART === 'docs') {
@@ -248,8 +278,9 @@ try {
     // The agent goes and comes back
     agent.kill('SIGKILL'); await nap(1500); check('The Mac is gone: it says so and tries again', /connection broke/i.test(await card(p)), await card(p)); await shot(p, 'lost'); startAgent([]); check('…and is back with it', await live(p, 40000) && await waitFor(p, (r) => r.querySelector('.gsc-card').hidden, null, 30000), await card(p));
     await p.click(sr('.gsc [data-do="close"]')); await nap(600);
+    asked = 0; const o2 = await open('file://' + file, 'ivan'); check('The downloaded file on another device: only the PIN', await enter(o2) && asked === 0, [asked, await card(o2)]); await o2.click(sr('.gsc [data-do="close"]')); await nap(600); await o2.context().close();
     check('The next time the key isn’t asked for', await (async () => { await cmd(p, 'screen'); await title(p, 'Your PIN'); await fill(p, PIN); return live(p); })(), await card(p));
-    await p.click(sr('.gsc [data-do="close"]')); await nap(300); check('screen forget: the key is off this device', /no longer has the screen key/.test(await cmd(p, 'screen forget')) && await (async () => { await cmd(p, 'screen'); await fill(p, PIN); return title(p, 'The screen key'); })(), await card(p));
+    await p.click(sr('.gsc [data-do="close"]')); await nap(300); check('screen forget: the key is off this device', /gone/.test(await cmd(p, 'screen share off')) && /no longer has the screen key/.test(await cmd(p, 'screen forget')) && await (async () => { await cmd(p, 'screen'); await fill(p, PIN); return title(p, 'The screen key'); })(), await card(p));
     await p.context().close();
     const j = await open('file://' + file, 'ivan', DESK, () => { delete window.VideoDecoder; }); check('A browser without video gets pictures', await enter(j) && heard().filter((m) => m.do === 'open').at(-1).codec === 'jpeg' && differ(await pixels(j), (await nap(400), await pixels(j))) > 20, [await card(j), await num(j)]);
   }

@@ -79,7 +79,7 @@ try:
 except ImportError:   # (some small Linux systems; it's for a Mac's messages)
     sqlite3 = None
 
-VERSION = '1.7.0'
+VERSION = '1.8.0'
 DEFAULT_SERVER = ''
 WINDOWS = os.name == 'nt'
 MAC = sys.platform == 'darwin'
@@ -4292,7 +4292,7 @@ SCREEN_LONGEST = 4 * 1024 * 1024
 NO_SCREEN = 'macOS doesn’t let Saints Screen see the screen yet. On the Mac: System Settings → Privacy & Security → Screen & System Audio Recording, turn on Saints Screen.'
 NO_PRESS = 'macOS doesn’t let Saints Screen use the mouse and the keyboard yet. On the Mac: System Settings → Privacy & Security → Accessibility, turn on Saints Screen.'
 SCREEN_C = TEXTS_C.replace('Saints Messages', 'Saints Screen').replace('--messages', '--screen')
-SCREEN_LIBS = ('AppKit', 'AudioToolbox', 'CoreGraphics', 'CoreImage', 'CoreMedia', 'CoreVideo', 'IOKit', 'QuartzCore', 'ScreenCaptureKit', 'Security', 'VideoToolbox')
+SCREEN_LIBS = ('AppKit', 'AudioToolbox', 'CoreGraphics', 'CoreImage', 'CoreMedia', 'CoreVideo', 'ImageIO', 'IOKit', 'QuartzCore', 'ScreenCaptureKit', 'Security', 'VideoToolbox')
 
 # Captures the screen, encodes it with the Mac's video chip, seals it, and presses what the viewer sends.
 # From agent/screen/saints-screen.m: change it there, then run scripts/embed-agent.mjs.
@@ -4334,7 +4334,7 @@ SCREEN_M = r'''/* Saints Screen: this Mac's screen, sound, mouse and keyboard, f
 #include <unistd.h>
 #pragma clang diagnostic ignored "-Wdeprecated-declarations"
 
-enum { VERSION = 1, PART = 512 * 1024, IN_MAX = 2 * 1024 * 1024, IDLE_S = 30 * 60, HELLO_S = 20, LEFT = 10, BYE = 11, STOPPED = 12, OFF = 13 };
+enum { VERSION = 1, PART = 512 * 1024, IN_MAX = 2 * 1024 * 1024, IDLE_S = 30 * 60, TILE = 64, HELLO_S = 20, LEFT = 10, BYE = 11, STOPPED = 12, OFF = 13 };
 
 static double now(void) { return CACurrentMediaTime(); }
 static double num(id x) { return [x isKindOfClass:[NSNumber class]] ? [x doubleValue] : 0; }
@@ -4376,7 +4376,8 @@ static void put(uint8_t channel, NSData *d) {   // on outQ
 // ---- The seal ----
 static uint8_t outEnc[32], outMac[32], inEnc[32], inMac[32];
 static uint64_t outCount = 0, inCount = 0;
-static _Atomic uint64_t sentCount = 0;
+static _Atomic uint64_t queued = 0;       // messages sealed or about to be
+static NSData *screenKey = nil;
 static _Atomic BOOL sealed = NO;
 static NSData *hmac(NSData *key, NSArray<NSData *> *parts) {
   CCHmacContext c; uint8_t o[32];
@@ -4399,6 +4400,7 @@ static BOOL ctr(const uint8_t key[32], uint64_t count, const void *in, void *out
 static void tagOf(const uint8_t key[32], const uint8_t *p, size_t n, uint8_t out[32]) { CCHmac(kCCHmacAlgSHA256, key, 32, p, n, out); }
 // head and body are one message; it's sealed and written in the order of these calls.
 static void sendSealed(NSData *head, NSData *body) {
+  queued++;
   dispatch_async(outQ, ^{
     if (!sealed) return;
     size_t n = head.length + body.length;
@@ -4411,7 +4413,6 @@ static void sendSealed(NSData *head, NSData *body) {
     if (!ctr(outEnc, count, plain.bytes, b + 9, n)) _exit(1);
     tagOf(outMac, b + 1, 8 + n, tag); memcpy(b + 9 + n, tag, 16);
     put(0, m);
-    sentCount = count;
   });
 }
 static void tell(NSDictionary *d) {
@@ -4461,6 +4462,9 @@ static BOOL greet(NSData *m, NSData *key) {
 }
 
 // ---- The screen ----
+// A piece of the picture, TILE pixels wide and high. What the viewer has of it: the newest as it is (neither),
+// an older one (dirty), or the newest as the video gives it, which is a little soft (soft).
+typedef struct { BOOL dirty, soft, fresh; float heat; double when, sent; } Tile;   // heat: changes in about the last second
 @interface Screen : NSObject <SCStreamDelegate, SCStreamOutput>
 @end
 @implementation Screen {
@@ -4479,11 +4483,12 @@ static BOOL greet(NSData *m, NSData *key) {
   // the picture (vq)
   VTCompressionSessionRef enc;
   CVPixelBufferRef latest;
-  CGRect dirtyRect;
-  BOOL dirty, wantKey, lowLatency, hardware, hidden;
-  int width, height, inEncoder, fps, polish;
+  BOOL dirty, wantKey, lowLatency, hardware, hidden, exact, tired;
+  int width, height, inEncoder, fps, polish, cols, rows;
+  Tile *tile;                          // cols x rows of them
+  NSMutableArray<NSNumber *> *flights; // when what's in the encoder went in
   uint64_t upTo, frames, dropped;
-  double rate, lastEncode, firstTime, changedAt, encodeMs, captureMs;
+  double rate, lastEncode, lastExact, firstTime, changedAt, encodeMs, captureMs, compareMs, full, laterAt;
   size_t lastSize;
   CIContext *ci;
   dispatch_source_t later;
@@ -4508,7 +4513,7 @@ static BOOL greet(NSData *m, NSData *key) {
   aq = dispatch_queue_create("audio", dispatch_queue_attr_make_with_qos_class(DISPATCH_QUEUE_SERIAL, QOS_CLASS_USER_INTERACTIVE, 0));
   src = CGEventSourceCreate(kCGEventSourceStateHIDSystemState);
   if (src) CGEventSourceSetLocalEventsSuppressionInterval(src, 0);
-  held = [NSMutableSet set]; shapes = [NSMutableSet set]; fifo = [NSMutableData data]; packets = [NSMutableData data];
+  held = [NSMutableSet set]; shapes = [NSMutableSet set]; fifo = [NSMutableData data]; packets = [NSMutableData data]; flights = [NSMutableArray array];
   rate = 6e6; fps = 60; wantW = 1920; wantH = 1200; upTo = 4;
   lastInput = now();
   return self;
@@ -4517,11 +4522,12 @@ static BOOL greet(NSData *m, NSData *key) {
 // -- what the viewer asks --
 - (void)ask:(NSDictionary *)m {
   NSString *what = str(m[@"do"]);
-  if (![what isEqual:@"ping"] && ![what isEqual:@"open"] && ![what isEqual:@"want"] && ![what isEqual:@"key"]) lastInput = now();
-  if ([what isEqual:@"ping"]) { tell(@{@"t": @"pong", @"n": @(num(m[@"n"])), @"fps": @(fps), @"rate": @((long)rate), @"enc": @(round(encodeMs * 10) / 10)}); return; }
+  if (![what isEqual:@"ping"] && ![what isEqual:@"open"] && ![what isEqual:@"want"] && ![what isEqual:@"key"] && ![what isEqual:@"share"]) lastInput = now();
+  if ([what isEqual:@"ping"]) { tell(@{@"t": @"pong", @"n": @(num(m[@"n"])), @"fps": @(fps), @"rate": @((long)rate), @"enc": @(round(encodeMs * 10) / 10), @"cmp": @(round(compareMs * 10) / 10)}); return; }
   if ([what isEqual:@"open"]) { [self open:m]; return; }
   if ([what isEqual:@"bye"]) { [self end:BYE]; return; }
   if (!opened) return;
+  if ([what isEqual:@"share"]) { tell(@{@"t": @"share", @"k": [screenKey base64EncodedStringWithOptions:0]}); return; }   // (for the owner's other devices; who asks has proved that they know it)
   if (m[@"hidden"]) { BOOL h = num(m[@"hidden"]) != 0; dispatch_async(vq, ^{ self->hidden = h; [self pump]; }); return; }   // (nobody sees the page: no pictures)
   if ([what isEqual:@"want"]) { [self want:m]; [self start]; return; }
   if ([what isEqual:@"key"]) { dispatch_async(vq, ^{ self->wantKey = YES; [self pump]; }); return; }
@@ -4544,6 +4550,7 @@ static BOOL greet(NSData *m, NSData *key) {
   if (m[@"display"]) display = (CGDirectDisplayID)num(m[@"display"]);
   if (m[@"codec"]) jpeg = ![str(m[@"codec"]) isEqual:@"h264"];
   if (m[@"sound"]) { sound = num(m[@"sound"]) != 0; opus = [str(m[@"audio"]) isEqual:@"opus"]; }
+  if (m[@"codec"]) { BOOL x = num(m[@"exact"]) != 0; dispatch_async(vq, ^{ self->exact = x; }); }   // (older viewers can't put pieces together)
   if (m[@"fps"]) { int f = MAX(5, MIN(120, (int)num(m[@"fps"]))); dispatch_async(vq, ^{ self->fps = f; }); }
 }
 - (void)open:(NSDictionary *)m {
@@ -4655,11 +4662,13 @@ static BOOL greet(NSData *m, NSData *key) {
   for (NSScreen *s in NSScreen.screens) if ([s.deviceDescription[@"NSScreenNumber"] unsignedIntValue] == display) hz = MAX(hz, s.maximumFramesPerSecond);
   if (pw < 1 || ph < 1) { pw = d.width; ph = d.height; }
   double k = MIN(1, MIN(wantW / pw, wantH / ph));
+  if (!jpeg) k = MIN(k, MIN(4096 / pw, 2304 / ph));   // (the most H.264 has)
+  if (tired) k = MIN(k, MIN(2560 / pw, 1600 / ph));
   int w = ((int)lround(pw * k)) & ~1, h = ((int)lround(ph * k)) & ~1;
   SCStreamConfiguration *c = [SCStreamConfiguration new];
   c.width = w; c.height = h; c.scalesToFit = YES; c.showsCursor = NO; c.queueDepth = 6;
-  c.pixelFormat = jpeg ? kCVPixelFormatType_32BGRA : kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange;
-  c.colorSpaceName = kCGColorSpaceSRGB; if (!jpeg) c.colorMatrix = kCGDisplayStreamYCbCrMatrix_ITU_R_709_2;
+  c.pixelFormat = kCVPixelFormatType_32BGRA; c.colorSpaceName = kCGColorSpaceSRGB;   // (every pixel's own colour; the encoder makes of it what it needs)
+  if (@available(macOS 14.0, *)) c.captureResolution = SCCaptureResolutionBest;
   int f = fps;
   c.minimumFrameInterval = f >= 120 ? kCMTimeZero : CMTimeMake(1000, (int32_t)(f * 1100));   // (a little less than the gap, so none is missed)
   if (@available(macOS 13.0, *)) { c.capturesAudio = sound; c.sampleRate = 48000; c.channelCount = 2; c.excludesCurrentProcessAudio = YES; }
@@ -4704,21 +4713,45 @@ static BOOL greet(NSData *m, NSData *key) {
   if (!p) return;
   double shown = num(a[SCStreamFrameInfoDisplayTime]);
   if (shown) { static mach_timebase_info_data_t tb; if (!tb.denom) mach_timebase_info(&tb); double ms = ((double)mach_absolute_time() - shown) * tb.numer / tb.denom / 1e6; if (ms > 0 && ms < 1000) captureMs = captureMs * 0.9 + ms * 0.1; }
-  CGRect r = CGRectNull;
-  for (id x in a[SCStreamFrameInfoDirtyRects]) { CGRect one; if ([x isKindOfClass:[NSValue class]]) one = [x rectValue]; else if (!CGRectMakeWithDictionaryRepresentation((__bridge CFDictionaryRef)x, &one)) continue; r = CGRectUnion(r, one); }
+  int changed = [self compare:p];
   CVPixelBufferRetain(p);
   if (latest) CVPixelBufferRelease(latest);
   latest = p;
-  dirtyRect = CGRectIsNull(r) ? CGRectInfinite : dirty ? CGRectUnion(dirtyRect, r) : r;
+  if (!changed) return;
   dirty = YES; changedAt = now(); polish = 0;
   [self pump];
+}
+
+// Which tiles aren't what they were in the picture before. (macOS has an idea of that too, its "dirty rects", but a piece missed here would stay wrong.)
+- (int)compare:(CVPixelBufferRef)p {
+  double t = now(); int n = cols * rows, changed = 0;
+  Tile *all = tile; int C = cols, W = width, H = height;
+  if (!all) return 0;
+  if (!latest || CVPixelBufferGetWidth(p) != (size_t)W || CVPixelBufferGetHeight(p) != (size_t)H) { for (int i = 0; i < n; i++) all[i].fresh = YES; }
+  else {
+    CVPixelBufferRef old = latest;
+    CVPixelBufferLockBaseAddress(p, kCVPixelBufferLock_ReadOnly); CVPixelBufferLockBaseAddress(old, kCVPixelBufferLock_ReadOnly);
+    const uint8_t *a = CVPixelBufferGetBaseAddress(p), *b = CVPixelBufferGetBaseAddress(old); size_t sa = CVPixelBufferGetBytesPerRow(p), sb = CVPixelBufferGetBytesPerRow(old);
+    dispatch_apply((size_t)rows, DISPATCH_APPLY_AUTO, ^(size_t r) {
+      for (int y = (int)r * TILE, end = MIN(H, y + TILE); y < end; y++) {
+        const uint8_t *u = a + y * sa, *v = b + y * sb;
+        if (!memcmp(u, v, W * 4)) continue;
+        for (int c = 0; c < C; c++) { Tile *q = &all[r * C + c]; if (!q->fresh && memcmp(u + c * TILE * 4, v + c * TILE * 4, (MIN(W, (c + 1) * TILE) - c * TILE) * 4)) q->fresh = YES; }
+      }
+    });
+    CVPixelBufferUnlockBaseAddress(old, kCVPixelBufferLock_ReadOnly); CVPixelBufferUnlockBaseAddress(p, kCVPixelBufferLock_ReadOnly);
+  }
+  for (int i = 0; i < n; i++) if (all[i].fresh) { Tile *q = &all[i]; q->fresh = NO; q->dirty = YES; q->heat = q->heat * exp(q->when - t) + 1; q->when = t; changed++; }
+  double took = (now() - t) * 1000; compareMs = compareMs ? compareMs * 0.95 + took * 0.05 : took;
+  return changed;
 }
 
 // -- encoding: only as much as the way to the viewer takes, and always the newest --
 - (void)size:(int)w by:(int)h pictures:(BOOL)pics {
   if (enc) { VTCompressionSessionInvalidate(enc); CFRelease(enc); enc = NULL; }
   if (latest) { CVPixelBufferRelease(latest); latest = NULL; }
-  width = w; height = h; dirty = NO; wantKey = YES; inEncoder = 0; lastEncode = 0; polish = 0;
+  width = w; height = h; dirty = NO; wantKey = YES; inEncoder = 0; lastEncode = 0; polish = 0; full = 0;
+  cols = (w + TILE - 1) / TILE; rows = (h + TILE - 1) / TILE; free(tile); tile = calloc((size_t)(cols * rows), sizeof(Tile)); [flights removeAllObjects];
   if (pics) return;
   // The video chip's mode for calls and remote screens; where there is none (a virtual Mac), the plain one.
   for (int i = 0; i < 2 && !enc; i++) {
@@ -4738,7 +4771,7 @@ static BOOL greet(NSData *m, NSData *key) {
   set(kVTCompressionPropertyKey_MaxKeyFrameInterval, @100000);
   set(kVTCompressionPropertyKey_MaxKeyFrameIntervalDuration, @3600);
   set(kVTCompressionPropertyKey_ColorPrimaries, (__bridge id)kCVImageBufferColorPrimaries_ITU_R_709_2);
-  set(kVTCompressionPropertyKey_TransferFunction, (__bridge id)kCVImageBufferTransferFunction_ITU_R_709_2);
+  set(kVTCompressionPropertyKey_TransferFunction, (__bridge id)kCVImageBufferTransferFunction_sRGB);   // (what the pixels are; else a browser makes the video a little lighter than the pieces)
   set(kVTCompressionPropertyKey_YCbCrMatrix, (__bridge id)kCVImageBufferYCbCrMatrix_ITU_R_709_2);
   if (@available(macOS 11.0, *)) if (!lowLatency) set(kVTCompressionPropertyKey_PrioritizeEncodingSpeedOverQuality, @YES);
   VTCompressionSessionPrepareToEncodeFrames(enc);
@@ -4756,55 +4789,150 @@ static BOOL greet(NSData *m, NSData *key) {
   });
 }
 - (void)soon:(double)s {
-  if (later) return;
+  double due = now() + s;
+  if (later) { if (due >= laterAt - 0.001) return; dispatch_source_cancel(later); later = nil; }   // (the earlier of the two; pump looks again at the rest)
+  laterAt = due;
   later = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0, DISPATCH_TIMER_STRICT, vq);
   dispatch_source_set_timer(later, dispatch_time(DISPATCH_TIME_NOW, (int64_t)(MAX(s, 0.0005) * NSEC_PER_SEC)), DISPATCH_TIME_FOREVER, 200 * NSEC_PER_USEC);
-  dispatch_source_set_event_handler(later, ^{ dispatch_source_cancel(self->later); self->later = nil; [self pump]; });
-  dispatch_resume(later);
+  dispatch_source_t mine = later;
+  dispatch_source_set_event_handler(mine, ^{ if (self->later != mine) return; dispatch_source_cancel(mine); self->later = nil; [self pump]; });
+  dispatch_resume(mine);
 }
+- (uint32_t)ms:(double)t { if (!firstTime) firstTime = t; return (uint32_t)((t - firstTime) * 1000); }
 - (void)pump {   // on vq
   if (!latest || hidden || (!jpeg && !enc)) return;
   double t = now();
-  // A picture that stays gets sharper: the same one again, while there's room, until it adds nothing.
   BOOL again = NO;
   if (!dirty && !wantKey) {
+    // A picture that stays gets sharper. For a viewer that puts pieces together: twice as video, which is quick, and then
+    // as it is. For another: the same one again and again, while there's room, until it adds nothing.
+    BOOL any = NO; for (int i = 0; exact && i < cols * rows && !any; i++) any = tile[i].soft;
+    if (exact && !any) return;
+    if (exact && (jpeg || polish >= 2)) { if (queued < upTo && [self rest:t most:16 deep:2]) [self soon:0.0005]; return; }   // (pictures that come in between go first)
     if (polish >= 24 || inEncoder || (jpeg && polish)) return;
     double wait = (jpeg ? 0.35 : polish ? 0.04 : 0.08) - (t - MAX(changedAt, lastEncode));
     if (wait > 0) { [self soon:wait]; return; }
     again = YES;
   }
-  if (sentCount + inEncoder >= upTo || inEncoder > 3) return;
-  double per = jpeg ? lastSize * 8.0 : width * (double)height * 0.04, gap = MAX(1.0 / (fps * 1.1), per / rate);
+  int n = 0, all = cols * rows; BOOL hot = NO;
+  for (int i = 0; i < all; i++) if (tile[i].dirty) { n++; if (tile[i].heat > 14) hot = YES; }
+  if (queued + inEncoder >= upTo) return;
+  // A little that changed (a letter, a blinking line) goes as it is. What keeps moving, or is large, is video.
+  if (exact && !again && !wantKey && !hot && n <= MAX(8, all / 40)) {
+    if (inEncoder) return;   // (that one first: its end comes back here)
+    double gap = 1.0 / (fps * 1.1) - (t - lastEncode);
+    if (gap > 0) { [self soon:gap]; return; }
+    lastEncode = t; dirty = NO; frames++;
+    for (int i = 0; i < all; i++) if (tile[i].dirty) { int c = i % cols, r = i / cols, w = 1; while (c + w < cols && w < 16 && tile[i + w].dirty) w++; [self piece:CGRectMake(c, r, w, 1) at:[self ms:t]]; }
+    [self soon:0.05];
+    return;
+  }
+  if (inEncoder > 3) {   // the encoder can't keep up: after a while, fewer pixels
+    if (!tired && ++full > 150 && width * height > 2560 * 1600) { tired = YES; say(@"fewer pixels: the encoder can't keep up"); dispatch_async(dispatch_get_main_queue(), ^{ [self start]; }); }
+    return;
+  }
+  full = MAX(0, full - 0.5);
+  double per = jpeg ? lastSize * 8.0 : width * (double)height * 0.04 * (exact && !wantKey ? MAX(0.1, n / (double)all) : 1), gap = MAX(1.0 / (fps * 1.1), per / rate);
   if (!again && t - lastEncode < gap) { [self soon:gap - (t - lastEncode)]; return; }
-  if (!firstTime) firstTime = t;
-  uint32_t ms = (uint32_t)((t - firstTime) * 1000);
+  uint32_t ms = [self ms:t];
   BOOL key = wantKey;
-  CGRect part = dirtyRect;
   if (again) polish++;
+  // Which tiles this is for: those that changed, and when it's the same one again those that are soft.
+  NSMutableData *on = [NSMutableData dataWithLength:(size_t)all]; uint8_t *o = on.mutableBytes;
+  for (int i = 0; i < all; i++) o[i] = key || (again ? tile[i].soft : tile[i].dirty);
+  NSData *where = exact && !key && !jpeg ? [self rects:o] : nil;   // (it may take in a few more)
+  CGRect part = [self around:o];
+  for (int i = 0; i < all; i++) if (o[i] || (!exact && !jpeg)) { tile[i].dirty = NO; tile[i].soft = YES; tile[i].sent = t; }
   dirty = NO; wantKey = NO; lastEncode = t;
   if (jpeg) { [self picture:ms whole:key || again part:part fine:again]; return; }
-  inEncoder++; frames++;
+  inEncoder++; frames++; [flights addObject:@(t)];
   CMTime pts = CMClockGetTime(CMClockGetHostTimeClock());
   VTCompressionSessionRef mine = enc;
   OSStatus bad = VTCompressionSessionEncodeFrameWithOutputHandler(enc, latest, pts, kCMTimeInvalid, key ? (__bridge CFDictionaryRef)@{(id)kVTEncodeFrameOptionKey_ForceKeyFrame: @YES} : NULL, NULL,
     ^(OSStatus status, VTEncodeInfoFlags flags, CMSampleBufferRef out) {
       size_t size = 0;
-      BOOL good = status == noErr && out && !(flags & kVTEncodeInfo_FrameDropped) && (size = [self video:out at:ms]) > 0;
+      BOOL good = status == noErr && out && !(flags & kVTEncodeInfo_FrameDropped) && (size = [self video:out at:ms rects:where]) > 0;
       double took = (now() - t) * 1000;
       dispatch_async(self->vq, ^{
         if (mine != self->enc) return;
         self->inEncoder = MAX(0, self->inEncoder - 1);
+        [self->flights removeObject:@(t)];
         self->encodeMs = self->encodeMs ? self->encodeMs * 0.9 + took * 0.1 : took;
-        if (!good) { self->dropped++; self->dirty = YES; if (key) self->wantKey = YES; [self soon:0.008]; return; }
+        if (!good) { self->dropped++; [self missed:on]; if (key) self->wantKey = YES; [self soon:0.008]; return; }
         self->lastSize = size;
         if (again && size < 1500) self->polish = 99;
         [self pump];
-        if (!self->dirty && self->polish < 24) [self soon:0.08];
+        if (!self->dirty && (self->exact || self->polish < 24)) [self soon:0.08];
       });
     });
-  if (bad) { inEncoder--; dirty = YES; wantKey = YES; say([NSString stringWithFormat:@"encoding: %d", (int)bad]); [self soon:0.05]; }
+  if (bad) { inEncoder--; [flights removeObject:@(t)]; [self missed:on]; wantKey = YES; say([NSString stringWithFormat:@"encoding: %d", (int)bad]); [self soon:0.05]; return; }
+  // Beside something that moves, what came to rest gets sharp as well, a little at a time.
+  if (exact && t - lastExact > 0.03 && queued + inEncoder + 2 < upTo && [self rest:t most:8 deep:1]) lastExact = t;
 }
-- (size_t)video:(CMSampleBufferRef)b at:(uint32_t)ms {
+- (void)missed:(NSData *)on { const uint8_t *o = on.bytes; if (on.length != (size_t)(cols * rows)) return; for (int i = 0; i < cols * rows; i++) if (o[i]) tile[i].dirty = YES; dirty = YES; }
+// The next piece that is soft and has come to rest, as it is. NO: there is none now.
+- (BOOL)rest:(double)t most:(int)most deep:(int)deep {
+  double oldest = flights.count ? flights.firstObject.doubleValue : 1e99;   // (a video picture on its way with an older look of it would come after the piece)
+  BOOL later_ = NO, (^still)(Tile *) = ^BOOL(Tile *q) { return q->soft && !q->dirty && t - q->when > 0.15 && q->sent < oldest; };
+  for (int i = 0; i < cols * rows; i++) {
+    if (!still(&tile[i])) { later_ |= tile[i].soft; continue; }
+    int c = i % cols, r = i / cols, w = 1, h = 1;
+    while (c + w < cols && w < most && still(&tile[i + w])) w++;
+    while (r + h < rows && h < deep) { int x = 0; while (x < w && still(&tile[i + h * cols + x])) x++; if (x < w) break; h++; }
+    [self piece:CGRectMake(c, r, w, h) at:[self ms:t]];
+    return YES;
+  }
+  if (later_) [self soon:0.05];
+  return NO;
+}
+// These tiles (in tiles) the way they are: PNG, and where that is long, as with a photo, a good JPEG.
+- (void)piece:(CGRect)q at:(uint32_t)ms {
+  @autoreleasepool {
+    for (int r = (int)q.origin.y; r < (int)CGRectGetMaxY(q); r++) for (int c = (int)q.origin.x; c < (int)CGRectGetMaxX(q); c++) { Tile *x = &tile[r * cols + c]; x->dirty = x->soft = NO; }
+    CGRect f = CGRectIntersection(CGRectMake(q.origin.x * TILE, q.origin.y * TILE, q.size.width * TILE, q.size.height * TILE), CGRectMake(0, 0, width, height));
+    int x = (int)f.origin.x, y = (int)f.origin.y, w = (int)f.size.width, h = (int)f.size.height;
+    CVPixelBufferLockBaseAddress(latest, kCVPixelBufferLock_ReadOnly);
+    size_t row = CVPixelBufferGetBytesPerRow(latest); const uint8_t *from = (const uint8_t *)CVPixelBufferGetBaseAddress(latest) + y * row + x * 4;
+    CGColorSpaceRef cs = CGColorSpaceCreateWithName(kCGColorSpaceSRGB); CGDataProviderRef d = CGDataProviderCreateWithData(NULL, from, row * (h - 1) + w * 4, NULL);
+    CGImageRef i = CGImageCreate(w, h, 8, 32, row, cs, kCGImageAlphaNoneSkipFirst | kCGBitmapByteOrder32Little, d, NULL, false, kCGRenderingIntentDefault);
+    NSData *(^as)(CFStringRef, NSDictionary *) = ^NSData *(CFStringRef kind, NSDictionary *how) {
+      NSMutableData *o = [NSMutableData data]; CGImageDestinationRef to = i ? CGImageDestinationCreateWithData((__bridge CFMutableDataRef)o, kind, 1, NULL) : NULL;
+      if (!to) return nil;
+      CGImageDestinationAddImage(to, i, (__bridge CFDictionaryRef)how); BOOL good = CGImageDestinationFinalize(to); CFRelease(to); return good ? o : nil; };
+    NSData *o = as(CFSTR("public.png"), nil);
+    if (o.length > w * (size_t)h * 0.9) { NSData *j = as(CFSTR("public.jpeg"), @{(id)kCGImageDestinationLossyCompressionQuality: @0.93}); if (j && j.length < o.length * 0.6) o = j; }
+    if (i) CGImageRelease(i);
+    CGDataProviderRelease(d); CGColorSpaceRelease(cs);
+    CVPixelBufferUnlockBaseAddress(latest, kCVPixelBufferLock_ReadOnly);
+    if (o) [self show:o in:f whole:NO at:ms];
+  }
+}
+// The tiles as rectangles, for the viewer: count, and x, y, width, height of each.
+- (NSData *)rects:(uint8_t *)o {
+  enum { MOST = 48 }; int at[MOST][4], n = 0;
+  for (int r = 0; r < rows && n <= MOST; r++) for (int c = 0; c < cols;) {
+    if (!o[r * cols + c]) { c++; continue; }
+    int w = 1; while (c + w < cols && o[r * cols + c + w]) w++;
+    int k = 0; while (k < n && !(at[k][0] == c && at[k][2] == w && at[k][1] + at[k][3] == r)) k++;   // (goes on from the row above)
+    if (k < n) at[k][3]++; else if (n == MOST) { n++; break; } else { at[n][0] = c; at[n][1] = r; at[n][2] = w; at[n++][3] = 1; }
+    c += w;
+  }
+  if (n > MOST) {   // many little places: the one rectangle around them
+    int a = cols, b = rows, c = 0, d = 0;
+    for (int i = 0; i < cols * rows; i++) if (o[i]) { a = MIN(a, i % cols); c = MAX(c, i % cols + 1); b = MIN(b, i / cols); d = MAX(d, i / cols + 1); }
+    for (int r = b; r < d; r++) memset(o + r * cols + a, 1, (size_t)(c - a));
+    at[0][0] = a; at[0][1] = b; at[0][2] = c - a; at[0][3] = d - b; n = 1;
+  }
+  uint8_t count = (uint8_t)n; NSMutableData *d = [NSMutableData dataWithBytes:&count length:1];
+  for (int k = 0; k < n; k++) { int x = at[k][0] * TILE, y = at[k][1] * TILE; uint16_t v[4] = {(uint16_t)x, (uint16_t)y, (uint16_t)(MIN(width, x + at[k][2] * TILE) - x), (uint16_t)(MIN(height, y + at[k][3] * TILE) - y)}; for (int i = 0; i < 4; i++) v[i] = CFSwapInt16HostToBig(v[i]); [d appendBytes:v length:8]; }
+  return d;
+}
+- (CGRect)around:(const uint8_t *)o {
+  CGRect r = CGRectNull;
+  for (int i = 0; i < cols * rows; i++) if (o[i]) r = CGRectUnion(r, CGRectMake(i % cols * TILE, i / cols * TILE, TILE, TILE));
+  return CGRectIntersection(r, CGRectMake(0, 0, width, height));
+}
+- (size_t)video:(CMSampleBufferRef)b at:(uint32_t)ms rects:(NSData *)where {
   CMBlockBufferRef data = CMSampleBufferGetDataBuffer(b);
   CMFormatDescriptionRef f = CMSampleBufferGetFormatDescription(b);
   if (!data || !f) return 0;
@@ -4824,7 +4952,7 @@ static BOOL greet(NSData *m, NSData *key) {
   if (CMBlockBufferCopyDataBytes(data, 0, total, p) != noErr) return 0;
   for (size_t i = 0; i + 4 <= total;) { uint32_t n; memcpy(&n, p + i, 4); n = CFSwapInt32BigToHost(n); memcpy(p + i, start, 4); i += 4 + (size_t)n; }
   uint16_t w = CFSwapInt16HostToBig((uint16_t)d.width), h = CFSwapInt16HostToBig((uint16_t)d.height);
-  [self parts:o kind:'V' flag:key at:ms more:^(NSMutableData *head) { [head appendBytes:&w length:2]; [head appendBytes:&h length:2]; }];
+  [self parts:o kind:'V' flag:key at:ms more:^(NSMutableData *head) { [head appendBytes:&w length:2]; [head appendBytes:&h length:2]; if (where && !(((uint8_t *)head.bytes)[1] & 4)) { ((uint8_t *)head.mutableBytes)[1] |= 8; [head appendData:where]; } }];
   return o.length;
 }
 - (void)parts:(NSData *)o kind:(uint8_t)kind flag:(BOOL)flag at:(uint32_t)ms more:(void (^)(NSMutableData *))more {
@@ -4841,8 +4969,7 @@ static BOOL greet(NSData *m, NSData *key) {
   @autoreleasepool {
     if (!ci) ci = [CIContext contextWithOptions:@{kCIContextCacheIntermediates: @NO}];
     CGRect all = CGRectMake(0, 0, width, height);
-    r = whole ? all : CGRectIntersection(CGRectIntegral(CGRectInset(r, -2, -2)), all);
-    if (CGRectIsEmpty(r)) r = all;
+    if (whole || CGRectIsEmpty(r)) r = all;
     CIImage *i = [CIImage imageWithCVPixelBuffer:latest];
     CGRect up = CGRectMake(r.origin.x, height - CGRectGetMaxY(r), r.size.width, r.size.height);
     i = [[i imageByCroppingToRect:up] imageByApplyingTransform:CGAffineTransformMakeTranslation(-up.origin.x, -up.origin.y)];
@@ -4851,13 +4978,16 @@ static BOOL greet(NSData *m, NSData *key) {
     NSData *j = [ci JPEGRepresentationOfImage:i colorSpace:cs options:@{(id)kCGImageDestinationLossyCompressionQuality: @(q)}];
     CGColorSpaceRelease(cs);
     frames++; lastSize = j.length;
-    if (!j) { dirty = YES; [self soon:0.05]; return; }
-    uint16_t v[6] = {(uint16_t)width, (uint16_t)height, (uint16_t)r.origin.x, (uint16_t)r.origin.y, (uint16_t)r.size.width, (uint16_t)r.size.height};
-    for (int n = 0; n < 6; n++) v[n] = CFSwapInt16HostToBig(v[n]);
-    NSData *where = [NSData dataWithBytes:v length:12];
-    [self parts:j kind:'P' flag:whole at:ms more:^(NSMutableData *head) { [head appendData:where]; }];
-    if (!fine) [self soon:0.35];
+    if (!j) { wantKey = YES; [self soon:0.05]; return; }
+    [self show:j in:r whole:whole at:ms];
+    if (!fine) [self soon:exact ? 0.15 : 0.35];
   }
+}
+- (void)show:(NSData *)j in:(CGRect)r whole:(BOOL)whole at:(uint32_t)ms {
+  uint16_t v[6] = {(uint16_t)width, (uint16_t)height, (uint16_t)r.origin.x, (uint16_t)r.origin.y, (uint16_t)r.size.width, (uint16_t)r.size.height};
+  for (int n = 0; n < 6; n++) v[n] = CFSwapInt16HostToBig(v[n]);
+  NSData *where = [NSData dataWithBytes:v length:12];
+  [self parts:j kind:'P' flag:whole at:ms more:^(NSMutableData *head) { [head appendData:where]; }];
 }
 
 // -- sound --
@@ -4883,7 +5013,7 @@ static OSStatus feed(AudioConverterRef c, UInt32 *n, AudioBufferList *io, AudioS
   double t = now();
   if (top > 0.00002f) quietSince = 0; else if (!quietSince) quietSince = t;
   if (quietSince && t - quietSince > 0.6) { fifo.length = 0; packets.length = 0; packetCount = 0; return; }   // silence isn't sent
-  if (sentCount > upTo + 40) return;   // (the way is full)
+  if (queued > upTo + 40) return;   // (the way is full)
   [fifo appendData:mix];
   while (fifo.length >= 960 * 8) {
     if (opus) {
@@ -5130,6 +5260,7 @@ int main(int argc, const char **argv) {
     if (![what isEqual:@"--view"] || argc < 3) return 64;
     NSData *key = [NSData dataWithContentsOfFile:@(argv[2])];
     if (key.length < 32) return 65;
+    screenKey = key;
     outQ = dispatch_queue_create("out", dispatch_queue_attr_make_with_qos_class(DISPATCH_QUEUE_SERIAL, QOS_CLASS_USER_INTERACTIVE, 0));
     signal(SIGPIPE, SIG_IGN);
     [NSApplication sharedApplication];
@@ -5570,8 +5701,8 @@ def screen_on(cfg_path):
     log('')
     log('   YOUR SCREEN KEY:   %s' % key)
     log('')
-    log('each device asks for it once. It keeps everyone else out, the server in between too: type it nowhere else, and send it to nobody.')
-    log('(--screen key shows it again. --screen new-key makes another one, and then every device has to type that.)')
+    log('the first device you use asks for it once. Your other devices, signed in to the same account, then need only your PIN (screen share off in the console stops that). Type it nowhere else, and send it to nobody.')
+    log('(--screen key shows it again. --screen new-key makes another one: no device gets in until one of them was given that.)')
     log('from now on this Mac stays awake while it’s plugged in, so you can reach it; its screen may still go off and lock')
     return 0
 

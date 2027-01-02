@@ -24,10 +24,22 @@ function screenWire() {
     const from = await S.importKey('raw', enc.encode(k), 'PBKDF2', false, ['deriveBits']);
     return hkey(await S.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt: enc.encode('saints-screen key 1'), iterations: 210000 }, from, 256));
   }
+  // The Mac's key for the owner's other devices: locked here with the PIN, so their account can keep it (web/screen.js).
+  // open(): the key, as keyOf gives it, or null when that box isn't there or has another PIN. lock(bytes): a box.
+  async function lockbox(pin, about, box) {
+    const from64 = (t) => Uint8Array.from(atob(t), (c) => c.charCodeAt(0)), to64 = (u) => btoa(String.fromCharCode(...u));
+    const m = /^1\.([A-Za-z0-9+/]{24})\.([A-Za-z0-9+/]{16})\.([A-Za-z0-9+/]{64})$/.exec(box || ''), salt = m ? from64(m[1]) : crypto.getRandomValues(new Uint8Array(18));
+    const from = await S.importKey('raw', enc.encode(String(pin)), 'PBKDF2', false, ['deriveKey']), how = (iv) => ({ name: 'AES-GCM', iv, additionalData: enc.encode('saints-screen copy 1|' + about) });
+    const key = await S.deriveKey({ name: 'PBKDF2', hash: 'SHA-256', salt: join(enc.encode('saints-screen copy 1|'), salt), iterations: 600000 }, from, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+    return {
+      open: async () => { if (!m) return null; try { return await hkey(await S.decrypt(how(from64(m[2])), key, from64(m[3]))); } catch (e) { return null; } },
+      lock: async (raw) => { const iv = crypto.getRandomValues(new Uint8Array(12)); return ['1', to64(salt), to64(iv), to64(new Uint8Array(await S.encrypt(how(iv), key, raw)))].join('.'); }
+    };
+  }
   // got(): how many of the Mac's messages have been opened (the viewer says so, and the Mac sends as fast as that).
-  // on: open(), said(json), video({key, at, w, h, data}), picture({whole, at, w, h, x, y, rw, rh, data}), sound({opus, packets}), bad(why)
+  // on: open(), said(json), video({key, at, w, h, data, rects}) (rects: what it's for, [x, y, w, h] each; none: all of it), picture({whole, at, w, h, x, y, rw, rh, data}), sound({opus, packets}), bad(why)
   function link(key, send, on) {
-    let pair = null, mine = null, k = null, out = 0, came = 0, got = 0, dead = false, turn = Promise.resolve(), outTurn = Promise.resolve(), part = null;
+    let pair = null, mine = null, k = null, out = 0, came = 0, got = 0, dead = false, turn = Promise.resolve(), outTurn = Promise.resolve(), part = null, rects = null;
     const fail = (why) => { if (!dead) { dead = true; on.bad(why); } };
     const ctr = (count) => { const iv = new Uint8Array(16); new DataView(iv.buffer).setBigUint64(0, BigInt(count)); return { name: 'AES-CTR', counter: iv, length: 64 }; };
     async function hello() {
@@ -58,13 +70,13 @@ function screenWire() {
         on.sound({ opus: p[1] === 1, packets }); return;
       }
       if (kind !== 86 && kind !== 80) return;                                                       // V, P: a picture, whole or in parts
-      const flags = p[1], head = kind === 86 ? 10 : 18, data = p.subarray(head);
-      if (!(flags & 4)) part = []; else if (!part) return;
+      const flags = p[1], some = kind === 86 && flags & 8 ? p[10] : 0, head = kind === 86 ? (flags & 8 ? 11 + 8 * some : 10) : 18, data = p.subarray(head);
+      if (!(flags & 4)) { part = []; rects = flags & 8 ? Array.from({ length: some }, (_, i) => [0, 2, 4, 6].map((n) => v.getUint16(11 + 8 * i + n))) : null; } else if (!part) return;
       part.push(data);
       if (flags & 2) return;
       const o = { at: v.getUint32(2), w: v.getUint16(6), h: v.getUint16(8), data: part.length === 1 ? data : join(...part) };
       part = null;
-      if (kind === 86) on.video({ key: !!(flags & 1), ...o });
+      if (kind === 86) on.video({ key: !!(flags & 1), rects, ...o });
       else on.picture({ whole: !!(flags & 1), x: v.getUint16(10), y: v.getUint16(12), rw: v.getUint16(14), rh: v.getUint16(16), ...o });
     }
     // Every message in the order it came. Checking and decrypting start at once, side by side.
@@ -141,7 +153,7 @@ function screenWire() {
     for (let i = 0; i < w.length; i += 8) { const b = w.slice(i, i + 8).reduce((v, x) => v * 2 + x, 0); if (zeros >= 2 && b <= 3) { o.push(3); zeros = 0; } o.push(b); zeros = b ? 0 : zeros + 1; }
     return new Uint8Array(o);
   }
-  return { clean, keyOf, link, promptly, codec };
+  return { clean, keyOf, lockbox, link, promptly, codec };
 }
 /* screenwire:end */
 

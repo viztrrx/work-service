@@ -5,6 +5,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import zlib from 'node:zlib';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
@@ -40,11 +41,12 @@ export function macEnd(key, send, on) {
     },
     tell: (o) => seal(Buffer.concat([Buffer.from('J'), Buffer.from(JSON.stringify(o))])),
     // A picture, in parts of `part` bytes at most.
-    show(kind, data, { key, at, w, h, rect }, part = 512 * 1024) {
+    show(kind, data, { key, at, w, h, rect, rects }, part = 512 * 1024) {
       for (let i = 0; i < data.length; i += part) {
         const head = Buffer.alloc(kind === 'V' ? 10 : 18); head.write(kind); head[1] = (key ? 1 : 0) | (i + part < data.length ? 2 : 0) | (i ? 4 : 0);
         head.writeUInt32BE(at, 2); head.writeUInt16BE(w, 6); head.writeUInt16BE(h, 8); if (rect) rect.forEach((v, j) => head.writeUInt16BE(v, 10 + 2 * j));
-        seal(Buffer.concat([head, data.subarray(i, i + part)]));
+        const where = kind === 'V' && rects && !i ? Buffer.alloc(1 + 8 * rects.length) : null; if (where) { head[1] |= 8; where[0] = rects.length; rects.flat().forEach((v, j) => where.writeUInt16BE(v, 1 + 2 * j)); }
+        seal(Buffer.concat([head, ...(where ? [where] : []), data.subarray(i, i + part)]));
       }
     },
     sound: (packets, opus) => seal(Buffer.concat([Buffer.from('A'), Buffer.from([opus ? 1 : 2]), ...packets.flatMap((p) => { const n = Buffer.alloc(2); n.writeUInt16BE(p.length); return [n, p]; })])),
@@ -52,6 +54,13 @@ export function macEnd(key, send, on) {
   };
 }
 export const keyBin = (text) => crypto.pbkdf2Sync(text.replace(/-/g, ''), 'saints-screen key 1', 210000, 32, 'sha256');
+
+// A PNG of one colour.
+export function plain(w, h, rgb) {
+  const chunk = (t, d) => { const b = Buffer.alloc(12 + d.length); b.writeUInt32BE(d.length); b.write(t, 4); d.copy(b, 8); b.writeUInt32BE(zlib.crc32(b.subarray(4, 8 + d.length)) >>> 0, 8 + d.length); return b; }, size = Buffer.from([0, 0, 0, 0, 0, 0, 0, 0, 8, 2, 0, 0, 0]);
+  size.writeUInt32BE(w); size.writeUInt32BE(h, 4);
+  return Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 13, 10, 26, 10]), chunk('IHDR', size), chunk('IDAT', zlib.deflateSync(Buffer.concat(Array.from({ length: h }, () => Buffer.concat([Buffer.from([0]), Buffer.concat(Array(w).fill(Buffer.from(rgb)))]))))), chunk('IEND', Buffer.alloc(0))]);
+}
 
 // Moving pictures, made once: [{key, data}] of H.264 as the Mac's encoder gives it, or JPEGs.
 export function clip(folder, name, w, h, fps, n, jpeg, picture) {   // (picture: a still one from a file instead)
@@ -70,8 +79,10 @@ function view(keyFile, folder) {
   const end = (code) => { setTimeout(() => process.exit(code), 60); };
   const bye = (code) => end(unlocked && !state().locked ? code : 0);
   const heard = (o) => fs.appendFileSync(file('heard.jsonl'), JSON.stringify(o) + '\n');
-  const M = macEnd(fs.readFileSync(keyFile), (d) => write(0, d), { end: () => end(0), said: (m) => {
+  const secret = fs.readFileSync(keyFile); let piece = 0;
+  const M = macEnd(secret, (d) => write(0, d), { end: () => end(0), said: (m) => {
     if (m.do !== 'ping') heard(m);
+    if (m.do === 'share') { M.tell({ t: 'share', k: secret.toString('base64') }); return; }
     if (m.do === 'ping') { M.tell({ t: 'pong', n: m.n, fps: want.fps, rate, enc: 1 }); return; }
     if (m.do === 'bye') { bye(11); return; }
     if (m.hidden != null) { hidden = !!m.hidden; return; }
@@ -97,7 +108,10 @@ function view(keyFile, folder) {
     if (now < next || M.sent() >= upTo || !state().screen || state().still || hidden) return;
     next = Math.max(now - 4, next + 1000 / Math.min(want.fps, state().hz || 120));
     const f = clipNow[i % clipNow.length]; i++; at = Math.round(now - t0);
-    M.show(want.codec === 'h264' ? 'V' : 'P', f.data, { key: f.key || want.codec !== 'h264', at, w: f.w, h: f.h, rect: want.codec === 'h264' ? null : [0, 0, f.w, f.h] });
+    // state.mix: the left half is video; on the right a piece as it is, another colour each time, right after a video picture
+    const mix = state().mix && want.exact && want.codec === 'h264' && !f.key ? [[0, 0, f.w / 2, f.h - 64], [0, f.h - 64, f.w / 2, 64]] : null;
+    M.show(want.codec === 'h264' ? 'V' : 'P', f.data, { key: f.key || want.codec !== 'h264', at, w: f.w, h: f.h, rect: want.codec === 'h264' ? null : [0, 0, f.w, f.h], rects: mix });
+    if (mix && i % 10 === 0) { piece = (piece + 1) % 4; M.show('P', plain(256, 64, [200, 30 + piece, 90]), { at, w: f.w, h: f.h, rect: [f.w - 256, 64 * piece, 256, 64] }); }
     if (want.sound && now - sound > 40) { sound = now; const p = Buffer.alloc(960); for (let n = 0; n < 480; n++) p.writeInt16LE(Math.round(6000 * Math.sin(n / 480 * 2 * Math.PI * 8)), 2 * n); M.sound([p, p], false); }
   }, 2);
   process.on('SIGTERM', () => { if (M.open()) M.tell({ t: 'end', why: 'elsewhere' }); bye(10); });

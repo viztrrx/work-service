@@ -438,25 +438,35 @@ export async function termApi(req, env, url, o) {
       const d = await r.json().catch(() => ({ ok: false, error: 'The computer’s answer was garbled.' }));
       return json({ ...d, agent: publicAgent(rec, online) }, r.status);
     }
+    // The Mac's screen key for the owner's other devices (web/screen.js): kept by a device that has it, or turned off and on.
+    const pinMark = () => sha256('screen-copy|' + o.session.pin), copies = async (d) => (await hub(env, me).fetch('https://hub/screen-copy', { method: 'POST', body: JSON.stringify(d) })).json().catch(() => ({}));
+    if (path === '/term/screen-copy' && req.method === 'POST') {
+      if (!o.owner || !o.session) return json({ ok: false, ownerOnly: true, error: 'The screen is only for the owner, signed in with the PIN.' }, 403);
+      const { rec } = await pick(b.agent);
+      const r = await copies({ agent: rec.id, ...(typeof b.share === 'boolean' ? { share: b.share } : { box: String(b.box || '-').slice(0, 200), pass: String(b.pass || '').slice(0, 100), sid: o.session.sid, pin: await pinMark() }) });
+      if (r.ok) await audit(typeof b.share !== 'boolean' ? 'term_screen_copy' : b.share ? 'term_screen_share_on' : 'term_screen_share_off', rec.name, { agent: rec.id });
+      return json({ ok: !!r.ok }, r.ok ? 200 : 409);
+    }
     // A way to the Mac's screen: the owner, with a session, and with the PIN typed just now (or the pass of a visit that broke off).
     if (path === '/term/screen-ticket' && req.method === 'POST') {
       if (!o.owner || !o.session) return json({ ok: false, ownerOnly: true, error: 'The screen is only for the owner, signed in with the PIN.' }, 403);
       const { rec, online } = await pick(b.agent);
       if (!isMac(rec, online)) return json({ ok: false, need: 'mac', error: 'Only a Mac’s screen can be shown.' }, 409);
       const desk = async (d) => (await (await hub(env, me).fetch('https://hub/screen-pass', { method: 'POST', body: JSON.stringify({ agent: rec.id, sid: o.session.sid, ...d }) })).json().catch(() => ({}))).pass || '';
-      let pass = '';
+      let pass = '', copy;
       if (b.pass) {
         pass = await desk({ pass: String(b.pass).slice(0, 100) });
         if (!pass) return json({ ok: false, pin: true, error: 'Type your PIN again.' }, 401);
       } else {
         const no = await o.checkPin(b); if (no) return no;
         pass = await desk({ until: Date.now() + PASS_MS });
+        copy = await copies({ agent: rec.id, pin: await pinMark() });
       }
-      if (!online) return json({ ok: false, offline: true, pass, error: rec.name + ' isn’t connected: it’s off, asleep, or its agent isn’t running.' }, 409);
+      if (!online) return json({ ok: false, offline: true, pass, copy, error: rec.name + ' isn’t connected: it’s off, asleep, or its agent isn’t running.' }, 409);
       if (!atLeast(online.info && online.info.v, SCREEN_AGENT)) return json({ ok: false, old: true, need: 'setup', error: screenOld(rec, url.origin) }, 409);
       const ticket = await makeTicket(env, me, rec.id, Date.now(), 'screen', o.session.v);
       if (!ticket) return json({ ok: false, error: 'The Worker has no ADMIN_TOKEN, which signs tickets.' }, 503);
-      return json({ ok: true, ticket, pass, ws: url.origin.replace(/^http/, 'ws') + '/term/screen', agent: publicAgent(rec, online) });
+      return json({ ok: true, ticket, pass, copy, ws: url.origin.replace(/^http/, 'ws') + '/term/screen', agent: publicAgent(rec, online) });
     }
     if (path === '/term/screen-leave' && req.method === 'POST') {   // closed by hand: the pass is over too
       if (!o.owner || !o.session) return json({ ok: false }, 403);
@@ -576,7 +586,7 @@ export class TermHub {
   static log = null;   // (env, entry): the Audit log, from worker.js
   constructor(ctx, env) {
     this.ctx = ctx; this.env = env; this.asks = new Map(); this.wispLogged = new Map(); this.link = new WispLink(ctx);
-    this.screen = new ScreenLink(ctx, env, TermHub.log); this.desk = new ScreenDesk(ctx, (agent, id) => screenLink(env, agent, id));
+    this.screen = new ScreenLink(ctx, env, TermHub.log); this.desk = new ScreenDesk(ctx, (agent, id) => screenLink(env, agent, id), env);
     try { ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('{"t":"ping"}', '{"t":"pong"}')); } catch (e) { /* older runtime */ }
   }
   sockets(tag) { try { return this.ctx.getWebSockets(tag); } catch (e) { return []; } }
@@ -621,6 +631,11 @@ export class TermHub {
       const { agent, id } = await req.json().catch(() => ({})), ws = this.agentSocket(agent);
       if (ws) await this.desk.open(agent, id);
       return Response.json({ ok: !!ws && this.send(ws, { t: 'screen-open', id }) });
+    }
+    if (u.pathname === '/screen-copy') {   // the key for the owner's other devices, locked with the PIN
+      const { agent, pin, sid, pass, box, share } = await req.json().catch(() => ({}));
+      if (share != null) { await this.desk.share(agent, share === true); return Response.json({ ok: true }); }
+      return Response.json(box ? { ok: await this.desk.keep(agent, sid, pass, pin, String(box)) } : await this.desk.copy(agent, pin));
     }
     if (u.pathname === '/screen-leave') { const { pass, sid } = await req.json().catch(() => ({})); await this.desk.leave(pass, sid); return Response.json({ ok: true }); }
     if (u.pathname === '/status') {

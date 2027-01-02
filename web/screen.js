@@ -6,10 +6,15 @@
 //
 // What goes through here is encrypted between the Mac and the viewer, with keys
 // made for each visit and proved with the "screen key", which is made on the Mac
-// and typed into a device once. This Worker never has it. So whoever had this
-// Worker, the owner's password and the PIN could still not look, press or listen
-// along; the worst they could do is not pass something on. What is checked here
-// keeps everyone else away from the Mac's door in the first place:
+// and typed into one device. So that the owner's other devices needn't be given it,
+// a device that has it leaves a copy here, locked with the PIN (lockbox in
+// web/screenwire.js). That copy is locked once more with this Worker's own secret,
+// goes only to the owner's session right after the right PIN, and is thrown away when
+// the PIN changes. The Worker never sees the key itself; but a short PIN can be
+// guessed by someone who has both this Worker's secrets and its storage. Who wants
+// that closed too turns it off (screen share off): then the key is on the Mac and the
+// devices it was typed into, and nowhere else. What is checked here keeps everyone
+// else away from the Mac's door in the first place:
 //
 //   1. a signed-in session of the owner's, from the web app or the file (worker.js)
 //   2. the PIN, each time, with the sign-in's own limits and locks. A connection
@@ -52,12 +57,18 @@ export async function stillOwner(env, user, v) {
 export const screenTicket = (req) => { const p = (req.headers.get('Sec-WebSocket-Protocol') || '').split(',').map((x) => x.trim()); return p[0] === SCREEN_PROTO && p.length === 2 ? p[1] : ''; };
 
 const OTHER = { cl: 'ag', ag: 'cl' };
+const un64 = (s) => Uint8Array.from(atob(String(s).replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0));
+const BOX = /^1\.[A-Za-z0-9+/]{24}\.[A-Za-z0-9+/]{16}\.[A-Za-z0-9+/]{64}$/;
+async function copyKey(env) {
+  const src = (env && (env.ADMIN_TOKEN || env.TERM_SECRET)) || ''; if (!src) return null;
+  return crypto.subtle.importKey('raw', await crypto.subtle.digest('SHA-256', new TextEncoder().encode('gpa-screen-copy-v1|' + src)), 'AES-GCM', false, ['encrypt', 'decrypt']);
+}
 const b64 = (u8) => btoa(String.fromCharCode(...u8)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 const hash = async (s) => b64(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode('screen-pass|' + s))));
 
-// The hub's part (web/term.js): which visit is open, and the pass for coming back.
+// The hub's part (web/term.js): which visit is open, the pass for coming back, and the locked copy of the key.
 export class ScreenDesk {
-  constructor(ctx, link) { this.ctx = ctx; this.link = link; }
+  constructor(ctx, link, env) { this.ctx = ctx; this.link = link; this.env = env; }
   async pass(agent, sid, until) {
     const token = b64(crypto.getRandomValues(new Uint8Array(32)));
     await this.ctx.storage.put('screenpass', { hash: await hash(token), agent, sid, until });
@@ -70,6 +81,25 @@ export class ScreenDesk {
     if (!p || p.until < Date.now() || p.agent !== agent || p.sid !== sid || (await hash(String(token))) !== p.hash) return '';
     return this.pass(agent, sid, p.until);
   }
+  // The copy for the owner's other devices. pin: a mark of the account's PIN; with another one the copy is worth nothing.
+  async copy(agent, pin) {
+    const at = 'screencopy:' + agent, c = await this.ctx.storage.get(at);
+    if (!c) return {};
+    if (c.off) return { off: true };
+    const k = await copyKey(this.env);
+    if (k && c.pin === pin) try { return { box: new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: un64(c.iv), additionalData: new TextEncoder().encode(agent) }, k, un64(c.box))) }; } catch (e) { /* the Worker has another secret now */ }
+    await this.ctx.storage.delete(at);
+    return {};
+  }
+  // From a visit that's open, so from someone who typed the PIN: by its pass, which this doesn't use up.
+  async keep(agent, sid, token, pin, box) {
+    const p = await this.ctx.storage.get('screenpass'), at = 'screencopy:' + agent, was = await this.ctx.storage.get(at), k = await copyKey(this.env);
+    if (!k || !BOX.test(box) || (was && was.off) || !p || p.until < Date.now() || p.agent !== agent || p.sid !== sid || (await hash(String(token))) !== p.hash) return false;
+    const iv = crypto.getRandomValues(new Uint8Array(12));
+    await this.ctx.storage.put(at, { pin, iv: b64(iv), box: b64(new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv, additionalData: new TextEncoder().encode(agent) }, k, new TextEncoder().encode(box)))) });
+    return true;
+  }
+  async share(agent, on) { if (on) { const c = await this.ctx.storage.get('screencopy:' + agent); if (c && c.off) await this.ctx.storage.delete('screencopy:' + agent); } else await this.ctx.storage.put('screencopy:' + agent, { off: true }); }
   async open(agent, id) {
     const was = await this.ctx.storage.get('screen');
     await this.ctx.storage.put('screen', { agent, id });
@@ -83,7 +113,7 @@ export class ScreenDesk {
   }
   async drop(agent) {   // the computer was removed, or the owner closed the visit
     const was = await this.ctx.storage.get('screen');
-    await this.ctx.storage.delete(['screenpass', 'screen']);
+    await this.ctx.storage.delete(['screenpass', 'screen', ...(agent ? ['screencopy:' + agent] : [])]);
     if (was && (!agent || was.agent === agent)) await this.close(was, 4001, 'removed');
   }
 }

@@ -34922,10 +34922,22 @@ function screenWire() {
     const from = await S.importKey('raw', enc.encode(k), 'PBKDF2', false, ['deriveBits']);
     return hkey(await S.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt: enc.encode('saints-screen key 1'), iterations: 210000 }, from, 256));
   }
+  // The Mac's key for the owner's other devices: locked here with the PIN, so their account can keep it (web/screen.js).
+  // open(): the key, as keyOf gives it, or null when that box isn't there or has another PIN. lock(bytes): a box.
+  async function lockbox(pin, about, box) {
+    const from64 = (t) => Uint8Array.from(atob(t), (c) => c.charCodeAt(0)), to64 = (u) => btoa(String.fromCharCode(...u));
+    const m = /^1\.([A-Za-z0-9+/]{24})\.([A-Za-z0-9+/]{16})\.([A-Za-z0-9+/]{64})$/.exec(box || ''), salt = m ? from64(m[1]) : crypto.getRandomValues(new Uint8Array(18));
+    const from = await S.importKey('raw', enc.encode(String(pin)), 'PBKDF2', false, ['deriveKey']), how = (iv) => ({ name: 'AES-GCM', iv, additionalData: enc.encode('saints-screen copy 1|' + about) });
+    const key = await S.deriveKey({ name: 'PBKDF2', hash: 'SHA-256', salt: join(enc.encode('saints-screen copy 1|'), salt), iterations: 600000 }, from, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+    return {
+      open: async () => { if (!m) return null; try { return await hkey(await S.decrypt(how(from64(m[2])), key, from64(m[3]))); } catch (e) { return null; } },
+      lock: async (raw) => { const iv = crypto.getRandomValues(new Uint8Array(12)); return ['1', to64(salt), to64(iv), to64(new Uint8Array(await S.encrypt(how(iv), key, raw)))].join('.'); }
+    };
+  }
   // got(): how many of the Mac's messages have been opened (the viewer says so, and the Mac sends as fast as that).
-  // on: open(), said(json), video({key, at, w, h, data}), picture({whole, at, w, h, x, y, rw, rh, data}), sound({opus, packets}), bad(why)
+  // on: open(), said(json), video({key, at, w, h, data, rects}) (rects: what it's for, [x, y, w, h] each; none: all of it), picture({whole, at, w, h, x, y, rw, rh, data}), sound({opus, packets}), bad(why)
   function link(key, send, on) {
-    let pair = null, mine = null, k = null, out = 0, came = 0, got = 0, dead = false, turn = Promise.resolve(), outTurn = Promise.resolve(), part = null;
+    let pair = null, mine = null, k = null, out = 0, came = 0, got = 0, dead = false, turn = Promise.resolve(), outTurn = Promise.resolve(), part = null, rects = null;
     const fail = (why) => { if (!dead) { dead = true; on.bad(why); } };
     const ctr = (count) => { const iv = new Uint8Array(16); new DataView(iv.buffer).setBigUint64(0, BigInt(count)); return { name: 'AES-CTR', counter: iv, length: 64 }; };
     async function hello() {
@@ -34956,13 +34968,13 @@ function screenWire() {
         on.sound({ opus: p[1] === 1, packets }); return;
       }
       if (kind !== 86 && kind !== 80) return;                                                       // V, P: a picture, whole or in parts
-      const flags = p[1], head = kind === 86 ? 10 : 18, data = p.subarray(head);
-      if (!(flags & 4)) part = []; else if (!part) return;
+      const flags = p[1], some = kind === 86 && flags & 8 ? p[10] : 0, head = kind === 86 ? (flags & 8 ? 11 + 8 * some : 10) : 18, data = p.subarray(head);
+      if (!(flags & 4)) { part = []; rects = flags & 8 ? Array.from({ length: some }, (_, i) => [0, 2, 4, 6].map((n) => v.getUint16(11 + 8 * i + n))) : null; } else if (!part) return;
       part.push(data);
       if (flags & 2) return;
       const o = { at: v.getUint32(2), w: v.getUint16(6), h: v.getUint16(8), data: part.length === 1 ? data : join(...part) };
       part = null;
-      if (kind === 86) on.video({ key: !!(flags & 1), ...o });
+      if (kind === 86) on.video({ key: !!(flags & 1), rects, ...o });
       else on.picture({ whole: !!(flags & 1), x: v.getUint16(10), y: v.getUint16(12), rw: v.getUint16(14), rh: v.getUint16(16), ...o });
     }
     // Every message in the order it came. Checking and decrypting start at once, side by side.
@@ -35039,7 +35051,7 @@ function screenWire() {
     for (let i = 0; i < w.length; i += 8) { const b = w.slice(i, i + 8).reduce((v, x) => v * 2 + x, 0); if (zeros >= 2 && b <= 3) { o.push(3); zeros = 0; } o.push(b); zeros = b ? 0 : zeros + 1; }
     return new Uint8Array(o);
   }
-  return { clean, keyOf, link, promptly, codec };
+  return { clean, keyOf, lockbox, link, promptly, codec };
 }
 /* screenwire:end */
   // ---- vt (copy of web/vt.js; tests/vt.test.mjs keeps them the same) ----
@@ -36805,16 +36817,17 @@ function screenWire() {
       await tmOpen(a.id, r.cmd, io);
     }
     // ---- Your Mac's screen: seen and used from here (the owner only) ----
-    // "screen", "screen mini"
+    // "screen", "screen mini", "screen forget", "screen share off"
     // The Mac sends its screen as video (agent/screen/saints-screen.m, in an app of its
     // own on the Mac), the Worker passes it on (web/screen.js). Between the Mac and this
-    // page everything is encrypted with the "screen key", which is typed here once and
-    // which the Worker never has. It takes the PIN each time. Nothing of it is kept but
-    // that key, as one the browser can use and can't read out.
+    // page everything is encrypted with the "screen key", which is typed into one device
+    // and reaches the owner's others locked with their PIN ("screen share off" stops that).
+    // It takes the PIN each time. Nothing of it is kept but that key, as one the browser
+    // can use and can't read out.
     const scWire = screenWire();
     const SC_MIN_FPS = [120, 60, 30];
     const sc = { on: false, el: null, mac: null, gen: 0, wait: 0, ws: null, link: null, pass: '', key: null, ready: null, dec: null, live: false };
-    const SC_LOOK = { auto: ['Automatic', 2560, 1600, 400], sharp: ['Sharpest', 3840, 2400, 800], saver: ['Data saver', 1280, 800, 25] };   // the most pixels, and the most in 100 kbit/s
+    const SC_LOOK = { auto: ['Automatic', 3840, 2400, 600], sharp: ['Sharpest', 3840, 2400, 800], saver: ['Data saver', 1280, 800, 25] };   // the most pixels, and the most in 100 kbit/s
     const scApple = /Mac|iPhone|iPad|iPod/.test(navigator.platform || '') || /Mac OS X|iPhone|iPad/.test(navigator.userAgent);
     const SC_ICON = {
       mouse: gpsSvg('<path d="M6 4l12 7-5.2 1.6L10 18z"/>'), keys: gpsSvg('<rect x="3" y="6.5" width="18" height="11" rx="2"/><path d="M6.5 10h.1M10 10h.1M13.5 10h.1M17 10h.1M8 14h8"/>'), cmd: gpsSvg('<path d="M9 9h6v6H9zM9 9H6.8A2.3 2.3 0 1 1 9 6.7zM15 9V6.700a2.300 2.3 0 1 1 2.2 2.300zM15 15h2.200a2.300 2.3 0 1 1-2.2 2.300zM9 15v2.300A2.300 2.3 0 1 1 6.8 15z"/>'),
@@ -36829,11 +36842,15 @@ function screenWire() {
     const scSaved = () => { try { return JSON.parse(localStorage.getItem('saintsScreen') || '{}') || {}; } catch (e) { return {}; } };
 
     async function screen(args, io) {
-      const name = bare(args).replace(/^forget\b\s*/i, ''), forget = /^forget\b/i.test(bare(args));
+      const share = /^share\s+(on|off)\b\s*/i.exec(bare(args)), forget = /^forget\b/i.test(bare(args)), name = bare(args).replace(share ? share[0] : /^forget\b\s*/i, '');
       const list = await computers(io, true), macs = list.filter((a) => !a.cloud && /^(macOS|Darwin)/i.test((a.info && a.info.os) || a.os || '')), named = name ? macs.filter((a) => a.name.toLowerCase() === name.toLowerCase()) : macs;
       if (!macs.length) no('This shows the screen of a Mac of yours, and none is paired. pair adds it.');
       if (!named.length) no('No Mac here is called “' + name + '”: ' + macs.map((a) => a.name).join(', ') + '.');
-      if (forget) { for (const a of named) await scKeep(a.id, null); io.line('This device no longer has the screen key of ' + named.map((a) => a.name).join(', ') + '. It asks for it the next time.', 'good'); return; }
+      if (forget) { for (const a of named) await scKeep(a.id, null); io.line('This device no longer has the screen key of ' + named.map((a) => a.name).join(', ') + '. With your PIN it can get it from your account again, unless screen share is off.', 'good'); return; }
+      if (share) {
+        const on = /on/i.test(share[1]); for (const a of named) await api('/term/screen-copy', { agent: a.id, share: on });
+        io.line(on ? 'The next time you open the screen on a device that has the key, your other devices get it too: they need only your PIN.' : 'The copy of the key in your account is gone. A new device has to be given the screen key itself now. (Devices that have it keep it. To shut them out: python3 ~/.saints-agent/saints-agent.py --screen new-key, on the Mac.)', 'good'); return;
+      }
       const on = named.filter((a) => a.online);
       if (!on.length) no(named[0].name + ' isn’t connected: it’s off, asleep, or its agent isn’t running.');
       let first = null;
@@ -36848,7 +36865,7 @@ function screenWire() {
       const cmd = x.need === 'off' ? 'python3 ~/.saints-agent/saints-agent.py --screen on' : scSetup(), user = st.user, until = Date.now() + 20 * 60000;
       io.line(x.need === 'setup' ? 'The screen isn’t set up on ' + x.a.name + ' yet. Do this once, at the Mac itself, in its Terminal:' : x.why, 'hi');
       io.line(cmd, 'code');
-      io.line('It makes a small app on the Mac, “Saints Screen”, and asks you for two switches there: Screen Recording (to see) and Accessibility (mouse and keyboard). Only you can press those. Then it shows a screen key: type it here the first time. The Mac shows a red dot in its menu bar whenever someone is looking.', 'dim');
+      io.line('It makes a small app on the Mac, “Saints Screen”, and asks you for two switches there: Screen Recording (to see) and Accessibility (mouse and keyboard). Only you can press those. Then it shows a screen key: type it here the first time. Your other devices need only your PIN after that. The Mac shows a red dot in its menu bar whenever someone is looking.', 'dim');
       io.acts([['Copy the command', () => tmCopy(cmd).then((ok) => showToast(ok ? 'Copied.' : 'The browser didn’t allow copying.'))]]);
       io.line('Waiting for it…', 'dim');
       clearInterval(sc.wait);
@@ -36909,7 +36926,7 @@ function screenWire() {
     async function scOpen(mac, state) {
       scClose(); clearInterval(sc.wait);
       if (!window.isSecureContext || !crypto.subtle) no('This browser doesn’t allow encryption here. Chrome, Edge and Safari do, in the web app and in the downloaded file.');
-      sc.on = true; sc.mac = mac; sc.gen++; sc.pass = ''; scMake();
+      sc.on = true; sc.mac = mac; sc.gen++; sc.pass = ''; sc.line = []; scMake();
       const gen = sc.gen;
       sc.locked = !!(state && state.locked);
       sc.key = await scKept(mac.id);
@@ -36937,20 +36954,49 @@ function screenWire() {
         try {
           const r = await api('/term/screen-ticket', { agent: sc.mac.id, verifier: await serverVerifier(st.user, pin), device: scDevice() }, 30000);
           if (gen !== sc.gen || !sc.on) return;
-          sc.pass = r.pass; sc.ticket = r;
+          sc.pass = r.pass; await scCopy(pin, r.copy);
+          if (gen !== sc.gen || !sc.on) return;
           if (sc.key) scGo(r); else scKeyAsk();
-        } catch (e) { if (gen === sc.gen && sc.on) { const d = e.data || {}; if (d.pass) { sc.pass = d.pass; scLost(d.error); } else scBusy(false, (d.error && typeof d.error === 'string' && d.error) || e.message); } }
+        } catch (e) { if (gen === sc.gen && sc.on) { const d = e.data || {}; if (d.pass) { sc.pass = d.pass; await scCopy(pin, d.copy); if (gen === sc.gen && sc.on) scLost(d.error); } else scBusy(false, (d.error && typeof d.error === 'string' && d.error) || e.message); } }
       } });
+    }
+    // The key for the owner's other devices. Their account keeps it, locked with the PIN that was just typed (lockbox), so a
+    // device without it opens that one. A device that has it, when there's no copy yet, asks the Mac for it once the line is
+    // sealed (scShare): what is kept here can't be read out. sc.copy: 'has', 'none' (to be made), 'off'.
+    async function scCopy(pin, c) {
+      c = c || {}; sc.copy = c.off ? 'off' : c.box ? 'has' : 'none'; sc.tried = !c.box;
+      sc.box = c.off ? null : scWire.lockbox(pin, String(st.user).toLowerCase() + '|' + sc.mac.id, c.box); if (sc.box) sc.box.catch(() => {});
+      if (!sc.key) await scOpenCopy();
+    }
+    async function scOpenCopy() {
+      if (sc.tried || !sc.box) return;
+      const gen = sc.gen; sc.tried = true; let k = null; try { k = await (await sc.box).open(); } catch (e) { /* no key then */ }
+      if (gen !== sc.gen) return;
+      if (k) { sc.key = k; sc.keep = true; } else sc.copy = 'none';
+    }
+    function scShare() {
+      const v = String((sc.mac.info && sc.mac.info.v) || '').split('.').map(Number);
+      if (!(v[0] > 1 || v[1] >= 8)) { if (!sc.hinted && sc.ready.control) { sc.hinted = true; scSay('There’s an update for ' + sc.mac.name + ': a sharper picture, and no screen key on your other devices. Run this once in its Terminal.', 'Copy the command', () => tmCopy(scSetup()).then((ok) => showToast(ok ? 'Copied.' : 'The browser didn’t allow copying.'))); } return; }
+      if (sc.copy === 'none' && sc.box) { sc.copy = 'asked'; scTell({ do: 'share' }); } else if (sc.copy !== 'asked') sc.box = null;
+    }
+    async function scShared(m) {
+      const box = sc.box, pass = sc.pass; sc.box = null; if (sc.copy !== 'asked' || !box) return;
+      try {
+        const raw = Uint8Array.from(atob(m.k), (c) => c.charCodeAt(0)); if (raw.length !== 32) return;
+        const o = await (await box).lock(raw); raw.fill(0);
+        await api('/term/screen-copy', { agent: sc.mac.id, box: o, pass }); sc.copy = 'has';
+        scSay('Your other devices don’t need the screen key any more: signed in to this account, your PIN is enough.');
+      } catch (e) { console.warn('screen', e); }   // (the next visit tries again)
     }
     function scKeyAsk(err) {
       scState('ask');
-      scCard({ icon: SC_ICON.keys, title: 'The screen key', text: 'The 20 letters and numbers ' + sc.mac.name + ' showed when you set it up. In its Terminal, this shows them again: python3 ~/.saints-agent/saints-agent.py --screen key', ask: 'XXXX-XXXX-XXXX-XXXX-XXXX', plain: true, keep: true, yes: 'Connect', err, go: async () => {
+      scCard({ icon: SC_ICON.keys, title: 'The screen key', text: 'The 20 letters and numbers ' + sc.mac.name + ' showed when you set it up. In its Terminal, this shows them again: python3 ~/.saints-agent/saints-agent.py --screen key' + (sc.copy === 'off' ? '' : '. Or open the screen once on a device where it works already: then this one needs only your PIN.'), ask: 'XXXX-XXXX-XXXX-XXXX-XXXX', plain: true, keep: true, yes: 'Connect', err, go: async () => {
         const gen = sc.gen, keep = sc.card.querySelector('.gsc-keep input').checked;
         if (!scWire.clean(sc.input.value)) { sc.card.querySelector('.gsc-err').textContent = 'That isn’t a whole screen key: 20 letters and numbers, without I, O, 0 and 1.'; return; }
         scBusy(true);
         const key = await scWire.keyOf(sc.input.value);
         if (gen !== sc.gen || !sc.on) return;
-        sc.key = key; sc.keep = keep; sc.input.value = '';
+        sc.key = key; sc.keep = keep; sc.typed = true; sc.input.value = '';
         scAgain(true);
       } });
     }
@@ -36961,7 +37007,7 @@ function screenWire() {
       try {
         const r = await api('/term/screen-ticket', { agent: sc.mac.id, pass: sc.pass, device: scDevice() }, 20000);
         if (gen !== sc.gen || !sc.on) return;
-        sc.pass = r.pass; scGo(r);
+        sc.pass = r.pass; if (sc.key) scGo(r); else scKeyAsk();
       } catch (e) {
         if (gen !== sc.gen || !sc.on) return;
         const d = e.data || {};
@@ -36980,7 +37026,11 @@ function screenWire() {
         bad: (why) => {
           if (!mine()) return;
           scHang();
-          if (why === 'key') { sc.key = null; scKeep(sc.mac.id, null); scKeyAsk('That isn’t the screen key of this Mac.'); return; }
+          if (why === 'key') {
+            const typed = sc.typed; sc.key = null; sc.typed = false; scKeep(sc.mac.id, null);
+            scOpenCopy().then(() => { if (gen !== sc.gen || !sc.on) return; if (sc.key) { scAgain(true); return; } if (sc.copy !== 'off') sc.copy = 'none'; scKeyAsk(typed ? 'That isn’t the screen key of this Mac.' : 'This Mac has another screen key now.'); });
+            return;
+          }
           scOver(why === 'version' ? sc.mac.name + ' has another version of Saints Screen. In its Terminal, run the set-up again: ' + scSetup() : why === 'mac' ? 'What answered couldn’t prove that it’s ' + sc.mac.name + ', so nothing was sent to it.' : 'A message was changed on its way, so this ended the visit. Nothing you typed after that was sent.', 'Stopped for safety');
         }
       });
@@ -37002,7 +37052,7 @@ function screenWire() {
       Object.assign(sc, { live: true, tries: 0, lostAt: 0, needKey: true, codec: video && !sc.noVideo ? 'h264' : 'jpeg', audio: opus ? 'opus' : 'pcm', told: -1 });
       scState('on'); scCard(null);
       const s = scSize(); sc.wanted = s;
-      scTell({ do: 'open', ...s, fps: scFps(), codec: sc.codec, sound: sc.sound ? 1 : 0, audio: sc.audio, ...(sc.display ? { display: sc.display } : {}) });
+      scTell({ do: 'open', ...s, fps: scFps(), codec: sc.codec, exact: sc.look === 'saver' ? 0 : 1, sound: sc.sound ? 1 : 0, audio: sc.audio, ...(sc.display ? { display: sc.display } : {}) });
       clearInterval(sc.beat); sc.beat = setInterval(scBeat, 1000); scBeat(); scFocus(); scAwake();
     }
     const scTell = (o) => { if (sc.link && sc.live) sc.link.tell(o); };
@@ -37026,14 +37076,16 @@ function screenWire() {
     }
 
     // -- the picture --
-    const scSize = () => { const r = sc.stage.getBoundingClientRect(), k = (window.devicePixelRatio || 1) * (sc.el.classList.contains('touch') ? 1.5 : 1), l = SC_LOOK[sc.look], up = sc.look === 'sharp' ? 99 : 1; return { w: Math.round(Math.max(640, Math.min(l[1], r.width * k * up))), h: Math.round(Math.max(400, Math.min(l[2], r.height * k * up))) }; };
+    // As many pixels as it's shown with here, and more while it's zoomed.
+    const scSize = () => { const r = sc.stage.getBoundingClientRect(), k = (window.devicePixelRatio || 1) * (sc.el.classList.contains('touch') ? 1.5 : 1) * Math.max(1, sc.zoom), l = SC_LOOK[sc.look], up = sc.look === 'sharp' ? 99 : 1; return { w: Math.floor(Math.max(640, Math.min(l[1], r.width * k * up))), h: Math.floor(Math.max(400, Math.min(l[2], r.height * k * up))) }; };
     function scWant(wait) {
       clearTimeout(sc.wantT);
       sc.wantT = setTimeout(() => {
         if (!sc.live) return;
-        const s = scSize(), o = sc.wanted || {};
-        if (wait && o.w && Math.abs(s.w - o.w) < o.w * 0.12 && Math.abs(s.h - o.h) < o.h * 0.12) return;
-        sc.wanted = s; scTell({ do: 'want', ...s, fps: scFps(), codec: sc.codec, sound: sc.sound ? 1 : 0, audio: sc.audio, ...(sc.display ? { display: sc.display } : {}) });
+        // (Only when the picture gets another size: a phone's keyboard takes height that it may not need.)
+        const s = scSize(), o = sc.wanted || {}, r = sc.ready, wide = (x) => r.pw * Math.min(1, x.w / r.pw, x.h / r.ph);
+        if (wait && o.w && r && Math.abs(wide(s) - wide(o)) < (sc.el.classList.contains('touch') ? wide(o) * 0.12 : 3)) return;
+        sc.wanted = s; scTell({ do: 'want', ...s, fps: scFps(), codec: sc.codec, exact: sc.look === 'saver' ? 0 : 1, sound: sc.sound ? 1 : 0, audio: sc.audio, ...(sc.display ? { display: sc.display } : {}) });
       }, wait || 0);
     }
     function scVideo(v) {
@@ -37041,17 +37093,35 @@ function screenWire() {
         const data = scWire.promptly(v.data), codec = scWire.codec(data) || 'avc1.640033';
         if (!sc.dec || sc.dec.state !== 'configured' || sc.decFor !== codec + v.w + 'x' + v.h) {
           if (sc.dec && sc.dec.state !== 'closed') sc.dec.close();
-          const dec = sc.dec = new VideoDecoder({ output: (f) => { if (sc.dec === dec) scNext(f); else f.close(); scArrived(); }, error: (e) => { if (sc.dec === dec) scBroke(e); } });
-          try { dec.configure({ codec, optimizeForLatency: true }); } catch (e) { scBroke(e); return; }
+          scSkip();
+          const dec = sc.dec = new VideoDecoder({ output: (f) => { if (sc.dec === dec) scCame(f); else f.close(); scArrived(); }, error: (e) => { if (sc.dec === dec) scBroke(e); } });
+          try { dec.configure({ codec, optimizeForLatency: true, colorSpace: { primaries: 'bt709', transfer: 'iec61966-2-1', matrix: 'bt709', fullRange: false } }); } catch (e) { scBroke(e); return; }
           sc.decFor = codec + v.w + 'x' + v.h;
         }
         v.data = data; sc.needKey = false;
       } else if (sc.needKey || !sc.dec || sc.dec.state !== 'configured') { scArrived(); scKeyFrame(); return; }
-      try { sc.dec.decode(new EncodedVideoChunk({ type: v.key ? 'key' : 'delta', timestamp: v.at * 1000, data: v.data })); } catch (e) { scBroke(e); }
+      const n = sc.seq = (sc.seq || 0) + 1; sc.line.push({ n, rects: v.key ? null : v.rects, f: null });
+      try { sc.dec.decode(new EncodedVideoChunk({ type: v.key ? 'key' : 'delta', timestamp: n * 1000, data: v.data })); } catch (e) { scBroke(e); }
       scArrived();
     }
-    // The newest picture is painted, once for each of this display's own: painting more would only take time.
-    function scNext(f) { if (sc.newest) sc.newest.close(); sc.newest = f; if (!sc.raf) sc.raf = requestAnimationFrame(() => { sc.raf = 0; const g = sc.newest; sc.newest = null; if (g) { if (sc.on) scDraw(g, g.displayWidth, g.displayHeight); g.close(); } }); }
+    // What came is painted in the order it was sent, once for each of this display's own pictures. Video is for some places only
+    // (rects; null: everywhere): the rest stands still and is there already, sharper. Of video pictures in a row only the last is
+    // painted, in the places of all of them. What isn't decoded yet holds up what comes after it.
+    const scBoth = (a, b) => (a && b ? a.concat(b) : null);
+    function scCame(f) {
+      const at = sc.line.findIndex((x) => x.n === Math.round(f.timestamp / 1000)); if (at < 0) { f.close(); return; }
+      const me = sc.line[at]; me.f = f;
+      let from = at; while (from && sc.line[from - 1].n) from--;
+      sc.line.splice(from, at - from).forEach((x) => { me.rects = scBoth(x.rects, me.rects); if (x.f) x.f.close(); });
+      scSoon();
+    }
+    const scSoon = () => { if (!sc.raf) sc.raf = requestAnimationFrame(scPaint); };
+    const scSkip = (all) => { sc.line = (sc.line || []).filter((x) => { if (all && x.f) x.f.close(); return !all && (x.f || !x.n); }); };   // (what will never be decoded)
+    function scPaint() {
+      sc.raf = 0; let n = 0;
+      while (sc.line.length && sc.line[0].f) { const x = sc.line.shift(); if (sc.on) { scDraw(x.f, x.p ? x.p.w : x.f.displayWidth, x.p ? x.p.h : x.f.displayHeight, x.p, x.rects); n++; } x.f.close(); }
+      if (n) { sc.stats.n++; sc.drawn = true; }
+    }
     // How many pictures a second this display shows: 60, 90 or 120 (Safari gives pages 60 on any display). Never taken for less than 60: a busy moment looks the same.
     function scDisplay() {
       const d = []; let last = 0;
@@ -37062,33 +37132,39 @@ function screenWire() {
     function scKeyFrame() { const t = performance.now(); if (t - (sc.keyAt || 0) > 800) { sc.keyAt = t; scTell({ do: 'key' }); } }
     // The decoder gave up: a fresh start; the third time in a minute, pictures instead of video.
     function scBroke(e) {
-      console.warn('screen', e); sc.dec = null; sc.needKey = true;
+      console.warn('screen', e); sc.dec = null; sc.needKey = true; scSkip(); scSoon();
       sc.broke = (sc.broke || []).filter((t) => Date.now() - t < 60000); sc.broke.push(Date.now());
       if (sc.broke.length > 2) { sc.noVideo = true; sc.codec = 'jpeg'; scWant(0); } else scKeyFrame();
     }
-    async function scPicture(p) {
-      const gen = sc.gen;
-      sc.picT = (sc.picT || Promise.resolve()).then(async () => { const b = await createImageBitmap(new Blob([p.data], { type: 'image/jpeg' })); if (sc.newest) { sc.newest.close(); sc.newest = null; } if (gen === sc.gen) scDraw(b, p.w, p.h, p); b.close(); }).catch(() => scKeyFrame()).then(() => scArrived());
+    function scPicture(p) {
+      const x = { p, f: null, rects: null }; sc.line.push(x);
+      createImageBitmap(new Blob([p.data], { type: p.data[0] === 0x89 ? 'image/png' : 'image/jpeg' })).then((b) => { if (sc.line.includes(x)) { x.f = b; p.data = null; scSoon(); } else b.close(); }, () => { scSkipOne(x); scKeyFrame(); }).then(() => scArrived());
     }
-    function scDraw(f, w, h, part) {
-      if (sc.cv.width !== w || sc.cv.height !== h) { sc.cv.width = w; sc.cv.height = h; scFit(); }
-      if (part) sc.ctx.drawImage(f, part.x, part.y, part.rw, part.rh); else sc.ctx.drawImage(f, 0, 0);
-      sc.stats.n++; sc.drawn = true;
+    function scSkipOne(x) { const i = sc.line.indexOf(x); if (i >= 0) sc.line.splice(i, 1); scSoon(); }
+    function scDraw(f, w, h, part, rects) {
+      const c = sc.ctx;
+      if (sc.cv.width !== w || sc.cv.height !== h) { sc.cv.width = w; sc.cv.height = h; rects = null; scFit(); }
+      if (part) c.drawImage(f, part.x, part.y, part.rw, part.rh);
+      else if (!rects) c.drawImage(f, 0, 0);
+      else if (rects.length < 5) rects.forEach(([x, y, a, b]) => c.drawImage(f, x, y, a, b, x, y, a, b));
+      else { c.save(); c.beginPath(); rects.forEach((r) => c.rect(...r)); c.clip(); c.drawImage(f, 0, 0); c.restore(); }
     }
     // Where the picture is: as big as fits, times the zoom.
     function scFit() {
       if (!sc.stage) return;
-      const r = sc.stage.getBoundingClientRect(), w = sc.cv.width, h = sc.cv.height, k = Math.min(r.width / w, r.height / h) || 1;
+      const r = sc.stage.getBoundingClientRect(), w = sc.cv.width, h = sc.cv.height, d = window.devicePixelRatio || 1; let k = Math.min(r.width / w, r.height / h) || 1;
+      if (k * d >= 0.999 && k * d < 1.03) k = 1 / d;   // one pixel of the Mac's on one of this display's: nothing is sharper
       Object.assign(sc, { box: r, w0: w * k, h0: h * k });
       const W = sc.w0 * sc.zoom, H = sc.h0 * sc.zoom;
       sc.px = W <= r.width ? (r.width - W) / 2 : Math.max(r.width - W, Math.min(0, sc.px)); sc.py = H <= r.height ? (r.height - H) / 2 : Math.max(r.height - H, Math.min(0, sc.py));
+      if (sc.zoom === 1) { const on = (at, v) => Math.round((at + v) * d) / d - at; sc.px = on(r.left, sc.px); sc.py = on(r.top, sc.py); }
       sc.view.style.cssText = `width:${sc.w0}px;height:${sc.h0}px;transform:translate(${sc.px}px,${sc.py}px) scale(${sc.zoom})`;
       scPtr();
     }
     const scSpot = (e) => ({ x: Math.max(0, Math.min(1, (e.clientX - sc.box.left - sc.px) / (sc.w0 * sc.zoom))), y: Math.max(0, Math.min(1, (e.clientY - sc.box.top - sc.py) / (sc.h0 * sc.zoom))) });
     function scZoom(z, cx, cy) {
       z = Math.max(1, Math.min(6, z)); const k = z / sc.zoom;
-      sc.px = cx - (cx - sc.px) * k; sc.py = cy - (cy - sc.py) * k; sc.zoom = z; scFit();
+      sc.px = cx - (cx - sc.px) * k; sc.py = cy - (cy - sc.py) * k; sc.zoom = z; scFit(); scWant(500);
     }
     // The pointer: the browser's own in the Mac's shape while a mouse here moves it, else a drawn one.
     function scPtr() {
@@ -37102,8 +37178,8 @@ function screenWire() {
       if (m.t === 'ready') {
         sc.ready = m; sc.locked = m.locked; sc.display = m.display;
         if (!m.control) scSay('You can look, but macOS doesn’t let Saints Screen use the mouse and the keyboard yet: on the Mac, System Settings → Privacy & Security → Accessibility, turn on Saints Screen.'); else scSay('');
-        scMarks(); scLocked();
-      } else if (m.t === 'locked') { sc.locked = m.on; scLocked(); } else if (m.t === 'unlock') { if (m.ok) { sc.locked = false; scLocked(); } else if (!sc.card.hidden) scBusy(false, 'The Mac is still locked. Was that its password?'); }
+        scMarks(); scLocked(); scShare();
+      } else if (m.t === 'share') { if (typeof m.k === 'string') scShared(m); } else if (m.t === 'locked') { sc.locked = m.on; scLocked(); } else if (m.t === 'unlock') { if (m.ok) { sc.locked = false; scLocked(); } else if (!sc.card.hidden) scBusy(false, 'The Mac is still locked. Was that its password?'); }
       else if (m.t === 'at') { sc.at = { x: m.x, y: m.y, on: m.on }; sc.mouse = false; scPtr(); }
       else if (m.t === 'shape') { if (m.png && /^[\w+/=]+$/.test(m.png)) { const url = 'data:image/png;base64,' + m.png, i = new Image(), s = { url, w: +m.w, h: +m.h, x: Math.round(+m.x), y: Math.round(+m.y), k: 1 }; i.onload = () => { s.k = Math.max(1, Math.round(i.naturalWidth / s.w * 10) / 10); scPtr(); }; i.src = url; sc.shapes.set(m.id, s); } sc.shape = m.id; scPtr(); }
       else if (m.t === 'pong') { const t = sc.pingAt && sc.pingAt.get(m.n); if (t) { sc.stats.rtt = performance.now() - t; sc.pingAt.delete(m.n); } sc.stats.mac = m; }
@@ -37125,7 +37201,7 @@ function screenWire() {
       const ws = sc.ws, L = sc.link; sc.ws = sc.link = null;
       if (L) L.end();
       if (ws) { ws.onclose = ws.onmessage = ws.onopen = null; try { ws.close(1000); } catch (e) { /* closed */ } }
-      if (sc.dec && sc.dec.state !== 'closed') sc.dec.close(); sc.dec = null; sc.needKey = true; sc.told = -1; if (sc.pingAt) sc.pingAt.clear();
+      if (sc.dec && sc.dec.state !== 'closed') sc.dec.close(); sc.dec = null; scSkip(); sc.needKey = true; sc.told = -1; if (sc.pingAt) sc.pingAt.clear();
       scPtr();
     }
     const SC_ENDS = { idle: 'Nothing was pressed for half an hour, so the Mac ended it.', stopped: 'Someone at the Mac pressed Stop.', off: 'Someone at the Mac pressed “Stop, and keep it off”. In its Terminal, this turns it on again: python3 ~/.saints-agent/saints-agent.py --screen on', elsewhere: 'It was opened somewhere else. Only one can look at a time.' };
@@ -37153,12 +37229,12 @@ function screenWire() {
       // (First the goodbye: a Mac that was unlocked from here locks at once. Then the pass ends.)
       const had = sc.pass, leave = () => { if (had) api('/term/screen-leave', { pass: had }).catch(() => {}); };
       if (!sc.live || !sc.link) leave(); else { const ws = sc.ws, L = sc.link; sc.ws.onclose = null; L.tell({ do: 'bye' }).then(() => setTimeout(() => { try { ws.close(1000); } catch (e) { /* closed */ } L.end(); leave(); }, 400)); sc.ws = sc.link = null; }
-      sc.on = false; sc.gen++; scHang(); if (sc.newest) { sc.newest.close(); sc.newest = null; }
+      sc.on = false; sc.gen++; scHang(); scSkip(true);
       clearInterval(sc.beat); clearTimeout(sc.wantT); if (sc.ro) sc.ro.disconnect();
       if (sc.player) { sc.player.close(); sc.player = null; }
       if (sc.wake) { sc.wake.release().catch(() => {}); sc.wake = null; }
       if (document.fullscreenElement === host) document.exitFullscreen().catch(() => {});
-      sc.el.remove(); screenOpen = false; panel.classList.remove('gpa-under'); Object.assign(sc, { el: null, key: null, pass: '', ready: null, stage: null, shapes: new Map(), clipSent: null, noVideo: false, mac: null });
+      sc.el.remove(); screenOpen = false; panel.classList.remove('gpa-under'); Object.assign(sc, { el: null, key: null, box: null, copy: '', typed: false, hinted: false, pass: '', ready: null, stage: null, shapes: new Map(), clipSent: null, noVideo: false, mac: null });
       if (!box.hidden) (matchMedia('(pointer: coarse)').matches ? box : inp).focus();
     }
     async function scAwake() { try { if (navigator.wakeLock && !sc.wake && document.visibilityState === 'visible') { const w = sc.wake = await navigator.wakeLock.request('screen'); w.addEventListener('release', () => { if (sc.wake === w) sc.wake = null; }); } } catch (e) { /* not here */ } }
@@ -38345,7 +38421,7 @@ function screenWire() {
       ['Computers', 'tools', '[computer]', 'The command-line tools installed there (git, node, python …) and their versions', tools, { also: ['clis', 'which'], more: pcNames }],
       ['Computers', 'get', '<tool> [on computer] [--force]', 'Install a tool there: get node, get git, get python, get npm:typescript, get pip:esptool …', getTool, { also: ['install'], more: () => ['node', 'git', 'python', 'pip', 'bash', 'claude', 'gh', 'docker', 'go', 'rust', 'esptool', 'platformio', 'arduino-cli', 'tmux', 'jq', 'ffmpeg', 'npm:', 'pip:'] }],
       ['Computers', 'wisp', '[computer] [node | python] | stop | new | use <address>', 'A Wisp server on your computer or the cloud one, with a wss:// address for the Proxy', wisp, { more: () => [...pcNames().filter((n) => n !== 'cloud'), 'cloud', 'stop', 'new', ...(wispUse ? ['use '] : [])] }],
-      ['Computers', 'screen', '[mac]', 'See and use your own Mac’s screen from here', screen, { owner: true, also: ['mac', 'vnc', 'remote'], more: () => ['forget', ...(st.computers || []).filter((a) => !a.cloud && /^(macOS|Darwin)/i.test((a.info && a.info.os) || a.os || '')).map((a) => a.name)] }],
+      ['Computers', 'screen', '[mac]', 'See and use your own Mac’s screen from here', screen, { owner: true, also: ['mac', 'vnc', 'remote'], more: () => ['forget', 'share on', 'share off', ...(st.computers || []).filter((a) => !a.cloud && /^(macOS|Darwin)/i.test((a.info && a.info.os) || a.os || '')).map((a) => a.name)] }],
       ['Computers', 'texts', '[who]', 'Your own iMessage and SMS, read and sent through your Mac', texts, { owner: true, also: ['messages', 'imessage', 'sms'] }],
       ['Computers', 'text', '<who> <message>', 'Send a text from your Mac', text, { owner: true }],
       ['Computers', 'computers', '', 'Your paired computers, and which are online', (a, io) => computers(io), { also: ['agents', 'hosts'] }],

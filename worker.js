@@ -5181,7 +5181,7 @@ async function handleRequest(req, env, ctx, operationReserved = false) {
         return null;
       };
       return termApi(req, env, url, { who: me, owner: role === 'owner' && me.toLowerCase() === OWNER, json, checkPin,
-        session: session && session.acct ? { sid: String(session.sid || ''), v: [session.payload.e || 0, session.payload.g || 0] } : null, safeUrl: safeTargetUrl, audit: (entry) => logAudit(kv, entry) });
+        session: session && session.acct ? { sid: String(session.sid || ''), pin: session.acct.salt + '|' + session.acct.verifier, v: [session.payload.e || 0, session.payload.g || 0] } : null, safeUrl: safeTargetUrl, audit: (entry) => logAudit(kv, entry) });
     }
 
     // ---- Spotify and Apple Music tabs: the person's own account (web/spotify.js, web/apple.js)
