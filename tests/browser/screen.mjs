@@ -64,14 +64,16 @@ const waitFor = (page, fn, arg, ms = 10000) => page.waitForFunction(([f, a]) => 
 const DESK = { viewport: { width: 1200, height: 800 }, deviceScaleFactor: 2 };
 async function open(where, user, opts = DESK, init) {
   const ctx = await browser.newContext({ acceptDownloads: true, ...opts }); ctx.setDefaultTimeout(8000);
-  await ctx.addInitScript((u) => {
+  await ctx.addInitScript(([u, safari]) => {
     if (/^http/.test(location.protocol)) Object.defineProperty(navigator, 'standalone', { value: true, configurable: true });
     const set = () => { try { localStorage.setItem('gpa_admin_tele_endpoint', u); localStorage.setItem('gpa_openai_key_skip', '1'); } catch (e) { /* ignore */ } };
     if (location.protocol === 'file:') { const o = new MutationObserver(() => { o.disconnect(); set(); }); o.observe(document, { childList: true }); } else set();
     // What goes over the line to the relay, as it goes.
     const WS = window.WebSocket; window.__wire = { urls: [], out: [], in: 0, msgs: 0, socks: [] };
     window.WebSocket = class extends WS { constructor(a, b) { super(a, b); if (/\/term\/screen/.test(a)) { window.__wire.urls.push(String(a)); window.__wire.socks.push(this); this.addEventListener('message', (e) => { window.__wire.in += e.data.byteLength; window.__wire.msgs++; }); } } send(d) { if (/\/term\/screen/.test(this.url)) window.__wire.out.push(new Uint8Array(d.buffer ? d.buffer.slice(d.byteOffset, d.byteOffset + d.byteLength) : d.slice(0))); super.send(d); } };
-  }, W);
+    // Safari draws a video picture whole, whatever part of it is asked for (bugs.webkit.org 260459): imitated where it's to be an iPhone, and in "share".
+    if (safari) { const P = CanvasRenderingContext2D.prototype, d = P.drawImage; P.drawImage = function (f, ...a) { return f instanceof VideoFrame && a.length === 8 ? d.call(this, f, ...a.slice(4)) : d.call(this, f, ...a); }; }
+  }, [W, PART === 'phone' || PART === 'share']);
   if (init) await ctx.addInitScript(init);
   const page = await ctx.newPage(); page.on('pageerror', (e) => errors.push(user + ': ' + (e.stack || e))); page.on('console', (m) => { if (m.type() === 'warning' && /screen/.test(m.text())) errors.push('console: ' + m.text()); });
   await page.goto(where); await page.waitForFunction(() => !!document.getElementById('gpa-root-host'), null, { timeout: 30000 });
@@ -224,7 +226,11 @@ try {
     setMac({ mix: true }); await nap(2500); const right = []; for (let i = 0; i < 4; i++) right.push(await at(p, 0.95, (64 * i + 32) / 720)); const l1 = await at(p, 0.2, 0.5), all = []; for (let i = 0; i < 12; i++) { await nap(90); all.push(await at(p, 0.95, 96 / 720)); }
     check('Pieces are there to the last bit, and video beside them doesn’t paint over them', right.every((c, i) => c.join() === [200, 30 + i, 90].join()) && all.every((c) => c.join() === '200,31,90'), [right, all.at(-1)]);
     const moved = []; for (let i = 0; i < 8; i++) { await nap(120); moved.push((await pixels(p)).filter((v, j) => (j >> 2) % 32 < 15)); } check('…while the video goes on', moved.some((m) => differ(m, moved[0]) > 4), l1); await shot(p, 'pieces');
-    const fps = await num(p); check('…as fast as before', +/^\d+/.exec(fps)[0] >= 45, fps); setMac({ mix: false });
+    const fps = await num(p); check('…as fast as before', +/^\d+/.exec(fps)[0] >= 45, fps);
+    // Bars of colour, always the same: each has to be where it belongs, also while video is only for a part of the picture.
+    const bars = [[255, 30, 0], [0, 216, 0], [255, 240, 0]], near = (a, b) => a.every((v, i) => Math.abs(v - b[i]) < 60), seen = []; for (let i = 0; i < 20; i++) { await nap(60); seen.push(await Promise.all([0.13, 0.3, 0.47].map((x) => at(p, x, 0.06)))); }
+    check('Video for a part of the picture is that part, not all of it made small (Safari)', bars.every((c, i) => seen.filter((s) => near(s[i], c)).length >= 16), seen.slice(0, 4));
+    setMac({ mix: false });
     const exact = await R(p, (r) => { const c = r.querySelector('.gsc canvas'), b = c.getBoundingClientRect(), d = devicePixelRatio; return { x: b.left * d % 1, y: b.top * d % 1 }; }); check('The picture starts on a whole pixel', [exact.x, exact.y].every((v) => Math.min(v, 1 - v) < 0.02), exact);
     // Other devices: a computer, a phone. (The downloaded file: part "file".)
     await p.click(sr('.gsc [data-do="close"]')); await nap(700);
@@ -295,6 +301,8 @@ try {
   }
 
   if (PART === 'phone') {
+    const row = await R(p, (r) => { const b = r.querySelector('.gsc-bar b'), n = r.querySelector('.gsc-num'), was = [b.textContent, n.textContent], top = (q) => { const o = r.querySelector(q).getBoundingClientRect(); return o.top + o.height / 2; }; b.textContent = 'Somebodys-Mini.home.local'; n.textContent = '120 fps · 126 ms · 22.2 Mb/s'; const t = ['.gsc-bar b', '.gsc [data-do="close"]', '.gsc-btns'].map(top), x = r.querySelector('.gsc [data-do="close"]').getBoundingClientRect().right; [b.textContent, n.textContent] = was; return [...t, innerWidth - x]; });
+    check('A Mac with a long name: ✕ stays beside it, in the corner', Math.abs(row[0] - row[1]) < 6 && row[2] > row[1] + 20 && row[3] < 24, row);
     const tap = async (pts, type) => p.evaluate(([t, l]) => { const s = document.getElementById('gpa-root-host').shadowRoot.querySelector('.gsc-stage'); l.forEach(([id, x, y]) => s.dispatchEvent(new PointerEvent(t, { pointerId: id, pointerType: 'touch', clientX: x, clientY: y, bubbles: true, cancelable: true, isPrimary: id === 10 }))); }, [type, pts]);
     const b = await box(p), X = b.x + b.w / 2, Y = b.y + b.h / 2;
     let h = await since(async () => { await tap([[10, X, Y]], 'pointerdown'); for (let i = 1; i < 9; i++) { await tap([[10, X + i * 8, Y]], 'pointermove'); await nap(18); } await tap([[10, X + 64, Y]], 'pointerup'); });

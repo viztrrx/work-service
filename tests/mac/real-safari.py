@@ -40,7 +40,9 @@ try {
     make(w, h); scDraw(f, w, h, null, []); out.checks[name + ': the viewer, no place'] = wrong(all(sc.ctx, w, h), want, w, h, []);
   }
   const g = canvas(532, 400), gc = g.getContext('2d'); for (let y = 0; y < 400; y += 16) for (let x = 0; x < 532; x += 16) { gc.fillStyle = `rgb(${x %% 256},${y %% 256},${(x * 7 + y * 3) %% 256})`; gc.fillRect(x, y, 16, 16); }
-  const made = new VideoFrame(g, { timestamp: 0 }); await each('a picture made here', made, 532, 400); made.close();
+  // (Safari 27 on a Mac without a real display can refuse to make one. The viewer never does, it only decodes.)
+  let made = null; try { made = new VideoFrame(g, { timestamp: 0 }); } catch (e) { out.unmade = e.name + ': ' + e.message; }
+  if (made) { await each('a picture made here', made, 532, 400); made.close(); }
   // The same from a real Mac's stream, decoded the way the viewer does it.
   const d = W.promptly(new Uint8Array(await (await fetch('/stream')).arrayBuffer())), codec = W.codec(d); out.codec = codec;
   const at = []; for (let i = 0; i + 4 < d.length; i++) if (!d[i] && !d[i + 1] && !d[i + 2] && d[i + 3] === 1) at.push(i);
@@ -49,7 +51,7 @@ try {
   await each('a decoded picture', f, f.displayWidth, f.displayHeight); f.close();
   // A piece that came as it is.
   const blob = await new Promise((ok) => g.toBlob(ok)), b = await createImageBitmap(blob), c = make(700, 500); scDraw(b, 700, 500, { x: 100, y: 64, rw: 532, rh: 400 }); const got = c.getImageData(100, 64, 532, 400).data; out.checks['a piece as it is'] = wrong(got, gc.getImageData(0, 0, 532, 400).data, 532, 400, [[0, 0, 532, 400]]);
-} catch (e) { out.error = String(e && e.stack || e); }
+} catch (e) { out.error = [e && e.name, e && e.message, e && e.stack].join(' | '); }
 send();
 </script>''' % DRAW
 
@@ -98,7 +100,10 @@ def see(where, s):
         ok(where + ': the page answered', False)
         return
     print(where, r.get('ua'), 'secure', r.get('secure'), r.get('codec'), flush=True)
+    if r.get('unmade'):
+        print('told  %s: no picture could be made here — %s' % (where, r['unmade']), flush=True)
     ok(where + ': the page ran to the end', 'error' not in r, r.get('error', ''))
+    ok(where + ': a decoded picture was tried', any(n.startswith('a decoded picture: the viewer') for n in r['checks']))
     for name, v in r['checks'].items():
         if 'something to see' in name:
             ok('%s, %s' % (where, name), v[0] > 2, v)

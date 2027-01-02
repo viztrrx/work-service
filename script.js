@@ -3225,7 +3225,7 @@ function modelSupportsReasoning(id) { return /^(gpt-[5-9]|o\d)/i.test((id || '')
       .gpa-under { visibility: hidden; }
       @media (min-width: 901px) { .gsc-card.low { place-items: end; } }   /* (beside the Mac's own password field, not on it) */
       .gsc.touch .gsc-bar button { width: 44px; height: 44px; } .gsc.touch .gsc-menu button { min-height: 44px; } .gsc.touch .gsc-go button { min-height: 44px; } .gsc.touch .gsc-tab { width: 30px !important; height: 72px !important; }
-      @media (max-width: 700px) { .gsc-bar { flex-wrap: wrap; column-gap: 8px; row-gap: 0; } .gsc-btns { order: 9; flex: 1 0 100%; } .gsc-card { inset: 0; } .gsc-bar b { max-width: 42vw; } }
+      @media (max-width: 700px) { .gsc-bar { flex-wrap: wrap; column-gap: 8px; row-gap: 0; } .gsc-num { flex: 1 1 0; min-width: 0; } .gsc-sp { display: none; } .gsc-btns { order: 9; flex: 1 0 100%; } .gsc-card { inset: 0; } .gsc-bar b { max-width: 42vw; } }
       /* (end of the screen) */
       .gsh { position: absolute; z-index: 30; left: 0; right: 0; bottom: 0; height: min(46%, 440px); min-height: min(270px, 100%); display: flex; flex-direction: column; outline: none; color: var(--gpa-text);
         background: linear-gradient(180deg, color-mix(in srgb, var(--gpa-accent) 9%, transparent), transparent 90px), color-mix(in srgb, var(--gpa-bg) 90%, transparent); -webkit-backdrop-filter: blur(16px) saturate(1.2); backdrop-filter: blur(16px) saturate(1.2);
@@ -37152,8 +37152,8 @@ function screenWire() {
       if (sc.cv.width !== w || sc.cv.height !== h) { sc.cv.width = w; sc.cv.height = h; rects = null; scFit(); }
       if (part) c.drawImage(f, part.x, part.y, part.rw, part.rh);
       else if (!rects) c.drawImage(f, 0, 0);
-      else if (rects.length < 5) rects.forEach(([x, y, a, b]) => c.drawImage(f, x, y, a, b, x, y, a, b));
-      else { c.save(); c.beginPath(); rects.forEach((r) => c.rect(...r)); c.clip(); c.drawImage(f, 0, 0); c.restore(); }
+      // Never drawImage with a part of a video picture: Safari draws all of it into that place, made small (bugs.webkit.org 260459).
+      else if (rects.length) { c.save(); c.beginPath(); rects.forEach((r) => c.rect(...r)); c.clip(); c.drawImage(f, 0, 0); c.restore(); }
     }
     // Where the picture is: as big as fits, times the zoom.
     function scFit() {

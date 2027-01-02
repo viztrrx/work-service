@@ -11,6 +11,14 @@ list (rounds 1–3) was finished and pushed.
 ## 0. Read this first
 
 ### Status right now
+- **Boxes with a tiny copy of the whole screen in the Mac's picture, on the iPhone (2027-01-02)**, branch `claude/fervent-shannon-dj43f6`, pushed to
+  `main` when the owner says so. The owner's words: "while screen sharing it shows this random glitchy box around the screen".
+  - **Why:** Safari ignores which part of a `VideoFrame` `drawImage(f, sx, sy, sw, sh, dx, dy, dw, dh)` asks for and draws all of it into the place, made small
+    (bugs.webkit.org 260459). `scDraw` did that while fewer than five places changed. Chromium draws it right, so no test here saw it.
+  - **Now:** `scDraw` always draws the whole picture at 0, 0 and clips it to the places. Only the viewer changed, nothing on the Mac. **Never cut a part out of a VideoFrame with drawImage.**
+  - Tests: `tests/mac/real-safari.py` (job `safari`) runs the real `scDraw` in Safari on GitHub's Mac and on its iPhone simulator. Before the fix, on the iPhone: 3.9 % of the
+    pixels wrong; clipped: none. `tests/browser/screen.mjs` imitates Safari's way in `share` and `phone`.
+  - With a long name of the Mac, the viewer's ✕ went to a line of its own on a phone held upright: the numbers give way now (`.gsc-num`).
 - **The Mac's screen: one key for all devices, and a sharper picture (2027-01-02)**, branch `claude/fervent-shannon-dj43f6`, pushed to
   `main` when the owner says so. README: "Your Mac's screen" (#mac-screen). The owner's words: "make it work across all my devices im signed in on thru the web app
   or html file … so i dont have to use the pair code for every device", and "improve the quality of the remote control screening".
@@ -1490,7 +1498,7 @@ node tests/browser/eaglercraft.e2e.mjs     # 83
 node tests/browser/console-app.mjs         # 20
 node tests/browser/announcements.mjs       # 15
 node tests/browser/admin-shell.mjs         # 73, in three parts at once
-node tests/browser/screen.mjs              # 117, in four parts at once (the Mac's screen); `speed` by itself
+node tests/browser/screen.mjs              # 119, in four parts at once (the Mac's screen); `speed` by itself
 node tests/browser/notifications.mjs       # 15
 node tests/browser/notification-links.mjs  # 15
 node tests/browser/allowlist.mjs           # 6
