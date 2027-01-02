@@ -459,8 +459,8 @@ export async function termApi(req, env, url, o) {
       return json({ ok: true, ticket, pass, ws: url.origin.replace(/^http/, 'ws') + '/term/screen', agent: publicAgent(rec, online) });
     }
     if (path === '/term/screen-leave' && req.method === 'POST') {   // closed by hand: the pass is over too
-      if (!o.owner) return json({ ok: false }, 403);
-      await hub(env, me).fetch('https://hub/screen-leave', { method: 'POST' });
+      if (!o.owner || !o.session) return json({ ok: false }, 403);
+      await hub(env, me).fetch('https://hub/screen-leave', { method: 'POST', body: JSON.stringify({ pass: String(b.pass || '').slice(0, 100), sid: o.session.sid }) });
       return json({ ok: true });
     }
     if (path === '/term/wisp-new' && req.method === 'POST') {
@@ -622,7 +622,7 @@ export class TermHub {
       if (ws) await this.desk.open(agent, id);
       return Response.json({ ok: !!ws && this.send(ws, { t: 'screen-open', id }) });
     }
-    if (u.pathname === '/screen-leave') { await this.desk.drop(''); return Response.json({ ok: true }); }
+    if (u.pathname === '/screen-leave') { const { pass, sid } = await req.json().catch(() => ({})); await this.desk.leave(pass, sid); return Response.json({ ok: true }); }
     if (u.pathname === '/status') {
       const all = (await this.ctx.storage.get('wisp')) || {};
       return Response.json({ agents: this.agentSockets('agent').map((ws) => { const a = this.att(ws); return { id: a.id, since: a.since, info: a.info || null, wisps: a.wisps || [], secret: a.info && atLeast(a.info.v, WISP_AGENT) ? all[a.id] || '' : '' }; }) });

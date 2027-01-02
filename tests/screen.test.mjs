@@ -68,6 +68,8 @@ test('the pass of a visit that broke off: once, for that session and that Mac, a
   assert.equal(await d.use(one, ID, 's1'), '', 'not twice'); assert.equal(await d.use(two, ID, 's1'), '', 'and after a wrong one no other either');
   for (const [a, s, t] of [[CID, 's1', 1000], [ID, 's2', 1000], [ID, 's1', -1]]) assert.equal(await d.use(await d.pass(ID, 's1', Date.now() + t), a, s), '');
   await d.open(ID, 'a'); await d.open(ID, 'b'); assert.deepEqual(ended, [[ID, 'a', 4000]], 'a new visit ends the one before');
+  await d.leave('', 's1'); await d.leave(await d.pass(ID, 's1', Date.now() + 1000), 's2'); assert.equal(ended.length, 1, 'someone else’s goodbye ends nothing');
+  await d.leave(await d.pass(ID, 's1', Date.now() + 1000), 's1'); assert.deepEqual(ended.pop(), [ID, 'b', 4001]); await d.open(ID, 'b');
   const p = await d.pass(ID, 's1', Date.now() + 1000); await d.drop(ID); assert.deepEqual(ended[1], [ID, 'b', 4001]); assert.equal(await d.use(p, ID, 's1'), '');
 });
 const memory = (o = {}) => { const store = new Map(Object.entries(o)); return { store, async get(k, t) { const v = store.get(k); return v == null ? null : t === 'json' ? JSON.parse(v) : v; }, async put(k, v) { store.set(k, String(v)); }, async delete(k) { store.delete(k); }, async list({ prefix = '' } = {}) { return { keys: [...store.keys()].filter((k) => k.startsWith(prefix)).map((name) => ({ name })), list_complete: true }; } }; };
@@ -92,7 +94,8 @@ test('a ticket takes the owner’s session and the PIN; the next time the pass i
   const used = await s.get({ pass: r.pass }); assert.deepEqual([used.status, used.pin, used.ticket], [401, true, undefined]);
   assert.equal((await s.get({ pass: again.pass })).status, 401, 'then the PIN is needed');
   for (const body of [{}, { verifier: '' }, { verifier: 'zz' }]) assert.equal((await s.get(body)).status, 401);
-  const left = await s.get({ verifier: PIN }); await s.call('/term/screen-leave?user=boss', { token: s.token }); assert.equal((await s.get({ pass: left.pass })).status, 401, 'closed by hand: the pass is over');
+  const left = await s.get({ verifier: PIN }); await s.call('/term/screen-leave?user=boss', { token: s.token, body: { pass: left.pass } }); assert.equal((await s.get({ pass: left.pass })).status, 401, 'closed by hand: the pass is over');
+  const old = await s.get({ verifier: PIN }), now = await s.get({ verifier: PIN }); await s.call('/term/screen-leave?user=boss', { token: s.token, body: { pass: old.pass } }); assert.equal((await s.get({ pass: now.pass })).ok, true, 'the card of a visit that was taken over ends nothing');
   assert.ok(PASS_MS <= 4 * 3600e3);
 });
 test('wrong PINs count like wrong sign-ins, and lock the same way', async () => {

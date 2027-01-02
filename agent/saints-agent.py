@@ -5386,7 +5386,7 @@ class Screens:
                 except subprocess.TimeoutExpired:
                     old.kill()
                     old.wait()
-            again = bool(self.relock) or bool(old and old.returncode == self.LEFT)
+            again = bool(self.relock) or bool(old and old.returncode in (self.LEFT, self.BYE))
             self.relock = 0
             p = self.now = subprocess.Popen(screen_tool('--view', self.path('key.bin'), *(['relock'] if again else [])), stdin=c.fileno(), stdout=c.fileno())
         c.close()

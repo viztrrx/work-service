@@ -3221,6 +3221,8 @@ function modelSupportsReasoning(id) { return /^(gpt-[5-9]|o\d)/i.test((id || '')
       .gsc.full[data-state="on"]:not(.show) .gsc-bar { display: none; } .gsc.full.show .gsc-bar { position: absolute; z-index: 3; top: 10px; left: 50%; transform: translateX(-50%); max-width: calc(100% - 20px); padding: 5px 8px 5px 14px; border: 1px solid var(--line); border-radius: 15px; box-shadow: 0 12px 40px rgba(0, 0, 0, 0.55); }
       .gsc.full[data-state="on"]:not(.show) .gsc-tab { position: absolute; z-index: 3; right: 0; top: 50%; transform: translateY(-50%); display: grid; place-items: center; width: 22px; height: 58px; padding: 0; border: 1px solid var(--line); border-right: 0; border-radius: 10px 0 0 10px; background: rgba(20, 22, 31, 0.72); opacity: 0.55; } .gsc.full .gsc-tab:hover { opacity: 1; } .gsc-tab svg { width: 14px; height: 14px; }
       .gsc-keys { flex: none; display: flex; gap: 6px; padding: 7px 8px; overflow-x: auto; background: #0f1118; border-top: 1px solid var(--line); scrollbar-width: none; } .gsc-keys button { flex: 1 0 44px; min-height: 42px; padding: 0 8px; border: 0; border-radius: 9px; background: var(--soft); font-size: 15px; touch-action: manipulation; } .gsc-keys button[aria-pressed="true"] { background: var(--gpa-accent); color: var(--gpa-accent-fg, #0b0b12); }
+      .gsc:has(.gsc-keys:not([hidden])) .gsc-say { bottom: calc(74px + env(safe-area-inset-bottom)); } .gsc:has(.gsc-card.low:not([hidden])) :is(.gsc-keys, .gsc-say) { display: none; }
+      .gpa-under { visibility: hidden; }
       .gsc.touch .gsc-bar button { width: 44px; height: 44px; } .gsc.touch .gsc-menu button { min-height: 44px; } .gsc.touch .gsc-go button { min-height: 44px; } .gsc.touch .gsc-tab { width: 30px !important; height: 72px !important; }
       @media (max-width: 700px) { .gsc-bar { flex-wrap: wrap; column-gap: 8px; row-gap: 0; } .gsc-btns { order: 9; flex: 1 0 100%; } .gsc-card { inset: 0; } .gsc-bar b { max-width: 42vw; } }
       /* (end of the screen) */
@@ -8793,6 +8795,7 @@ function modelSupportsReasoning(id) { return /^(gpt-[5-9]|o\d)/i.test((id || '')
   }
 
   let isMin = false;
+  let screenOpen = false;   // the Mac's screen covers the console: nothing under it is drawn or moves
   function setMinimized(v) {
     if (!v) setTimeout(() => { try { spopDrain(); } catch (e) { /* pop-ups not set up yet */ } }, 300);
     const prevRect = host.getBoundingClientRect(); // capture BEFORE resizing anything below
@@ -9546,6 +9549,7 @@ function modelSupportsReasoning(id) { return /^(gpt-[5-9]|o\d)/i.test((id || '')
       if (!draw || ended || !panel.isConnected) return;
       const on = spots.filter((s) => s.seen), big = on.some((s) => s.big);
       if (!on.length) return;
+      if (screenOpen) { timer = setTimeout(() => { timer = 0; raf = raf || requestAnimationFrame(frame); }, 700); return; }
       const ms = Math.min(now - spin.last, 250); spin.last = now;
       if (!still.matches && !spin.held) { spin.v += (USUAL - spin.v) * (1 - Math.exp(-ms / 1100)); spin.a = (spin.a + spin.v * ms) % (Math.PI * 2); }
       if (!still.matches) spin.high = (spin.high + ms / TURN_MS * 0.10) % 1;   // the high clouds are a little faster
@@ -9642,7 +9646,7 @@ function modelSupportsReasoning(id) { return /^(gpt-[5-9]|o\d)/i.test((id || '')
         x.globalAlpha = a; x.drawImage(o.tint, sx - size / 2, sy - size / 2, size, size);
       }
     }
-    const busy = () => { const on = root.activeElement; return document.hidden || isMin || !!document.fullscreenElement || !!(on && on.tagName === 'IFRAME'); };
+    const busy = () => { const on = root.activeElement; return document.hidden || isMin || screenOpen || !!document.fullscreenElement || !!(on && on.tagName === 'IFRAME'); };
     function frame(now) {
       raf = 0;
       if (ended || !panel.isConnected) return;
@@ -10415,7 +10419,7 @@ let refreshReasoning = () => {};
       particleAnimId = null;
       return;
     }
-    drawParticleFrame(particleCtx, particles, PW, PH, styleName, mouseX, mouseY, particleColorStep());
+    if (!screenOpen) drawParticleFrame(particleCtx, particles, PW, PH, styleName, mouseX, mouseY, particleColorStep());
     // Ambient motion is decorative: with reduced motion on, draw one still
     // frame and stop. The change listener below restarts it if that flips.
     if (particleMotionQ && particleMotionQ.matches) { particleAnimId = null; return; }
@@ -36815,6 +36819,7 @@ function screenWire() {
       mouse: gpsSvg('<path d="M6 4l12 7-5.2 1.6L10 18z"/>'), keys: gpsSvg('<rect x="3" y="6.5" width="18" height="11" rx="2"/><path d="M6.5 10h.1M10 10h.1M13.5 10h.1M17 10h.1M8 14h8"/>'), cmd: gpsSvg('<path d="M9 9h6v6H9zM9 9H6.8A2.3 2.3 0 1 1 9 6.7zM15 9V6.700a2.300 2.3 0 1 1 2.2 2.300zM15 15h2.200a2.300 2.3 0 1 1-2.2 2.300zM9 15v2.300A2.300 2.3 0 1 1 6.8 15z"/>'),
       copy: gpsSvg('<rect x="8.5" y="8.5" width="11" height="11" rx="2"/><path d="M15.500 8.500V6.500a2 2 0 0 0-2-2h-7a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h2"/>'), paste: gpsSvg('<path d="M9 5H6.500A1.500 1.5 0 0 0 5 6.500v12A1.500 1.5 0 0 0 6.5 20h11a1.500 1.5 0 0 0 1.5-1.500v-12A1.500 1.5 0 0 0 17.5 5H15"/><rect x="9" y="3.5" width="6" height="3.5" rx="1"/><path d="M12 10.500v6M9.500 14l2.500 2.5 2.5-2.5"/>'),
       screen: gpsSvg('<rect x="3.5" y="5" width="17" height="11" rx="1.8"/><path d="M9 20h6M12 16v4"/>'), tune: gpsSvg('<path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/>'), sound: gpsSvg('<path d="M4.500 9.500v5H8l4.500 3.500V6L8 9.500zM15.500 9.300a4 4 0 0 1 0 5.400M18 7a7.300 7.3 0 0 1 0 10"/>'), mute: gpsSvg('<path d="M4.500 9.500v5H8l4.500 3.500V6L8 9.500zM16 10l4 4M20 10l-4 4"/>'),
+      unlock: gpsSvg('<rect x="5.5" y="10.5" width="13" height="9" rx="2"/><path d="M8.5 10.5V8a3.5 3.5 0 0 1 6.7-1.400"/>'),
       lock: gpsSvg('<rect x="5.5" y="10.5" width="13" height="9" rx="2"/><path d="M8.500 10.500V8a3.500 3.5 0 0 1 7 0v2.500"/>'), hand: gpsSvg('<rect x="4" y="5" width="16" height="14" rx="2.5"/><path d="M4 15h16M12 15v4"/>'), more: gpsSvg('<path d="M9 5l7 7-7 7"/>')
     };
     const scSetup = () => 'curl -fsSLo saints-agent.py ' + telemetryEndpoint() + '/term/agent.py && python3 saints-agent.py --screen';
@@ -36878,7 +36883,7 @@ function screenWire() {
         + '<div class="gsc-keys" role="toolbar" aria-label="Keys" hidden></div><button type="button" class="gsc-tab" aria-label="Show the controls" title="Controls">' + SC_ICON.tune + '</button>'
         + '<div class="gsc-card" hidden><form autocomplete="off"><div class="gsc-ic"></div><h2></h2><p></p><input type="password" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false"><label class="gsc-keep"><input type="checkbox" checked><span>Keep it on this device</span></label><div class="gsc-err" role="alert"></div><div class="gsc-go"><button type="button" class="no">Close</button><button type="submit" class="yes"></button></div></form></div>';
       const css = getComputedStyle(panel); ['--gpa-accent', '--gpa-accent2', '--gpa-accent-fg'].forEach((v) => { const x = css.getPropertyValue(v); if (x) el.style.setProperty(v, x); });
-      root.appendChild(el);
+      root.appendChild(el); screenOpen = true; panel.classList.add('gpa-under');
       const q = (s) => el.querySelector(s);
       Object.assign(sc, { bar: q('.gsc-bar'), num: q('.gsc-num'), stage: q('.gsc-stage'), view: q('.gsc-view'), cv: q('canvas'), ptr: q('.gsc-ptr'), ta: q('.gsc-in'), sayEl: q('.gsc-say'), menu: q('.gsc-menu'), keysEl: q('.gsc-keys'), card: q('.gsc-card'), form: q('form'), input: q('form > input') });
       sc.ctx = sc.cv.getContext('2d', { alpha: false, desynchronized: true });
@@ -36886,15 +36891,15 @@ function screenWire() {
       sc.bar.addEventListener('click', (e) => { const t = e.target.closest('button'); if (t) scDo(t.dataset.do, t); });
       q('.gsc-tab').addEventListener('click', () => { el.classList.add('show'); });
       sc.sayEl.querySelector('button').addEventListener('click', () => { const f = sc.sayDo; scSay(''); if (f) f(); });
-      sc.card.querySelector('.no').addEventListener('click', () => scClose());
+      sc.card.querySelector('.no').addEventListener('click', () => { if (sc.card.classList.contains('low')) { scCard(null); scFocus(); } else scClose(); });
       sc.form.addEventListener('submit', (e) => { e.preventDefault(); if (sc.submit && !sc.form.classList.contains('busy')) sc.submit(); });
       // Nothing of this reaches the console below.
       ['keydown', 'keyup', 'keypress', 'beforeinput', 'input', 'paste', 'copy', 'cut', 'pointerdown', 'mousedown', 'click', 'wheel', 'touchstart', 'focusin'].forEach((t) => el.addEventListener(t, (e) => e.stopPropagation()));
       el.addEventListener('keydown', (e) => {   // (the keys meant for the Mac are the text field's: scKeys)
-        if (e.key === 'Escape' && !sc.menu.hidden) { e.preventDefault(); scMenu(null); scFocus(); } else if (e.key === 'Escape' && !sc.card.hidden && !sc.live) { e.preventDefault(); scClose(); }
+        if (e.key === 'Escape' && !sc.menu.hidden) { e.preventDefault(); scMenu(null); scFocus(); } else if (e.key === 'Escape' && !sc.card.hidden && sc.card.contains(e.target)) { e.preventDefault(); sc.card.querySelector('.no').click(); }
         else if (e.key === 'Tab' && !sc.live) { const all = [...el.querySelectorAll('button, input')].filter((x) => x.offsetParent && !x.disabled), i = all.indexOf(root.activeElement), n = i + (e.shiftKey ? -1 : 1); if (n < 0 || n >= all.length) { e.preventDefault(); all[n < 0 ? all.length - 1 : 0].focus(); } }
       });
-      scInput(); scMenus();
+      scInput(); scMenus(); scDisplay();
       sc.ro = new ResizeObserver(() => { scFit(); scWant(400); }); sc.ro.observe(sc.stage);
       const s = scSaved(), coarse = matchMedia('(pointer: coarse)').matches;
       Object.assign(sc, { look: SC_LOOK[s.look] ? s.look : 'auto', fps: SC_MIN_FPS.includes(s.fps) ? s.fps : 120, swap: s.swap == null ? !scApple : !!s.swap, hands: true, pad: s.pad == null ? coarse && Math.min(innerWidth, innerHeight) < 600 : !!s.pad, sound: false, display: 0, zoom: 1, px: 0, py: 0, at: { x: 0.5, y: 0.5, on: false }, shapes: new Map(), shape: '', mods: 0, sticky: 0, clipSent: null, ready: null, locked: false, tries: 0, stats: { n: 0, bytes: 0, fps: 0, mbit: 0, rtt: 0, at: performance.now() } });
@@ -36996,7 +37001,7 @@ function screenWire() {
       Object.assign(sc, { live: true, tries: 0, lostAt: 0, needKey: true, codec: video && !sc.noVideo ? 'h264' : 'jpeg', audio: opus ? 'opus' : 'pcm', told: -1 });
       scState('on'); scCard(null);
       const s = scSize(); sc.wanted = s;
-      scTell({ do: 'open', ...s, fps: sc.fps, codec: sc.codec, sound: sc.sound ? 1 : 0, audio: sc.audio, ...(sc.display ? { display: sc.display } : {}) });
+      scTell({ do: 'open', ...s, fps: scFps(), codec: sc.codec, sound: sc.sound ? 1 : 0, audio: sc.audio, ...(sc.display ? { display: sc.display } : {}) });
       clearInterval(sc.beat); sc.beat = setInterval(scBeat, 1000); scBeat(); scFocus(); scAwake();
     }
     const scTell = (o) => { if (sc.link && sc.live) sc.link.tell(o); };
@@ -37005,6 +37010,7 @@ function screenWire() {
       if (t > 0.5) { s.fps = s.n / t; s.mbit = s.bytes * 8 / t / 1e6; s.n = 0; s.bytes = 0; s.at = now; }
       if (sc.live) { sc.pingAt = sc.pingAt || new Map(); const n = (sc.pings = (sc.pings || 0) + 1); sc.pingAt.set(n, now); if (sc.pingAt.size > 20) sc.pingAt.clear(); scTell({ do: 'ping', n }); scArrived(true); }
       sc.num.textContent = sc.live && sc.ready ? Math.round(s.fps) + ' fps · ' + (s.rtt ? Math.round(s.rtt) + ' ms · ' : '') + (s.mbit < 10 ? s.mbit.toFixed(1) : Math.round(s.mbit)) + ' Mb/s' : '';
+      if (sc.live && sc.pings % 20 === 0) scDisplay();   // (the window may be on another display by now)
       if (sc.lostAt && now > sc.lostAt) { sc.lostAt = 0; scAgain(); }
     }
     // Says how far it has come: the Mac sends only as much as arrives. While the decoder is behind, it waits.
@@ -37014,7 +37020,7 @@ function screenWire() {
       if (!now && (n === sc.told || t - sc.toldAt < 12)) { if (n !== sc.told && !sc.soon) sc.soon = setTimeout(() => { sc.soon = 0; scArrived(); }, 12); return; }
       if (n < 0) return;
       sc.told = n; sc.toldAt = t;
-      const d = new DataView(new ArrayBuffer(12)); d.setUint8(0, 3); d.setBigUint64(1, BigInt(n)); d.setUint16(9, SC_LOOK[sc.look][3]); d.setUint8(11, sc.look === 'saver' ? Math.min(30, sc.fps) : sc.fps);
+      const d = new DataView(new ArrayBuffer(12)); d.setUint8(0, 3); d.setBigUint64(1, BigInt(n)); d.setUint16(9, SC_LOOK[sc.look][3]); d.setUint8(11, scFps());
       sc.ws.send(d.buffer);
     }
 
@@ -37026,7 +37032,7 @@ function screenWire() {
         if (!sc.live) return;
         const s = scSize(), o = sc.wanted || {};
         if (wait && o.w && Math.abs(s.w - o.w) < o.w * 0.12 && Math.abs(s.h - o.h) < o.h * 0.12) return;
-        sc.wanted = s; scTell({ do: 'want', ...s, fps: sc.look === 'saver' ? Math.min(30, sc.fps) : sc.fps, codec: sc.codec, sound: sc.sound ? 1 : 0, audio: sc.audio, ...(sc.display ? { display: sc.display } : {}) });
+        sc.wanted = s; scTell({ do: 'want', ...s, fps: scFps(), codec: sc.codec, sound: sc.sound ? 1 : 0, audio: sc.audio, ...(sc.display ? { display: sc.display } : {}) });
       }, wait || 0);
     }
     function scVideo(v) {
@@ -37034,7 +37040,7 @@ function screenWire() {
         const data = scWire.promptly(v.data), codec = scWire.codec(data) || 'avc1.640033';
         if (!sc.dec || sc.dec.state !== 'configured' || sc.decFor !== codec + v.w + 'x' + v.h) {
           if (sc.dec && sc.dec.state !== 'closed') sc.dec.close();
-          const dec = sc.dec = new VideoDecoder({ output: (f) => { if (sc.dec === dec) scDraw(f, f.displayWidth, f.displayHeight); f.close(); scArrived(); }, error: (e) => { if (sc.dec === dec) scBroke(e); } });
+          const dec = sc.dec = new VideoDecoder({ output: (f) => { if (sc.dec === dec) scNext(f); else f.close(); scArrived(); }, error: (e) => { if (sc.dec === dec) scBroke(e); } });
           try { dec.configure({ codec, optimizeForLatency: true }); } catch (e) { scBroke(e); return; }
           sc.decFor = codec + v.w + 'x' + v.h;
         }
@@ -37043,6 +37049,15 @@ function screenWire() {
       try { sc.dec.decode(new EncodedVideoChunk({ type: v.key ? 'key' : 'delta', timestamp: v.at * 1000, data: v.data })); } catch (e) { scBroke(e); }
       scArrived();
     }
+    // The newest picture is painted, once for each of this display's own: painting more would only take time.
+    function scNext(f) { if (sc.newest) sc.newest.close(); sc.newest = f; if (!sc.raf) sc.raf = requestAnimationFrame(() => { sc.raf = 0; const g = sc.newest; sc.newest = null; if (g) { if (sc.on) scDraw(g, g.displayWidth, g.displayHeight); g.close(); } }); }
+    // How many pictures a second this display shows: 60, 90 or 120 (Safari gives pages 60 on any display). Never taken for less than 60: a busy moment looks the same.
+    function scDisplay() {
+      const d = []; let last = 0;
+      const step = (t) => { if (last) d.push(t - last); last = t; if (d.length < 14) { requestAnimationFrame(step); return; } const hz = 1000 / d.sort((a, b) => a - b)[3], was = sc.hz; sc.hz = hz > 100 ? 120 : hz > 78 ? 90 : 60; if (sc.hz !== was && sc.live && sc.wanted) scWant(0); };
+      requestAnimationFrame(step);
+    }
+    const scFps = () => Math.min(sc.look === 'saver' ? 30 : 120, sc.fps, sc.hz || 60);
     function scKeyFrame() { const t = performance.now(); if (t - (sc.keyAt || 0) > 800) { sc.keyAt = t; scTell({ do: 'key' }); } }
     // The decoder gave up: a fresh start; the third time in a minute, pictures instead of video.
     function scBroke(e) {
@@ -37052,7 +37067,7 @@ function screenWire() {
     }
     async function scPicture(p) {
       const gen = sc.gen;
-      sc.picT = (sc.picT || Promise.resolve()).then(async () => { const b = await createImageBitmap(new Blob([p.data], { type: 'image/jpeg' })); if (gen === sc.gen) scDraw(b, p.w, p.h, p); b.close(); }).catch(() => scKeyFrame()).then(() => scArrived());
+      sc.picT = (sc.picT || Promise.resolve()).then(async () => { const b = await createImageBitmap(new Blob([p.data], { type: 'image/jpeg' })); if (sc.newest) { sc.newest.close(); sc.newest = null; } if (gen === sc.gen) scDraw(b, p.w, p.h, p); b.close(); }).catch(() => scKeyFrame()).then(() => scArrived());
     }
     function scDraw(f, w, h, part) {
       if (sc.cv.width !== w || sc.cv.height !== h) { sc.cv.width = w; sc.cv.height = h; scFit(); }
@@ -37101,7 +37116,6 @@ function screenWire() {
       if (!sc.locked) { if (sc.card.classList.contains('low')) { scCard(null); scFocus(); } return; }
       if (!sc.ready || !sc.ready.control || !sc.live) return;
       scCard({ low: true, icon: SC_ICON.lock, title: sc.mac.name + ' is locked', text: 'Your Mac’s password, typed in for you. It goes straight to the Mac, encrypted, and isn’t kept.', ask: 'Mac password', yes: 'Unlock', no: 'Hide', go: () => { const s = sc.input.value; if (!s) return; scBusy(true); sc.input.value = ''; scTell({ do: 'unlock', s }); } });
-      sc.card.querySelector('.no').focus && sc.input.focus({ preventScroll: true });
     }
 
     // -- ending, and coming back --
@@ -37135,15 +37149,15 @@ function screenWire() {
     function scState(s) { sc.el.dataset.state = s; scMarks(); if (s !== 'on') scMenu(null); }
     function scClose() {
       if (!sc.on) return;
-      const had = sc.pass;
-      if (sc.live && sc.link) { const ws = sc.ws, L = sc.link; sc.ws.onclose = null; L.tell({ do: 'bye' }).then(() => setTimeout(() => { try { ws.close(1000); } catch (e) { /* closed */ } L.end(); }, 400)); sc.ws = sc.link = null; }
-      sc.on = false; sc.gen++; scHang();
+      // (First the goodbye: a Mac that was unlocked from here locks at once. Then the pass ends.)
+      const had = sc.pass, leave = () => { if (had) api('/term/screen-leave', { pass: had }).catch(() => {}); };
+      if (!sc.live || !sc.link) leave(); else { const ws = sc.ws, L = sc.link; sc.ws.onclose = null; L.tell({ do: 'bye' }).then(() => setTimeout(() => { try { ws.close(1000); } catch (e) { /* closed */ } L.end(); leave(); }, 400)); sc.ws = sc.link = null; }
+      sc.on = false; sc.gen++; scHang(); if (sc.newest) { sc.newest.close(); sc.newest = null; }
       clearInterval(sc.beat); clearTimeout(sc.wantT); if (sc.ro) sc.ro.disconnect();
       if (sc.player) { sc.player.close(); sc.player = null; }
       if (sc.wake) { sc.wake.release().catch(() => {}); sc.wake = null; }
       if (document.fullscreenElement === host) document.exitFullscreen().catch(() => {});
-      sc.el.remove(); Object.assign(sc, { el: null, key: null, pass: '', ready: null, stage: null, shapes: new Map(), clipSent: null, noVideo: false, mac: null });
-      if (had) api('/term/screen-leave', {}).catch(() => {});
+      sc.el.remove(); screenOpen = false; panel.classList.remove('gpa-under'); Object.assign(sc, { el: null, key: null, pass: '', ready: null, stage: null, shapes: new Map(), clipSent: null, noVideo: false, mac: null });
       if (!box.hidden) (matchMedia('(pointer: coarse)').matches ? box : inp).focus();
     }
     async function scAwake() { try { if (navigator.wakeLock && !sc.wake && document.visibilityState === 'visible') { const w = sc.wake = await navigator.wakeLock.request('screen'); w.addEventListener('release', () => { if (sc.wake === w) sc.wake = null; }); } } catch (e) { /* not here */ } }
@@ -37344,15 +37358,15 @@ function screenWire() {
       set('hands', sc.hands); b('hands').title = sc.hands ? 'The mouse and the keyboard are the Mac’s. Press to only look.' : 'You’re only looking. Press to use the mouse and the keyboard.';
       set('touch', sc.pad); b('touch').title = sc.pad ? 'Trackpad: your finger moves the pointer' : 'Direct: it clicks where you touch'; b('touch').hidden = b('type').hidden = !sc.el.classList.contains('touch');
       set('sound', sc.sound); b('sound').innerHTML = SC_ICON[sc.sound ? 'sound' : 'mute']; b('sound').title = sc.sound ? 'Sound is on' : 'Sound is off';
-      b('displays').hidden = !r || r.displays.length < 2; b('hands').disabled = !on || !r || !r.control; ['type', 'keys', 'copy', 'paste', 'lock'].forEach((k) => { b(k).disabled = !may || (k !== 'type' && k !== 'keys' && sc.locked); }); ['displays', 'look', 'sound'].forEach((k) => { b(k).disabled = !on; });
-      b('lock').hidden = sc.locked; const fs = document.fullscreenElement === host; b('full').innerHTML = GPS_ICONS[fs ? 'minimize' : 'maximize']; b('full').setAttribute('aria-label', fs ? 'Leave full screen' : 'Full screen'); b('full').title = fs ? 'Leave full screen' : 'Full screen: every shortcut goes to the Mac'; b('full').hidden = !document.fullscreenEnabled; sc.el.classList.toggle('full', fs);
+      b('displays').hidden = !r || r.displays.length < 2; b('hands').disabled = !on || !r || !r.control; ['type', 'keys', 'copy', 'paste', 'lock'].forEach((k) => { b(k).disabled = !may || (k !== 'type' && k !== 'keys' && k !== 'lock' && sc.locked); }); ['displays', 'look', 'sound'].forEach((k) => { b(k).disabled = !on; });
+      b('lock').innerHTML = SC_ICON[sc.locked ? 'unlock' : 'lock']; b('lock').title = sc.locked ? 'Unlock the Mac with its password' : 'Lock the Mac'; b('lock').setAttribute('aria-label', b('lock').title); const fs = document.fullscreenElement === host; b('full').innerHTML = GPS_ICONS[fs ? 'minimize' : 'maximize']; b('full').setAttribute('aria-label', fs ? 'Leave full screen' : 'Full screen'); b('full').title = fs ? 'Leave full screen' : 'Full screen: every shortcut goes to the Mac'; b('full').hidden = !document.fullscreenEnabled; sc.el.classList.toggle('full', fs);
       sc.keysEl.hidden = !(may && sc.typing); scPtr();
     }
     function scDo(k, t) {
       if (k === 'close') { scClose(); return; }
       if (k === 'hands') { sc.hands = !sc.hands; if (!sc.hands) scTell({ do: 'free' }); } else if (k === 'touch') { sc.pad = !sc.pad; scSave('pad', sc.pad); scSay(sc.pad ? 'Trackpad: your finger moves the pointer, a tap clicks.' : 'Direct: it clicks where you touch.'); }
       else if (k === 'type') { sc.typing = !sc.typing; if (sc.typing) sc.ta.focus(); else sc.ta.blur(); if (sc.unfit) sc.unfit(); } else if (k === 'copy') { sc.clipAsked = true; scTell({ do: 'clip', now: 1 }); } else if (k === 'paste') { scPasteAsk(); return; } else if (k === 'sound') scSound(!sc.sound);
-      else if (k === 'lock') scTell({ do: 'lock' }); else if (k === 'full') { scFull(); return; } else { scMenu(sc.menu.hidden || sc.menuFor !== k ? k : null, t); return; }
+      else if (k === 'lock') { if (sc.locked) { scLocked(); return; } scTell({ do: 'lock' }); } else if (k === 'full') { scFull(); return; } else { scMenu(sc.menu.hidden || sc.menuFor !== k ? k : null, t); return; }
       scMarks(); if (k !== 'type') scFocus();
     }
     // Full screen, with the keys a browser otherwise keeps (⌘W, ⌘Tab, Esc) where it allows that.
@@ -37384,7 +37398,7 @@ function screenWire() {
       if (k === 'look') {
         const r = sc.ready, hz = r && r.hz ? Math.round(r.hz) : 0;
         head('Picture'); Object.entries(SC_LOOK).forEach(([id, l]) => row(l[0], { auto: 'as this window needs', sharp: 'every pixel of the Mac', saver: '30 fps, up to 2.5 Mb/s' }[id], () => { sc.look = id; scSave('look', id); scWant(0); scMenu('look', from); }, sc.look === id));
-        head('Most pictures a second'); SC_MIN_FPS.forEach((n) => row(String(n), n === 120 && hz && hz < 100 ? 'this display has ' + hz : '', () => { sc.fps = n; scSave('fps', n); scWant(0); scMenu('look', from); }, sc.fps === n));
+        head('Most pictures a second'); SC_MIN_FPS.forEach((n) => row(String(n), n === 120 && hz && hz < 100 ? 'the Mac’s display has ' + hz : n === 120 && sc.hz < 120 ? 'this device shows ' + sc.hz : '', () => { sc.fps = n; scSave('fps', n); scWant(0); scMenu('look', from); }, sc.fps === n));
         if (!scApple) { head('Keyboard'); row('Ctrl is ⌘', 'the search or Windows key is ⌃', () => { sc.swap = true; scSave('swap', true); scMenu('look', from); }, sc.swap); row('Ctrl is ⌃', 'the search or Windows key is ⌘', () => { sc.swap = false; scSave('swap', false); scMenu('look', from); }, !sc.swap); }
         if (r) sc.menu.appendChild(spEl('div', 'n', r.w + ' × ' + r.h + ' of ' + r.pw + ' × ' + r.ph + ' · ' + (r.codec === 'h264' ? 'video' : 'single pictures') + ' · encrypted from the Mac to this page'));
       }

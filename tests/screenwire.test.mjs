@@ -97,6 +97,11 @@ test('a stream that doesn’t say pictures come in order gets that said', { skip
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
+test('a real Mac’s own stream says so already: it’s left as it is', () => {
+  // (half a second from tests/mac/real-screen.py on macOS 27, a made-up window: VideoToolbox's software encoder)
+  const d = new Uint8Array(fs.readFileSync(new URL('fixtures/apple-screen.h264', import.meta.url)));
+  assert.equal(W.codec(d), 'avc1.640c1f'); assert.equal(W.promptly(d), d);
+});
 test('the console’s copy (script.js) is the same', () => {
   const cut = (f) => { const t = fs.readFileSync(new URL(f, import.meta.url), 'utf8'); return t.slice(t.indexOf('/* screenwire:begin */'), t.indexOf('/* screenwire:end */')); };
   assert.ok(cut('../web/screenwire.js').length > 5000); assert.equal(cut('../script.js'), cut('../web/screenwire.js'));

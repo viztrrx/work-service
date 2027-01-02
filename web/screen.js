@@ -76,6 +76,11 @@ export class ScreenDesk {
     if (was && was.id !== id) await this.close(was, 4000, 'elsewhere');
   }
   async close(v, code, why) { try { await this.link(v.agent, v.id).fetch('https://hub/screen-end', { method: 'POST', body: JSON.stringify({ code, why }) }); } catch (e) { /* it's over */ } }
+  // Closed by hand: the pass is over, and what it opened. Only with that pass: a device that another one took over from ends nothing.
+  async leave(token, sid) {
+    const p = await this.ctx.storage.get('screenpass');
+    if (p && p.sid === sid && (await hash(String(token))) === p.hash) await this.drop('');
+  }
   async drop(agent) {   // the computer was removed, or the owner closed the visit
     const was = await this.ctx.storage.get('screen');
     await this.ctx.storage.delete(['screenpass', 'screen']);

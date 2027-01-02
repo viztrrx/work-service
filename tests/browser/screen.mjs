@@ -5,7 +5,8 @@
 //          connection that breaks, a second device, what the relay could see, an admin
 //   file   the downloaded file: the same way in, the speed it reaches, JPEG when there's no video, full screen
 //   phone  an iPhone: trackpad and direct, scrolling, zoom, the keyboard and its bar of keys
-//   node tests/browser/screen.mjs [outDir] [app | file | phone]
+//   speed  (only when named) where the time goes
+//   node tests/browser/screen.mjs [outDir] [app | file | phone | speed]
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -53,7 +54,8 @@ function startAgent(args) { agent = spawn('python3', [MACPY, AGENT, ...args, ...
 const onMac = (...args) => new Promise((done) => { const c = spawn('python3', [MACPY, AGENT, ...args], { cwd: home, env: menv, stdio: ['ignore', 'pipe', 'pipe'] }); let t = ''; c.stdout.on('data', (d) => { t += d; }); c.stderr.on('data', (d) => { t += d; }); c.on('close', () => done(t)); });
 
 // ---- the page ----
-const browser = await launch();
+// (speed: no graphics card is imitated either, that only slows it down)
+const browser = await launch(PART === 'speed' ? { args: ['--disable-gpu', '--autoplay-policy=no-user-gesture-required'] } : {});
 const R = (page, fn, arg) => page.evaluate(([f, a]) => (0, eval)(f)(document.getElementById('gpa-root-host').shadowRoot, a), [String(fn), arg]);
 const sr = (sel) => `#gpa-root-host >> ${sel}`;
 const waitFor = (page, fn, arg, ms = 10000) => page.waitForFunction(([f, a]) => { const h = document.getElementById('gpa-root-host'); return !!h && (0, eval)(f)(h.shadowRoot, a); }, [String(fn), arg], { timeout: ms, polling: 50 }).then(() => true, () => false);
@@ -65,8 +67,8 @@ async function open(where, user, opts = DESK, init) {
     const set = () => { try { localStorage.setItem('gpa_admin_tele_endpoint', u); localStorage.setItem('gpa_openai_key_skip', '1'); } catch (e) { /* ignore */ } };
     if (location.protocol === 'file:') { const o = new MutationObserver(() => { o.disconnect(); set(); }); o.observe(document, { childList: true }); } else set();
     // What goes over the line to the relay, as it goes.
-    const WS = window.WebSocket; window.__wire = { urls: [], out: [], in: 0, socks: [] };
-    window.WebSocket = class extends WS { constructor(a, b) { super(a, b); if (/\/term\/screen/.test(a)) { window.__wire.urls.push(String(a)); window.__wire.socks.push(this); this.addEventListener('message', (e) => { window.__wire.in += e.data.byteLength; }); } } send(d) { if (/\/term\/screen/.test(this.url)) window.__wire.out.push(new Uint8Array(d.buffer ? d.buffer.slice(d.byteOffset, d.byteOffset + d.byteLength) : d.slice(0))); super.send(d); } };
+    const WS = window.WebSocket; window.__wire = { urls: [], out: [], in: 0, msgs: 0, socks: [] };
+    window.WebSocket = class extends WS { constructor(a, b) { super(a, b); if (/\/term\/screen/.test(a)) { window.__wire.urls.push(String(a)); window.__wire.socks.push(this); this.addEventListener('message', (e) => { window.__wire.in += e.data.byteLength; window.__wire.msgs++; }); } } send(d) { if (/\/term\/screen/.test(this.url)) window.__wire.out.push(new Uint8Array(d.buffer ? d.buffer.slice(d.byteOffset, d.byteOffset + d.byteLength) : d.slice(0))); super.send(d); } };
   }, W);
   if (init) await ctx.addInitScript(init);
   const page = await ctx.newPage(); page.on('pageerror', (e) => errors.push(user + ': ' + (e.stack || e))); page.on('console', (m) => { if (m.type() === 'warning' && /screen/.test(m.text())) errors.push('console: ' + m.text()); });
@@ -111,7 +113,12 @@ try {
   fs.writeFileSync(AGENT, await (await fetch(W + '/term/agent.py')).text());
   const file = path.join(home, 'Saints.html');
   if (PART === 'file') fs.writeFileSync(file, await (await fetch(W + '/download/saints-service.html', { headers: { 'X-GPA-Session': me } })).text());
-  const p = await open(PART === 'file' ? 'file://' + file : W + '/console/', 'ivan', PART === 'phone' ? { ...PHONES['iPhone 15'], defaultBrowserType: undefined } : { ...DESK, permissions: PART === 'app' ? ['clipboard-read', 'clipboard-write'] : [] });
+  const p = await open(PART === 'file' ? 'file://' + file : W + '/console/', 'ivan', PART === 'phone' ? { ...PHONES['iPhone 15'], defaultBrowserType: undefined } : { ...DESK, permissions: PART === 'app' ? ['clipboard-read', 'clipboard-write'] : [] }, PART === 'speed' ? () => {
+    const D = window.VideoDecoder; window.__dec = { out: 0, ms: [], at: new Map() };
+    window.VideoDecoder = class extends D { constructor(o) { super({ ...o, output: (f) => { const t = window.__dec.at.get(f.timestamp); window.__dec.at.delete(f.timestamp); window.__dec.out++; window.__dec.ms.push(performance.now() - t); o.output(f); } }); } decode(c) { window.__dec.at.set(c.timestamp, performance.now()); super.decode(c); } };
+    // …and a display with 120 pictures a second, imitated (Chromium without one has 60).
+    let at = 0; window.requestAnimationFrame = (f) => { const t = performance.now(); at = Math.max(at > t ? at : 0, Math.ceil(t / (1000 / 120)) * 1000 / 120); return setTimeout(() => f(performance.now()), at - t); }; window.cancelAnimationFrame = clearTimeout;
+  } : undefined);
   await shell(p);
   const code = (/code ([A-Z0-9]{4}-[A-Z0-9]{4})/.exec(await cmd(p, 'pair studio')) || [])[1];
   startAgent(['--pair', code]); await waitFor(p, (r) => /is paired and connected/.test(r.querySelector('.gsh-out').innerText), null, 20000);
@@ -142,7 +149,7 @@ try {
   const a1 = await pixels(p); await nap(400); const a2 = await pixels(p);
   check('…and moves', differ(a1, a2) > 20, differ(a1, a2)); await shot(p, 'desk');
   const o = heard().find((m) => m.do === 'open');
-  check('It asked for as many pictures and pixels as this screen has use for', o && o.fps === 120 && o.codec === 'h264' && o.w >= 640 && o.w <= 2560, o);
+  check('It asked for as many pictures and pixels as this display can show', o && o.fps === (PART === 'speed' ? 120 : 60) && o.codec === 'h264' && o.w >= 640 && o.w <= 2560, o);
 
   if (PART === 'app') {
     const wire = await p.evaluate(() => ({ urls: window.__wire.urls, kinds: [...new Set(window.__wire.out.map((d) => d[0]))].sort(), first: window.__wire.out.find((d) => d[0] === 1).length, text: window.__wire.out.map((d) => String.fromCharCode(...d)).join('') }));
@@ -186,6 +193,7 @@ try {
     // Lock and unlock
     await p.click(sr('.gsc [data-do="lock"]')); await title(p, 'studio is locked'); await nap(900);
     check('Locked: the lock screen shows, with a field for the password', macState().locked && await state(p) === 'on' && /studio is locked/.test(await card(p)), await card(p)); await shot(p, 'locked');
+    h = await since(async () => { await p.click(sr('.gsc-card .no')); await p.keyboard.press('z'); }); check('Hide: only the card goes, and typing reaches the lock screen', (await card(p)) === '' && await state(p) === 'on' && K(h).includes('6:1:0:z'), h); await p.click(sr('.gsc [data-do="lock"]')); check('The Unlock button brings it back', /studio is locked/.test(await card(p)), await card(p));
     await fill(p, 'nope'); await title(p, 'still locked'); check('A wrong password', macState().locked && /still locked/.test(await card(p)), await card(p));
     await fill(p, MACPASS); await waitFor(p, (r) => r.querySelector('.gsc-card').hidden); check('The Mac’s password unlocks it', !macState().locked && (await card(p)) === '', await card(p));
     const left = await R(p, (r) => r.querySelector('.gsc-card form > input').value); check('…and isn’t kept', left === '' && !(await p.evaluate((s) => JSON.stringify({ ...localStorage, ...sessionStorage }).includes(s), MACPASS)), left);
@@ -195,14 +203,30 @@ try {
     check('…still unlocked: it was back within a minute', !macState().locked);
     // A second device takes over
     const p2 = await open(W + '/console/', 'ivan'); check('Another device: PIN and key, and it’s there', await enter(p2), await card(p2)); await title(p, 'somewhere else'); check('…and the first one says so', /opened somewhere else/.test(await card(p)), await card(p));
+    await p.click(sr('.gsc-card .no')); await nap(1200); check('…whose Close doesn’t end the other one’s visit', await state(p2) === 'on' && !macState().locked, await state(p2));
     await p2.click(sr('.gsc [data-do="close"]')); for (let i = 0; i < 40 && !macState().locked; i++) await nap(200);
-    check('Closed by hand: the Mac that was unlocked from here is locked again', macState().locked === true && !(await R(p2, (r) => !!r.querySelector('.gsc'))));
-    await fill(p, '').catch(() => {}); await p.click(sr('.gsc-card .yes')); await title(p, 'Your PIN', 8000); check('After that the pass is over: the PIN again', /^Your PIN/.test(await card(p)), await card(p));
-    await p.click(sr('.gsc-card .no')); check('Close leaves the console as it was', !(await R(p, (r) => !!r.querySelector('.gsc'))) && await R(p, (r) => !r.querySelector('#gsh').hidden));
+    check('Closed by hand: the Mac that was unlocked from here is locked again', macState().locked === true && !(await R(p2, (r) => !!r.querySelector('.gsc'))), JSON.stringify(heard().slice(-4)) + fs.readFileSync(path.join(home, '.screen.log'), 'utf8').slice(-500));
+    await cmd(p2, 'screen'); await title(p2, 'Your PIN', 8000); check('After that: the PIN again', /^Your PIN/.test(await card(p2)), await card(p2));
+    await p2.click(sr('.gsc-card .no')); check('Close leaves the console as it was', !(await R(p2, (r) => !!r.querySelector('.gsc'))) && await R(p2, (r) => !r.querySelector('#gsh').hidden && getComputedStyle(r.querySelector('#gsh')).visibility === 'visible'));
     // An admin; the log
     const q = await open(W + '/console/', 'ada'); await shell(q); check('An admin has no such command', /no command|Only the owner/.test(await cmd(q, 'screen')));
     const log = JSON.stringify(await admin('/admin/audit?limit=200')); check('The Audit log: opened and closed, nothing of what was there', /term_screen"/.test(log) && /term_screen_end/.test(log) && !/from the Mac|pass wörd/.test(log), log.slice(0, 400));
     const mlog = agentLog + fs.readFileSync(path.join(home, '.screen.log'), 'utf8') + fs.readFileSync(path.join(home, 'agent.json'), 'utf8'); check('No password and no key in the Mac’s logs or the agent’s file', !mlog.includes(MACPASS) && !mlog.replace(set, '').includes(KEY));
+  }
+
+  if (PART === 'speed') {
+    // Where the time goes, for 5 s each. (No graphics card here: the browser decodes and draws on the processor.)
+    const cdp = await p.context().newCDPSession(p); await cdp.send('Performance.enable'); await cdp.send('Profiler.enable');
+    const sum = async () => Object.fromEntries((await cdp.send('Performance.getMetrics')).metrics.map((m) => [m.name, m.value]));
+    for (const [w, h, blank] of [[1200, 800], [640, 480], [1200, 800, 'without painting']]) {
+      if (blank) await p.evaluate(() => { const d = CanvasRenderingContext2D.prototype.drawImage; CanvasRenderingContext2D.prototype.drawImage = function (i, ...a) { if (!(i instanceof VideoFrame)) d.call(this, i, ...a); }; });
+      await p.setViewportSize({ width: w, height: h }); await nap(2500);
+      const a = await sum(), i = await p.evaluate(() => [window.__wire.in, window.__wire.msgs, performance.now(), window.__dec.out]); await cdp.send('Profiler.start'); await nap(5000);
+      const { profile } = await cdp.send('Profiler.stop'), b = await sum(), j = await p.evaluate(() => [window.__wire.in, window.__wire.msgs, performance.now(), window.__dec.out, window.__dec.ms.slice(-200).sort((x, y) => x - y)]), s = (j[2] - i[2]) / 1000;
+      check(`${w}x${h}${blank ? ' ' + blank : ''}: 120 pictures a second arrive and are decoded`, (j[1] - i[1]) / s > 108 && (j[3] - i[3]) / s > 108, [(j[1] - i[1]) / s, (j[3] - i[3]) / s]);
+      const self = new Map(); profile.nodes.forEach((n) => { const k = n.callFrame.functionName + ':' + n.callFrame.lineNumber; self.set(k, (self.get(k) || 0) + n.hitCount); }); const all = profile.nodes.reduce((n, x) => n + x.hitCount, 0);
+      console.log(`${w}x${h}${blank ? ' ' + blank : ''}: ${await num(p)} | messages ${((j[1] - i[1]) / s).toFixed(0)}/s, decoded ${((j[3] - i[3]) / s).toFixed(0)}/s, decoding ${j[4][100]?.toFixed(1)} ms (slow ones ${j[4][190]?.toFixed(1)}), main thread ${Math.round((b.TaskDuration - a.TaskDuration) / s * 100)}% of which script ${Math.round((b.ScriptDuration - a.ScriptDuration) / s * 100)}% | ` + [...self].sort((x, y) => y[1] - x[1]).slice(0, 7).map(([k, v]) => `${k} ${(v / all * 100).toFixed(0)}%`).join(', '));
+    }
   }
 
   if (PART === 'file') {
