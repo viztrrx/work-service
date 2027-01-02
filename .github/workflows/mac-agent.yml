@@ -1,6 +1,7 @@
 name: Agent on a real Mac
 # The agent's Mac parts on GitHub's macOS machines: tests/mac/real-mac.py (texts, muting, Focus, maps)
-# and tests/mac/real-screen.py (the screen, also while it's locked).
+# and tests/mac/real-screen.py (the screen, also while it's locked); and how the viewer paints in
+# real Safari, on the Mac and on an iPhone simulator (tests/mac/real-safari.py).
 # No secrets and no accounts: everything there is made up.
 on:
   push:
@@ -32,3 +33,15 @@ jobs:
         with: { persist-credentials: false }
       - run: /usr/bin/python3 tests/mac/real-screen.py
         env: { SHOW: '1' }
+  safari:
+    strategy:
+      fail-fast: false
+      matrix: { os: [macos-26, xcode-27] }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - run: /usr/bin/python3 tests/mac/real-safari.py mac
+      - if: always()
+        run: /usr/bin/python3 tests/mac/real-safari.py iphone
