@@ -1484,7 +1484,7 @@ node tests/browser/eaglercraft.e2e.mjs     # 83
 node tests/browser/console-app.mjs         # 20
 node tests/browser/announcements.mjs       # 15
 node tests/browser/admin-shell.mjs         # 73, in three parts at once
-node tests/browser/screen.mjs              # 114, in four parts at once (the Mac's screen); `speed` by itself
+node tests/browser/screen.mjs              # 117, in four parts at once (the Mac's screen); `speed` by itself
 node tests/browser/notifications.mjs       # 15
 node tests/browser/notification-links.mjs  # 15
 node tests/browser/allowlist.mjs           # 6
