@@ -17,7 +17,7 @@ list (rounds 1–3) was finished and pushed.
     (bugs.webkit.org 260459). `scDraw` did that while fewer than five places changed. Chromium draws it right, so no test here saw it.
   - **Now:** `scDraw` always draws the whole picture at 0, 0 and clips it to the places. Only the viewer changed, nothing on the Mac. **Never cut a part out of a VideoFrame with drawImage.**
   - Tests: `tests/mac/real-safari.py` (job `safari`) runs the real `scDraw` in Safari on GitHub's Mac and on its iPhone simulator. Before the fix, on the iPhone: 3.9 % of the
-    pixels wrong; clipped: none. `tests/browser/screen.mjs` imitates Safari's way in `share` and `phone`.
+    pixels wrong; with it none (13 of 13, iOS 26.5). GitHub's Mac has no graphics card and its Safari can't read the viewer's kind of canvas back: the test takes a plain one there. `tests/browser/screen.mjs` imitates Safari's way in `share` and `phone`.
   - With a long name of the Mac, the viewer's ✕ went to a line of its own on a phone held upright: the numbers give way now (`.gsc-num`).
 - **The Mac's screen: one key for all devices, and a sharper picture (2027-01-02)**, branch `claude/fervent-shannon-dj43f6`, pushed to
   `main` when the owner says so. README: "Your Mac's screen" (#mac-screen). The owner's words: "make it work across all my devices im signed in on thru the web app

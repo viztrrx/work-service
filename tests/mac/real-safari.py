@@ -26,7 +26,9 @@ try {
   const sc = {}; const scFit = () => {};
   %s
   const canvas = (w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; };
-  const make = (w, h) => { sc.cv = canvas(w, h); sc.ctx = sc.cv.getContext('2d', { alpha: false, desynchronized: true }); return sc.ctx; };
+  // As the viewer makes it. Where Safari can't read such a canvas back (GitHub's Mac has no graphics card), one without it: the drawing is the same.
+  let plain = false; { const t = canvas(64, 64).getContext('2d', { alpha: false, desynchronized: true }); t.fillStyle = '#f00'; t.fillRect(0, 0, 64, 64); try { plain = t.getImageData(0, 0, 1, 1).data[0] < 200; } catch (e) { plain = true; } } out.plain = plain;
+  const make = (w, h) => { sc.cv = canvas(w, h); sc.ctx = sc.cv.getContext('2d', plain ? { alpha: false, willReadFrequently: true } : { alpha: false, desynchronized: true }); return sc.ctx; };
   const all = (c, w, h) => c.getImageData(0, 0, w, h).data;
   // How much of it is wrong: inside the places it has to be the picture, outside black.
   const wrong = (is, want, w, h, places) => { let n = 0; for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const i = 4 * (y * w + x), on = places.some(([a, b, c, d]) => x >= a && x < a + c && y >= b && y < b + d); if ([0, 1, 2].some((k) => Math.abs(is[i + k] - (on ? want[i + k] : 0)) > 24)) n++; } return Math.round(n / (w * h) * 1e4) / 100; };
@@ -39,7 +41,7 @@ try {
     make(w, h); scDraw(f, w, h, null, null); out.checks[name + ': the viewer, all of it'] = wrong(all(sc.ctx, w, h), want, w, h, [[0, 0, w, h]]);
     make(w, h); scDraw(f, w, h, null, []); out.checks[name + ': the viewer, no place'] = wrong(all(sc.ctx, w, h), want, w, h, []);
   }
-  const g = canvas(532, 400), gc = g.getContext('2d'); for (let y = 0; y < 400; y += 16) for (let x = 0; x < 532; x += 16) { gc.fillStyle = `rgb(${x %% 256},${y %% 256},${(x * 7 + y * 3) %% 256})`; gc.fillRect(x, y, 16, 16); }
+  const g = canvas(532, 400), gc = g.getContext('2d', plain ? { willReadFrequently: true } : undefined); for (let y = 0; y < 400; y += 16) for (let x = 0; x < 532; x += 16) { gc.fillStyle = `rgb(${x %% 256},${y %% 256},${(x * 7 + y * 3) %% 256})`; gc.fillRect(x, y, 16, 16); }
   // (Safari 27 on a Mac without a real display can refuse to make one. The viewer never does, it only decodes.)
   let made = null; try { made = new VideoFrame(g, { timestamp: 0 }); } catch (e) { out.unmade = e.name + ': ' + e.message; }
   if (made) { await each('a picture made here', made, 532, 400); made.close(); }
@@ -99,7 +101,7 @@ def see(where, s):
     except queue.Empty:
         ok(where + ': the page answered', False)
         return
-    print(where, r.get('ua'), 'secure', r.get('secure'), r.get('codec'), flush=True)
+    print(where, r.get('ua'), 'secure', r.get('secure'), r.get('codec'), 'canvas without a graphics card' if r.get('plain') else '', flush=True)
     if r.get('unmade'):
         print('told  %s: no picture could be made here — %s' % (where, r['unmade']), flush=True)
     ok(where + ': the page ran to the end', 'error' not in r, r.get('error', ''))
