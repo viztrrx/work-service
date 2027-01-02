@@ -544,6 +544,7 @@ typedef struct { BOOL dirty, soft, fresh; float heat; double when, sent; } Tile;
   for (int i = 0; i < all; i++) o[i] = key || (again ? tile[i].soft : tile[i].dirty);
   NSData *where = exact && !key && !jpeg ? [self rects:o] : nil;   // (it may take in a few more)
   CGRect part = [self around:o];
+  if (jpeg) for (int i = 0; i < all; i++) if (again || CGRectIntersectsRect(part, CGRectMake(i % cols * TILE, i / cols * TILE, TILE, TILE))) o[i] = 1;   // (one picture of all that's between them, too)
   for (int i = 0; i < all; i++) if (o[i] || (!exact && !jpeg)) { tile[i].dirty = NO; tile[i].soft = YES; tile[i].sent = t; }
   dirty = NO; wantKey = NO; lastEncode = t;
   if (jpeg) { [self picture:ms whole:key || again part:part fine:again]; return; }
@@ -602,7 +603,7 @@ typedef struct { BOOL dirty, soft, fresh; float heat; double when, sent; } Tile;
       if (!to) return nil;
       CGImageDestinationAddImage(to, i, (__bridge CFDictionaryRef)how); BOOL good = CGImageDestinationFinalize(to); CFRelease(to); return good ? o : nil; };
     NSData *o = as(CFSTR("public.png"), nil);
-    if (!photos && o.length > w * (size_t)h * 0.9) { NSData *j = as(CFSTR("public.jpeg"), @{(id)kCGImageDestinationLossyCompressionQuality: @0.93}); if (j && j.length < o.length * 0.6) o = j; }
+    if (!photos && o.length > w * (size_t)h * 1.6) {   // (icons and writing have less, photos more) NSData *j = as(CFSTR("public.jpeg"), @{(id)kCGImageDestinationLossyCompressionQuality: @0.93}); if (j && j.length < o.length * 0.6) o = j; }
     if (i) CGImageRelease(i);
     CGDataProviderRelease(d); CGColorSpaceRelease(cs);
     CVPixelBufferUnlockBaseAddress(latest, kCVPixelBufferLock_ReadOnly);

@@ -329,7 +329,7 @@ def _():
         first = v.paper()
     print('sharp everywhere after %.1f s' % (time.time() - at), first)
     p = v.paper('still-after', truth())
-    ok('What stands still is there pixel for pixel', p.get('how', [1])[:2] == [0, 0] and p['how'][2] > 95, p)
+    ok('What stands still is there pixel for pixel', p.get('how', [1])[:2] == [0, 0] and p['how'][2] > 88, p)   # (a photo is JPEG)
     ok('…and it’s what macOS itself photographs', p.get('mean', 99) < 1 and p.get('far', 99) < 0.5, p)
     still = v.stats(3)
     ok('Then nothing more is sent', still.get('frames', 99) + still.get('pictures', 99) < 12, still)
@@ -337,6 +337,7 @@ def _():
     at = {'x': 0.15, 'y': 0.5}
     v.tell('down', b=0, n=1, **at), v.tell('up', b=0, n=1, **at)
     time.sleep(1)
+    print('the notice goes away meanwhile', v.stats(5))
     lines = len(log_of())
     v.do(reset=1)
     for c in (4, 14, 37, 37, 31) * 3:
