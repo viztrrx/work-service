@@ -117,6 +117,7 @@ static void sendSealed(NSData *head, NSData *body) {
   });
 }
 static void tell(NSDictionary *d) {
+  if (![NSJSONSerialization isValidJSONObject:d]) { say([NSString stringWithFormat:@"this can't be said: %@", d[@"t"]]); return; }
   NSMutableData *j = [NSMutableData dataWithBytes:"J" length:1];
   [j appendData:[NSJSONSerialization dataWithJSONObject:d options:0 error:nil]];
   sendSealed(j, nil);
@@ -616,6 +617,7 @@ static OSStatus feed(AudioConverterRef c, UInt32 *n, AudioBufferList *io, AudioS
 
 // -- the pointer: its place when someone else moves it, and its shape --
 - (void)pointer {
+  if (CGRectIsEmpty(bounds)) return;   // (not known yet: a place in nothing isn't a number, and a timer that fails once is never called again)
   CGEventRef e = CGEventCreate(NULL); if (!e) return;
   CGPoint p = CGEventGetLocation(e); CFRelease(e);
   BOOL on = CGRectContainsPoint(bounds, p);

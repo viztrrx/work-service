@@ -310,6 +310,11 @@ def _():
         known_ = known()
     print('the password is', 'set' if known_ else 'NOT set: unlocking can’t be tested here')
     print(run('sudo', 'sysadminctl', '-screenLock', 'immediate', '-password', PASSWORD))
+    opens = PASSWORD
+    if not known_:   # Its own password stays unknown: on this throwaway machine the second administrator may unlock it too.
+        print(run('sudo', 'security', 'authorizationdb', 'read', 'system.login.screensaver')[-500:])
+        print(run('sudo', 'security', 'authorizationdb', 'write', 'system.login.screensaver', 'authenticate-session-owner-or-admin'))
+        opens = PASSWORD + '2'
     v = View(KEY[0])
     v.open()
     v.stats(1)
@@ -328,7 +333,7 @@ def _():
     r = v.said('unlock', 15)
     ok('A wrong password doesn’t unlock it', r.get('ok') is False and A.screen_locked(), r)
     time.sleep(2)
-    v.tell('unlock', s=PASSWORD)
+    v.tell('unlock', s=opens)
     r = v.said('unlock', 15)
     print([x for x in v.all if 'text' in x.get('said', {})])
     ok('The right one does', r.get('ok') is True and not A.screen_locked(), r)
@@ -350,7 +355,7 @@ def _():
     ok('…with a picture', v.picture('locked-new'), v.all[-5:])
     v.tell('k', c=51, on=1), v.tell('k', c=51, on=0)
     time.sleep(1)
-    v.tell('text', s=PASSWORD)
+    v.tell('text', s=opens)
     time.sleep(0.5)
     v.tell('k', c=36, on=1), v.tell('k', c=36, on=0)
     r = v.said('locked', 12)
