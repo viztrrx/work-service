@@ -11,6 +11,34 @@ list (rounds 1–3) was finished and pushed.
 ## 0. Read this first
 
 ### Status right now
+- **The owner's Mac on the console: see it, use it, unlock it (2027-01-02)**, branch `claude/fervent-shannon-dj43f6`, pushed to
+  `main` when the owner says so. README: "Your Mac's screen" (#mac-screen). The owner's words: "build my own viewer but harden the
+  relay as hard as you can, make it so even if my mac locks i can still be able to see the screen and type the password to unlock
+  it, and make it function up to 120fps the most you can and still have the full mac functionality". (It came from looking at
+  lewisorton/tailremote, which is AGPL: nothing of it is in here.)
+  - **The Mac:** agent 1.7.0. `agent/screen/saints-screen.m` (ScreenCaptureKit, VideoToolbox, CGEvent; `SCREEN_M` in the agent, put there by
+    `node scripts/embed-agent.mjs`) is compiled on the Mac. Like the texts, macOS's switches belong to a small app, "Saints Screen", that is **never
+    rebuilt** (`SCREEN_BUILD`); only the program beside it changes. `Screens` starts one program per visit and locks the Mac after a visit that
+    unlocked it. `Pace` in the agent decides the bit rate and how much may be on its way, from the viewer's counts.
+  - **The relay:** `web/screen.js`. `ScreenLink` is a Durable Object per visit that passes on sealed messages in strict order, kind and size;
+    `ScreenDesk` in the owner's hub keeps the pass and which visit is open. Owner only, PIN each time (`checkPin`, with the sign-in's
+    lockouts), ticket in `Sec-WebSocket-Protocol` and never in an address, owner and session checked again every minute.
+  - **End to end:** `web/screenwire.js` (copied into script.js; a test compares them). ECDH P-256 for each visit, mixed with the screen key (100 random
+    bits made on the Mac), AES-CTR + HMAC with counted messages. The Worker never has the key.
+  - **The viewer:** `sc…` in script.js, `.gsc…` in its CSS. WebCodecs, JPEG without it. It paints only the newest picture, once for each of this display's.
+    `screenOpen` stops what moves under it: the star sky alone took 73% of a page without a graphics card, and 120 pictures became 40.
+  - Each bit once: a timer on the Mac that throws once is never called again (an empty display size gave NaN in JSON, and the pointer was gone
+    for the whole visit: `isValidJSONObject` now). Esc on the lock screen turns the display off. `/term/screen-leave` must come after the goodbye,
+    else the relay cuts the line first and the Mac stays unlocked for a minute.
+  - Measured here (Worker in workerd, real agent, stand-in Mac, no graphics card): 120 pictures a second arrive and are decoded in 3-6 ms, 100 to 119 are painted;
+    60 on a 60 Hz display, 4 ms there and back. GitHub's Macs (macOS 26.7.3 and 27): 60 of 60, their display has no more.
+  - **Not checked for real:** that a RIGHT password opens the lock. GitHub's Macs show their lock screen and the field fills with as many dots as were
+    sent, and macOS refuses a wrong one, but that account's own password isn't known and macOS won't let it be replaced (no secure token; a second administrator with
+    `authenticate-session-owner-or-admin` didn't get in either). `real-screen.py` prints NOT TRIED there. Also not: the owner's own Mac (its switches, 120 on a
+    ProMotion display, the hardware encoder), and the wait through Cloudflare.
+  - Cost: a Durable Object bills incoming WebSocket messages 20 to 1, about 65,000 requests for an hour of full motion at 120.
+  - Tests: `tests/screen.test.mjs`, `tests/screenwire.test.mjs`, `tests/browser/screen.mjs [outDir] [app | file | phone | speed | docs]`
+    (`tests/fixtures/screen-mac.mjs` is the stand-in Mac), `tests/mac/real-screen.py` on GitHub's Macs (job `screen`).
 - **Spotify: the right time, the big song, the mini player (2026-12-31)**, branch `claude/fervent-shannon-dj43f6`, pushed to
   `main` when the owner says so. README: "Spotify". The owner's words: "it guesses the time stamp of the song instead of getting
   the correct time stamp … when i press the song image … it should center the song … enable (or the html file auto enables the mini player)".
@@ -1443,6 +1471,7 @@ node tests/browser/eaglercraft.e2e.mjs     # 83
 node tests/browser/console-app.mjs         # 20
 node tests/browser/announcements.mjs       # 15
 node tests/browser/admin-shell.mjs         # 73, in three parts at once
+node tests/browser/screen.mjs              # 87, in three parts at once (the Mac's screen); `speed` by itself
 node tests/browser/notifications.mjs       # 15
 node tests/browser/notification-links.mjs  # 15
 node tests/browser/allowlist.mjs           # 6

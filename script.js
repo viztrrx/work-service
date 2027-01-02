@@ -3223,6 +3223,7 @@ function modelSupportsReasoning(id) { return /^(gpt-[5-9]|o\d)/i.test((id || '')
       .gsc-keys { flex: none; display: flex; gap: 6px; padding: 7px 8px; overflow-x: auto; background: #0f1118; border-top: 1px solid var(--line); scrollbar-width: none; } .gsc-keys button { flex: 1 0 44px; min-height: 42px; padding: 0 8px; border: 0; border-radius: 9px; background: var(--soft); font-size: 15px; touch-action: manipulation; } .gsc-keys button[aria-pressed="true"] { background: var(--gpa-accent); color: var(--gpa-accent-fg, #0b0b12); }
       .gsc:has(.gsc-keys:not([hidden])) .gsc-say { bottom: calc(74px + env(safe-area-inset-bottom)); } .gsc:has(.gsc-card.low:not([hidden])) :is(.gsc-keys, .gsc-say) { display: none; }
       .gpa-under { visibility: hidden; }
+      @media (min-width: 901px) { .gsc-card.low { place-items: end; } }   /* (beside the Mac's own password field, not on it) */
       .gsc.touch .gsc-bar button { width: 44px; height: 44px; } .gsc.touch .gsc-menu button { min-height: 44px; } .gsc.touch .gsc-go button { min-height: 44px; } .gsc.touch .gsc-tab { width: 30px !important; height: 72px !important; }
       @media (max-width: 700px) { .gsc-bar { flex-wrap: wrap; column-gap: 8px; row-gap: 0; } .gsc-btns { order: 9; flex: 1 0 100%; } .gsc-card { inset: 0; } .gsc-bar b { max-width: 42vw; } }
       /* (end of the screen) */
@@ -38452,7 +38453,7 @@ function screenWire() {
         else if (c && c.more) list = c.more();
         tips = list.filter((x) => x.toLowerCase().startsWith(typed) && x.toLowerCase() !== typed).map((x) => [x.trim(), head + m[1] + ' ' + x]);
       }
-      tips = tips.slice(0, 11);
+      tips = tips.slice(0, 12);
       chips.textContent = '';
       tips.forEach((t) => { const b = spEl('button', '', t[0]); b.tabIndex = -1; b.addEventListener('pointerdown', (e) => e.preventDefault()); b.addEventListener('mousedown', (e) => e.preventDefault());
         b.addEventListener('click', () => { inp.value = t[1]; if (t[2]) enter(); else { suggest(); inp.focus(); } }); chips.appendChild(b); });

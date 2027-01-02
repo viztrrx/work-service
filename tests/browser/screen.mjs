@@ -5,6 +5,7 @@
 //          connection that breaks, a second device, what the relay could see, an admin
 //   file   the downloaded file: the same way in, the speed it reaches, JPEG when there's no video, full screen
 //   phone  an iPhone: trackpad and direct, scrolling, zoom, the keyboard and its bar of keys
+//   docs   (only when named) the README's pictures, with two that a real Mac of GitHub's gave (tests/fixtures/mac-*.jpg)
 //   speed  (only when named) where the time goes
 //   node tests/browser/screen.mjs [outDir] [app | file | phone | speed]
 import fs from 'node:fs';
@@ -128,7 +129,7 @@ try {
     check('Not set up: what to do on the Mac', /isn’t set up on studio yet/.test(not) && not.includes('--screen') && /Waiting for it/.test(not), not);
     await shot(p, 'steps');
   }
-  setMac({ screen: true, control: true });
+  setMac({ screen: true, control: true, ...(PART === 'docs' ? { pictures: { desk: path.join(ROOT, 'tests/fixtures/mac-desk.jpg'), locked: path.join(ROOT, 'tests/fixtures/mac-locked.jpg') } } : {}) });
   const set = await onMac('--screen', ...cfg.slice(0, 2)); KEY = (/YOUR SCREEN KEY:\s+([A-Z0-9-]{24})/.exec(set) || [])[1] || '';
   check('The set-up on the Mac gives a screen key', KEY.length === 24, set);
 
@@ -147,7 +148,7 @@ try {
   check('The screen shows', await live(p), (await card(p)) + ' ' + agentLog.slice(-500));
   await nap(1500);
   const a1 = await pixels(p); await nap(400); const a2 = await pixels(p);
-  check('…and moves', differ(a1, a2) > 20, differ(a1, a2)); await shot(p, 'desk');
+  check('…and moves', PART === 'docs' || differ(a1, a2) > 20, differ(a1, a2)); await shot(p, 'desk');
   const o = heard().find((m) => m.do === 'open');
   check('It asked for as many pictures and pixels as this display can show', o && o.fps === (PART === 'speed' ? 120 : 60) && o.codec === 'h264' && o.w >= 640 && o.w <= 2560, o);
 
@@ -212,6 +213,13 @@ try {
     const q = await open(W + '/console/', 'ada'); await shell(q); check('An admin has no such command', /no command|Only the owner/.test(await cmd(q, 'screen')));
     const log = JSON.stringify(await admin('/admin/audit?limit=200')); check('The Audit log: opened and closed, nothing of what was there', /term_screen"/.test(log) && /term_screen_end/.test(log) && !/from the Mac|pass wörd/.test(log), log.slice(0, 400));
     const mlog = agentLog + fs.readFileSync(path.join(home, '.screen.log'), 'utf8') + fs.readFileSync(path.join(home, 'agent.json'), 'utf8'); check('No password and no key in the Mac’s logs or the agent’s file', !mlog.includes(MACPASS) && !mlog.replace(set, '').includes(KEY));
+  }
+
+  if (PART === 'docs') {
+    const to = (name) => fs.copyFileSync(path.join(OUT, 'docs-' + name + '.png'), path.join(ROOT, 'docs/screenshots/20-terminal', name + '.png'));
+    await nap(2500); await shot(p, '21-screen'); to('21-screen');
+    setMac({ locked: true }); await title(p, 'studio is locked'); await nap(2500); await shot(p, '22-screen-locked'); to('22-screen-locked'); setMac({ locked: false });
+    const q = await open(W + '/console/', 'ivan', { ...PHONES['iPhone 15'], defaultBrowserType: undefined }); await enter(q); await nap(2500); await q.click(sr('.gsc [data-do="type"]')); await nap(600); await shot(q, '23-screen-phone'); to('23-screen-phone');
   }
 
   if (PART === 'speed') {

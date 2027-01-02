@@ -855,6 +855,7 @@ The admin shell can open a real terminal on **your own computer** (a laptop or d
 | `lan get http://192.168.1.50/` | A request to a device on the Wi-Fi this device is on; also `lan post http://esp32.local/led {"on":true}`, `put`, `delete`. JSON comes back laid out |
 | `wisp` | A Wisp server there, with a `wss://` address for the Proxy; see [below](#own-wisp) |
 | `texts` | Your iMessage and SMS, through your Mac (the owner only); see [below](#texts) |
+| `screen` | Your Mac's screen, to see and use from here, locked or not (the owner only); see [below](#mac-screen) |
 | `unpair laptop` | Removes it; its key stops working at once |
 
 ![scan, devices, and lan get/post to an ESP32 at home](docs/screenshots/20-terminal/03-scan-and-lan.png)
@@ -1001,6 +1002,74 @@ python3 saints-agent.py --messages focus "Do Not Disturb"
 <img src="docs/screenshots/20-terminal/16-texts-phone.png" alt="A conversation on a phone" width="300"> <img src="docs/screenshots/20-terminal/20-texts-phone-place.png" alt="A conversation with someone who shares their location, on a phone" width="300">
 
 (The people, numbers and places in these pictures are made up, and so are the maps in them: on a real Mac they are Apple's.)
+
+#### Your Mac's screen (owner only) {#mac-screen}
+
+![The Mac's screen in the console, with Spotlight open](docs/screenshots/20-terminal/21-screen.png)
+
+`screen` in the shell shows **your own Mac's screen** and lets you use it from here: mouse, keyboard, clipboard and sound, in the web app and the downloaded file, on a computer, a Chromebook or a phone. It works while the Mac is locked too: you see its lock screen and type the password.
+
+**Set it up** (once, at the Mac itself, because macOS takes these answers only there):
+
+1. Pair the Mac if it isn't yet (`pair`, above).
+2. In the Mac's Terminal:
+   ```bash
+   curl -fsSLo saints-agent.py https://donnajbe.viztrrx.workers.dev/term/agent.py && python3 saints-agent.py --screen
+   ```
+   It makes a small app on that Mac, **Saints Screen** (compiled and signed there, with Apple's free Command Line Tools), and updates the agent.
+3. System Settings opens twice: turn on *Saints Screen* at **Screen & System Audio Recording** (to see) and at **Accessibility** (mouse and keyboard). If it isn't in the list, press **+** or drag it in from the Finder window that opens too.
+4. macOS may ask whether *Saints Screen* may "bypass the system private window picker": press **Allow**. It asks that again about once a month; then you can press it from the console as well.
+5. It shows your **screen key**, 20 letters and digits. Each device asks for it the first time.
+
+**Then** type `screen` (or `screen studio` with more than one Mac): your PIN, the first time the screen key, and the Mac is there.
+
+| In the bar | What it does |
+| --- | --- |
+| Pointer | Use the mouse and the keyboard, or only look |
+| ⌘ | Shortcuts that this device would keep for itself: Spotlight, ⌘Tab, Mission Control, Spaces, Force Quit, volume, brightness… |
+| Copy, Paste | The clipboard. ⌘C and ⌘V take it along by themselves |
+| Display | Which display, when the Mac has more than one |
+| Sliders | How sharp, how many pictures a second, and whether Ctrl is ⌘ |
+| Speaker | The Mac's sound, here |
+| Lock | Locks the Mac. While it's locked: a field for its password, typed in for you |
+| Full screen | In Chrome and Edge every shortcut goes to the Mac then, ⌘Tab and Esc too. Hold Esc to leave |
+
+- **Without an Apple keyboard**, Ctrl is ⌘ and the Windows or search key is ⌃. The sliders change that.
+- **On a phone**, one finger moves the pointer like on a trackpad and a tap clicks; tap, then hold and move, drags. Two fingers scroll, two apart zoom, a tap with two (or a long press) is the right button. One button changes to *Direct*: it clicks where you touch. The keyboard button brings a bar with esc, tab, ⌃ ⌥ ⌘ ⇧ and the arrows.
+- **How fast:** up to 120 pictures a second, when the Mac's display has 120 (ProMotion), the line is fast enough and this device's browser shows that many. A display with 60 gives 60, and Safari shows pages 60 at most. On a slow line it makes the pictures smaller first, so that it still moves. The numbers in the bar are measured: pictures really painted, the way there and back, and the line.
+- When nothing moves, almost nothing is sent. When the page is hidden, nothing is.
+
+**While it's open, the Mac shows it:** a red notice, and *Screen shared* in its menu bar with **Stop** and **Stop, and keep it off**. You get a notification, and the Audit log has when it was opened and closed (never what was on it).
+
+**Locked and unlocked:** if you unlocked the Mac from here, it's locked again when you close the screen, and a minute after a connection that broke off and didn't come back. After half an hour without a key or a click the Mac ends it.
+
+**Who can get in:**
+
+- Only you: the owner, signed in, with the PIN typed each time. (A connection that breaks comes back without it for up to four hours, with a pass that works once, in the same sign-in only.) Wrong PINs lock the account like at the sign-in. Admins don't have the command, and the Worker refuses them.
+- The **screen key** never leaves your devices and the Mac. What goes over the line is encrypted between the two with keys made new for each visit, so the Worker in between passes on what it can't read, change or repeat. Someone who had your account and your PIN would still need the key.
+- The Mac opens no port. One visit at a time; a new one ends the one before.
+- On a device, the key is kept so that the browser uses it but doesn't give it out. `screen forget` removes it there.
+- The web app's own code comes from the Worker each time. The **downloaded file** doesn't, so it's the stricter of the two.
+
+At the Mac, in its Terminal:
+
+```bash
+python3 saints-agent.py --screen key
+```
+```bash
+python3 saints-agent.py --screen new-key
+```
+```bash
+python3 saints-agent.py --screen off
+```
+
+(`key` shows it again. `new-key` makes another one, and every device has to type that. `off` turns it all off; `--screen` alone turns it on again.)
+
+**What can't work:** a Mac that is off, asleep, or not past its first sign-in after a start (FileVault: nothing runs before that). Plugged in, the Mac stays awake for this; on battery it may fall asleep. With the lid closed and no other display there's no picture. Some films show black, as in any recording.
+
+<img src="docs/screenshots/20-terminal/22-screen-locked.png" alt="A locked Mac: its lock screen, and the field for its password" width="520"> <img src="docs/screenshots/20-terminal/23-screen-phone.png" alt="The Mac's screen on a phone" width="240">
+
+(The Mac in these pictures is one of GitHub's, for tests.)
 
 #### A Wisp server of your own, with a `wss://` address {#own-wisp}
 
@@ -1665,6 +1734,9 @@ web/               Worker modules: offline.js (the offline file, also served at 
                    mcp.js and mcp-client.js (Ask AI's connections),
                    mp3.js (YouTube to MP3 link checks), subscribe.js, policies.js,
                    term.js (the terminal relay, pairing and tickets, at /term/*),
+                   screen.js (the relay for the Mac's screen, at /term/screen*),
+                   screenwire.js (its encryption at the viewer's end; script.js
+                   carries a copy),
                    vt.js (the terminal emulator; script.js carries a copy),
                    agent.generated.js (agent/saints-agent.py, served at /term/agent.py;
                    node scripts/embed-agent.mjs makes it),

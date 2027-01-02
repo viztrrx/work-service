@@ -54,10 +54,10 @@ export function macEnd(key, send, on) {
 export const keyBin = (text) => crypto.pbkdf2Sync(text.replace(/-/g, ''), 'saints-screen key 1', 210000, 32, 'sha256');
 
 // Moving pictures, made once: [{key, data}] of H.264 as the Mac's encoder gives it, or JPEGs.
-export function clip(folder, name, w, h, fps, n, jpeg) {
+export function clip(folder, name, w, h, fps, n, jpeg, picture) {   // (picture: a still one from a file instead)
   const f = path.join(folder, `${name}-${w}x${h}.${jpeg ? 'mjpeg' : 'h264'}`);
   const src = name === 'locked' ? `color=c=0x202840:size=${w}x${h}:rate=${fps},drawbox=x=iw/2-120:y=ih*0.72:w=240:h=36:color=0x8090b0:t=fill,drawbox=x='iw/2-118+mod(t*60,110)*2':y=ih*0.72+4:w=3:h=28:color=white:t=fill` : `testsrc2=size=${w}x${h}:rate=${fps}`;
-  if (!fs.existsSync(f)) execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', src, '-frames:v', String(n), ...(jpeg ? ['-c:v', 'mjpeg', '-q:v', '6', '-f', 'mjpeg'] : ['-c:v', 'libx264', '-preset', 'veryfast', '-tune', 'zerolatency', '-profile:v', 'high', '-pix_fmt', 'yuv420p', '-g', '100000', '-crf', '24', '-x264-params', 'sliced-threads=0:slices=1', '-bsf:v', 'h264_metadata=aud=insert', '-f', 'h264']), f]);
+  if (!fs.existsSync(f)) execFileSync('ffmpeg', ['-v', 'error', '-y', ...(picture ? ['-loop', '1', '-framerate', String(fps), '-i', picture, '-vf', `scale=${w}:${h},format=yuv420p`] : ['-f', 'lavfi', '-i', src]), '-frames:v', String(n), ...(jpeg ? ['-c:v', 'mjpeg', '-q:v', '6', '-f', 'mjpeg'] : ['-c:v', 'libx264', '-preset', 'veryfast', '-tune', 'zerolatency', '-profile:v', 'high', '-pix_fmt', 'yuv420p', '-g', '100000', '-crf', '24', '-x264-params', 'sliced-threads=0:slices=1', '-bsf:v', 'h264_metadata=aud=insert', '-f', 'h264']), f]);
   const d = fs.readFileSync(f), out = [], mark = jpeg ? Buffer.from([0xff, 0xd8, 0xff]) : Buffer.from([0, 0, 0, 1, 9]);
   for (let i = d.indexOf(mark), j; i >= 0; i = j) { j = d.indexOf(mark, i + 4); out.push({ key: out.length === 0, data: d.subarray(jpeg ? i : i + 6, j < 0 ? d.length : j) }); }
   return out;
@@ -84,8 +84,8 @@ function view(keyFile, folder) {
     if (m.do === 'unlock') { const s = state(); setTimeout(() => { if (s.locked && m.s === s.password) { put({ ...state(), locked: false }); unlocked = true; } M.tell({ t: 'unlock', ok: !state().locked }); }, 300); }
   } });
   function start() {
-    const s = state(), w = Math.min(want.w, 1280) >= 1000 ? 1280 : 640, h = w * 9 / 16;
-    locked = s.locked; clipNow = clip(folder, locked ? 'locked' : 'desk', w, h, 60, 240, want.codec !== 'h264').map((f) => ({ ...f, w, h })); i = 0;
+    const s = state(), own = s.pictures && s.pictures[s.locked ? 'locked' : 'desk'], w = own ? 1024 : Math.min(want.w, 1280) >= 1000 ? 1280 : 640, h = own ? 768 : w * 9 / 16;
+    locked = s.locked; clipNow = clip(folder, locked ? 'locked' : 'desk', w, h, 60, own ? 60 : 240, want.codec !== 'h264', own).map((f) => ({ ...f, w, h })); i = 0;
     M.tell({ t: 'ready', displays: s.displays || [{ id: 1, name: 'Built-in Display', w: 1440, h: 810, main: true }, { id: 2, name: 'Studio', w: 2560, h: 1440, main: false }], display: want.display || 1, w, h, pw: 2880, ph: 1620, points: [1440, 810], hz: s.hz || 120, locked, control: s.control, codec: want.codec === 'h264' ? 'h264' : 'jpeg' });
     M.tell({ t: 'at', x: 0.5, y: 0.5, on: true });
     M.tell({ t: 'shape', id: 'arrow', png: 'iVBORw0KGgoAAAANSUhEUgAAAAwAAAASCAYAAABvqT8MAAAAWklEQVR42rXQwQ0AIAgEwevJMqnWGjQmGkUO+Og95jcIRASj5BtKyEIBBaENjC5gyAUaucAiCm5EgUZPgHanA7N9Hpi/ab3UXqydCpizHFg4QII00CAMgglnO+9yZ2K0Vg7dAAAAAElFTkSuQmCC', w: 12, h: 18, x: 0, y: 0 });
