@@ -37057,7 +37057,7 @@ function screenWire() {
       Object.assign(sc, { live: true, tries: 0, lostAt: 0, needKey: true, codec: video && !sc.noVideo ? 'h264' : 'jpeg', audio: opus ? 'opus' : 'pcm', told: -1 });
       scState('on'); scCard(null);
       const s = scSize(); sc.wanted = s;
-      scTell({ do: 'open', ...s, fps: scFps(), codec: sc.codec, exact: sc.look === 'saver' ? 0 : 1, sound: sc.sound ? 1 : 0, audio: sc.audio, ...(sc.display ? { display: sc.display } : {}) });
+      scTell({ do: 'open', ...s, fps: scFps(), codec: sc.codec, exact: sc.look === 'saver' ? 0 : sc.look === 'sharp' ? 2 : 1, sound: sc.sound ? 1 : 0, audio: sc.audio, ...(sc.display ? { display: sc.display } : {}) });
       clearInterval(sc.beat); sc.beat = setInterval(scBeat, 1000); scBeat(); scFocus(); scAwake();
     }
     const scTell = (o) => { if (sc.link && sc.live) sc.link.tell(o); };
@@ -37090,7 +37090,7 @@ function screenWire() {
         // (Only when the picture gets another size: a phone's keyboard takes height that it may not need.)
         const s = scSize(), o = sc.wanted || {}, r = sc.ready, wide = (x) => r.pw * Math.min(1, x.w / r.pw, x.h / r.ph);
         if (wait && o.w && r && Math.abs(wide(s) - wide(o)) < (sc.el.classList.contains('touch') ? wide(o) * 0.12 : 3)) return;
-        sc.wanted = s; scTell({ do: 'want', ...s, fps: scFps(), codec: sc.codec, exact: sc.look === 'saver' ? 0 : 1, sound: sc.sound ? 1 : 0, audio: sc.audio, ...(sc.display ? { display: sc.display } : {}) });
+        sc.wanted = s; scTell({ do: 'want', ...s, fps: scFps(), codec: sc.codec, exact: sc.look === 'saver' ? 0 : sc.look === 'sharp' ? 2 : 1, sound: sc.sound ? 1 : 0, audio: sc.audio, ...(sc.display ? { display: sc.display } : {}) });
       }, wait || 0);
     }
     function scVideo(v) {

@@ -213,82 +213,6 @@ def _():
     print(run('tail', '-30', '/tmp/saints-screen.log'))
 
 
-def truth():
-    """The screen the way macOS itself photographs it, in the colours the viewer uses."""
-    print(run('screencapture', '-x', '-t', 'png', '/tmp/truth0.png'), run('sips', '--matchTo', '/System/Library/ColorSync/Profiles/sRGB Profile.icc', '/tmp/truth0.png', '--out', '/tmp/truth.png')[-200:])
-    return '/tmp/truth.png'
-
-
-@part('sharp')
-def _():
-    open('/tmp/target.text', 'w').close()
-    time.sleep(1)
-    size = {'w': 3840, 'h': 2400}
-    # As it was: the same picture as video, again and again.
-    v = View(KEY[0])
-    v.open(exact=0, **size)
-    time.sleep(1)
-    v.do(save='/tmp/still-before.h264', frames=60)
-    time.sleep(5)
-    v.do(stop=1)
-    v.wait(lambda m: m.get('saved'), 5)
-    show('/tmp/still-before.h264', 'H264')
-    v.end()
-    # As it is now.
-    v = View(KEY[0])
-    at = time.time()
-    v.open(**size)
-    first = {}
-    while time.time() - at < 15 and first.get('how', [1, 1, 0, 0])[:2] != [0, 0]:
-        time.sleep(0.25)
-        first = v.paper()
-    print('sharp everywhere after %.1f s' % (time.time() - at), first)
-    p = v.paper('still-after', truth())
-    ok('What stands still is there pixel for pixel', p.get('how', [1])[:2] == [0, 0] and p['how'][2] > 95, p)
-    ok('…and it’s what macOS itself photographs', p.get('mean', 99) < 1 and p.get('far', 99) < 0.5, p)
-    still = v.stats(3)
-    ok('Then nothing more is sent', still.get('frames', 99) + still.get('pictures', 99) < 12, still)
-    # Typing: pieces, no video.
-    v.do(reset=1)
-    for c in (4, 14, 37, 37, 31) * 3:
-        v.tell('k', c=c, on=1), v.tell('k', c=c, on=0)
-        time.sleep(0.12)
-    time.sleep(0.4)
-    v.do(stats=1)
-    s = v.wait(lambda m: 'stats' in m, 5).get('stats', {})
-    ok('Letters come as they are, without video', s.get('pictures', 0) >= 8 and s.get('frames', 99) <= 4, s)
-    p = v.paper('typed', truth())
-    ok('…and are right', p.get('how', [1])[:2] == [0, 0] and p.get('far', 99) < 0.5, p)
-    # Something moves: only there it's video.
-    open('/tmp/target.go', 'w').close()
-    time.sleep(1.5)
-    v.do(rate=2e7)
-    moving, p = v.stats(4), v.paper()
-    print('moving', moving, p)
-    v.tell('ping', n=9)
-    print(v.said('pong'))
-    ok('What moves is video, and the rest stays sharp beside it', moving.get('fps', 0) > 20 and moving.get('some', 0) > 20 and p.get('how', [0] * 4)[2] + p['how'][3] > 40, p)
-    os.remove('/tmp/target.go')
-    time.sleep(2.5)
-    p = v.paper('moved', truth())
-    ok('It stops: all of it is sharp again, and nothing is left behind', p.get('how', [1])[:2] == [0, 0] and p.get('far', 99) < 0.5, p)
-    # A browser without video.
-    v.tell('want', codec='jpeg', exact=1, **size)
-    v.said('ready', 8)
-    time.sleep(3.5)
-    p = v.paper('no-video', truth())
-    ok('A browser without video gets it sharp as well', p.get('how', [1])[:2] == [0, 0] and p['how'][2] > 95 and p.get('far', 99) < 0.5, p)
-    # The key, for the owner's other devices.
-    v.tell('share')
-    k = v.said('share', 5).get('k', '')
-    with open(os.path.expanduser(A.SCREEN_DIR + '/key.bin'), 'rb') as f:
-        ok('The key for the other devices is the right one', base64.b64decode(k) == f.read()[:32] and len(k) == 44)
-    v.end()
-    os.remove('/tmp/target.text')
-    time.sleep(0.5)
-    print(run('tail', '-15', '/tmp/saints-screen.log'))
-
-
 @part('mouse, keys and clipboard')
 def _():
     v = View(KEY[0])
@@ -373,6 +297,86 @@ def _():
     v.tell('k', c=126, on=1, m=2), v.tell('k', c=126, on=0, m=0)
     time.sleep(1)
     v.end()
+
+
+def truth():
+    """The screen the way macOS itself photographs it, in the colours the viewer uses."""
+    print(run('screencapture', '-x', '-t', 'png', '/tmp/truth0.png'), run('sips', '--matchTo', '/System/Library/ColorSync/Profiles/sRGB Profile.icc', '/tmp/truth0.png', '--out', '/tmp/truth.png')[-200:])
+    return '/tmp/truth.png'
+
+
+@part('sharp')
+def _():
+    open('/tmp/target.text', 'w').close()
+    time.sleep(1)
+    size = {'w': 3840, 'h': 2400}
+    # As it was: the same picture as video, again and again.
+    v = View(KEY[0])
+    v.do(save='/tmp/still-before.h264', frames=60)
+    v.open(exact=0, **size)
+    time.sleep(5)
+    v.do(stop=1)
+    v.wait(lambda m: m.get('saved'), 5)
+    show('/tmp/still-before.h264', 'H264')
+    v.end()
+    # As it is now.
+    v = View(KEY[0])
+    at = time.time()
+    v.open(**size)
+    first = {}
+    while time.time() - at < 15 and first.get('how', [1, 1, 0, 0])[:2] != [0, 0]:
+        time.sleep(0.25)
+        first = v.paper()
+    print('sharp everywhere after %.1f s' % (time.time() - at), first)
+    p = v.paper('still-after', truth())
+    ok('What stands still is there pixel for pixel', p.get('how', [1])[:2] == [0, 0] and p['how'][2] > 95, p)
+    ok('…and it’s what macOS itself photographs', p.get('mean', 99) < 1 and p.get('far', 99) < 0.5, p)
+    still = v.stats(3)
+    ok('Then nothing more is sent', still.get('frames', 99) + still.get('pictures', 99) < 12, still)
+    # Typing: pieces, no video.
+    at = {'x': 0.15, 'y': 0.5}
+    v.tell('down', b=0, n=1, **at), v.tell('up', b=0, n=1, **at)
+    time.sleep(1)
+    lines = len(log_of())
+    v.do(reset=1)
+    for c in (4, 14, 37, 37, 31) * 3:
+        v.tell('k', c=c, on=1), v.tell('k', c=c, on=0)
+        time.sleep(0.12)
+    time.sleep(0.4)
+    v.do(stats=1)
+    s = v.wait(lambda m: 'stats' in m, 5).get('stats', {})
+    print('typed', [x for x in log_of(lines) if x.startswith('key ')])
+    ok('Letters come as they are, without video', s.get('pictures', 0) >= 8 and s.get('frames', 99) <= 4, s)
+    p = v.paper('typed', truth())
+    ok('…and are right', p.get('how', [1])[:2] == [0, 0] and p.get('far', 99) < 0.5, p)
+    # Something moves: only there it's video.
+    open('/tmp/target.go', 'w').close()
+    time.sleep(1.5)
+    v.do(rate=2e7)
+    moving, p = v.stats(4), v.paper()
+    print('moving', moving, p)
+    v.tell('ping', n=9)
+    print(v.said('pong'))
+    ok('What moves is video, and the rest stays sharp beside it', moving.get('fps', 0) > 20 and moving.get('some', 0) > 20 and p.get('how', [0] * 4)[2] + p['how'][3] > 40, p)
+    os.remove('/tmp/target.go')
+    time.sleep(2.5)
+    p = v.paper('moved', truth())
+    ok('It stops: all of it is sharp again, and nothing is left behind', p.get('how', [1])[:2] == [0, 0] and p.get('far', 99) < 0.5, p)
+    # A browser without video.
+    v.tell('want', codec='jpeg', exact=2, **size)
+    v.said('ready', 8)
+    time.sleep(3.5)
+    p = v.paper('no-video', truth())
+    ok('A browser without video gets it sharp as well, and with “Sharpest” photos too', p.get('how', [1])[2] == 100 and p.get('far', 99) < 0.5, p)
+    # The key, for the owner's other devices.
+    v.tell('share')
+    k = v.said('share', 5).get('k', '')
+    with open(os.path.expanduser(A.SCREEN_DIR + '/key.bin'), 'rb') as f:
+        ok('The key for the other devices is the right one', base64.b64decode(k) == f.read()[:32] and len(k) == 44)
+    v.end()
+    os.remove('/tmp/target.text')
+    time.sleep(0.5)
+    print(run('tail', '-15', '/tmp/saints-screen.log'))
 
 
 @part('locked')

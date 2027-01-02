@@ -4483,7 +4483,7 @@ typedef struct { BOOL dirty, soft, fresh; float heat; double when, sent; } Tile;
   // the picture (vq)
   VTCompressionSessionRef enc;
   CVPixelBufferRef latest;
-  BOOL dirty, wantKey, lowLatency, hardware, hidden, exact, tired;
+  BOOL dirty, wantKey, lowLatency, hardware, hidden, exact, photos, tired;
   int width, height, inEncoder, fps, polish, cols, rows;
   Tile *tile;                          // cols x rows of them
   NSMutableArray<NSNumber *> *flights; // when what's in the encoder went in
@@ -4550,7 +4550,7 @@ typedef struct { BOOL dirty, soft, fresh; float heat; double when, sent; } Tile;
   if (m[@"display"]) display = (CGDirectDisplayID)num(m[@"display"]);
   if (m[@"codec"]) jpeg = ![str(m[@"codec"]) isEqual:@"h264"];
   if (m[@"sound"]) { sound = num(m[@"sound"]) != 0; opus = [str(m[@"audio"]) isEqual:@"opus"]; }
-  if (m[@"codec"]) { BOOL x = num(m[@"exact"]) != 0; dispatch_async(vq, ^{ self->exact = x; }); }   // (older viewers can't put pieces together)
+  if (m[@"codec"]) { double x = num(m[@"exact"]); dispatch_async(vq, ^{ self->exact = x > 0; self->photos = x > 1; }); }   // (older viewers can't put pieces together; 2: photos exactly, too)
   if (m[@"fps"]) { int f = MAX(5, MIN(120, (int)num(m[@"fps"]))); dispatch_async(vq, ^{ self->fps = f; }); }
 }
 - (void)open:(NSDictionary *)m {
@@ -4885,7 +4885,7 @@ typedef struct { BOOL dirty, soft, fresh; float heat; double when, sent; } Tile;
   if (later_) [self soon:0.05];
   return NO;
 }
-// These tiles (in tiles) the way they are: PNG, and where that is long, as with a photo, a good JPEG.
+// These tiles (in tiles) the way they are: PNG, and where that is long, as with a photo, a good JPEG (unless it's to be exact there, too).
 - (void)piece:(CGRect)q at:(uint32_t)ms {
   @autoreleasepool {
     for (int r = (int)q.origin.y; r < (int)CGRectGetMaxY(q); r++) for (int c = (int)q.origin.x; c < (int)CGRectGetMaxX(q); c++) { Tile *x = &tile[r * cols + c]; x->dirty = x->soft = NO; }
@@ -4900,7 +4900,7 @@ typedef struct { BOOL dirty, soft, fresh; float heat; double when, sent; } Tile;
       if (!to) return nil;
       CGImageDestinationAddImage(to, i, (__bridge CFDictionaryRef)how); BOOL good = CGImageDestinationFinalize(to); CFRelease(to); return good ? o : nil; };
     NSData *o = as(CFSTR("public.png"), nil);
-    if (o.length > w * (size_t)h * 0.9) { NSData *j = as(CFSTR("public.jpeg"), @{(id)kCGImageDestinationLossyCompressionQuality: @0.93}); if (j && j.length < o.length * 0.6) o = j; }
+    if (!photos && o.length > w * (size_t)h * 0.9) { NSData *j = as(CFSTR("public.jpeg"), @{(id)kCGImageDestinationLossyCompressionQuality: @0.93}); if (j && j.length < o.length * 0.6) o = j; }
     if (i) CGImageRelease(i);
     CGDataProviderRelease(d); CGColorSpaceRelease(cs);
     CVPixelBufferUnlockBaseAddress(latest, kCVPixelBufferLock_ReadOnly);

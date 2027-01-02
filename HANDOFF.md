@@ -22,7 +22,7 @@ list (rounds 1–3) was finished and pushed.
   - **The picture:** the Mac (`saints-screen.m`) captures BGRA and compares every picture with the one before in tiles of 64 (not trusting macOS's dirty rects).
     Little that changes goes as PNG pieces, what moves as H.264 with the rectangles it's for (flag 8 in the 'V' head), and what has come to rest as pieces again. The
     viewer keeps one line of both and paints in that order (`sc.line`, `scPaint`): a later video picture must not paint over a piece. `rects: []` paints nothing, `null` everything.
-    The viewer says `exact: 1`; without it (older viewers, Data saver) the Mac does as before.
+    The viewer says `exact: 1` (`2`, Sharpest: photos without loss too, not as JPEG .93); without it (older viewers, Data saver) the Mac does as before.
   - There is no update of the agent from afar: the owner runs the set-up command once more on the Mac. The viewer says so, with a button that copies it (agent before 1.8.0).
 - **The owner's Mac on the console: see it, use it, unlock it (2027-01-02)**, branch `claude/fervent-shannon-dj43f6`, pushed to
   `main` when the owner says so. README: "Your Mac's screen" (#mac-screen). The owner's words: "build my own viewer but harden the
@@ -1484,7 +1484,7 @@ node tests/browser/eaglercraft.e2e.mjs     # 83
 node tests/browser/console-app.mjs         # 20
 node tests/browser/announcements.mjs       # 15
 node tests/browser/admin-shell.mjs         # 73, in three parts at once
-node tests/browser/screen.mjs              # 112, in four parts at once (the Mac's screen); `speed` by itself
+node tests/browser/screen.mjs              # 114, in four parts at once (the Mac's screen); `speed` by itself
 node tests/browser/notifications.mjs       # 15
 node tests/browser/notification-links.mjs  # 15
 node tests/browser/allowlist.mjs           # 6
