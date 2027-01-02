@@ -23,6 +23,12 @@ list (rounds 1–3) was finished and pushed.
     Little that changes goes as PNG pieces, what moves as H.264 with the rectangles it's for (flag 8 in the 'V' head), and what has come to rest as pieces again. The
     viewer keeps one line of both and paints in that order (`sc.line`, `scPaint`): a later video picture must not paint over a piece. `rects: []` paints nothing, `null` everything.
     The viewer says `exact: 1` (`2`, Sharpest: photos without loss too, not as JPEG .93); without it (older viewers, Data saver) the Mac does as before.
+  - Measured on GitHub's Macs (26 and 27, 1024x768, a page of 10-point writing): what the viewer puts together is what `screencapture` takes (at most 2 of 255 off; a few icons that
+    move by themselves more), everywhere after 1.5 s, and after something moved across it, too. As video only, as before, it came to 34.8 dB at once and 42.7 after 17 pictures more.
+    Comparing takes 2 to 7 ms there, on a virtual graphics card. In the browser here: 120 pictures a second still arrive and are decoded, 117 are painted.
+  - Each bit once: `rects: []` was painted as "everything"; a JPEG of the changed rectangle covered tiles between the changed ones that counted as exact; `sc.box` was the stage's
+    place already; a `//` in the middle of a line took the rest of it along, and only a Mac notices.
+  - **Not checked for real:** the owner's own Mac (its hardware encoder, a Retina or ProMotion display, 4K), and how the pieces arrive through Cloudflare.
   - There is no update of the agent from afar: the owner runs the set-up command once more on the Mac. The viewer says so, with a button that copies it (agent before 1.8.0).
 - **The owner's Mac on the console: see it, use it, unlock it (2027-01-02)**, branch `claude/fervent-shannon-dj43f6`, pushed to
   `main` when the owner says so. README: "Your Mac's screen" (#mac-screen). The owner's words: "build my own viewer but harden the

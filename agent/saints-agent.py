@@ -5621,7 +5621,7 @@ def screen_ask(q, timeout=30, keep=False):
 
 # -- setting it up on the Mac --
 def screen_key(new=False):
-    """The key a device has to know: 100 random bits, made here and kept only here."""
+    """The key a device has to know: 100 random bits, made here. (The owner's console may keep a copy for their other devices, locked with their PIN.)"""
     folder = os.path.expanduser(SCREEN_DIR)
     if not new:
         try:
