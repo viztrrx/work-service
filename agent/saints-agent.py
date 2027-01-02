@@ -4900,8 +4900,8 @@ typedef struct { BOOL dirty, soft, fresh; float heat; double when, sent; } Tile;
       NSMutableData *o = [NSMutableData data]; CGImageDestinationRef to = i ? CGImageDestinationCreateWithData((__bridge CFMutableDataRef)o, kind, 1, NULL) : NULL;
       if (!to) return nil;
       CGImageDestinationAddImage(to, i, (__bridge CFDictionaryRef)how); BOOL good = CGImageDestinationFinalize(to); CFRelease(to); return good ? o : nil; };
-    NSData *o = as(CFSTR("public.png"), nil);
-    if (!photos && o.length > w * (size_t)h * 1.6) {   // (icons and writing have less, photos more) NSData *j = as(CFSTR("public.jpeg"), @{(id)kCGImageDestinationLossyCompressionQuality: @0.93}); if (j && j.length < o.length * 0.6) o = j; }
+    NSData *o = as(CFSTR("public.png"), nil);   // (icons and writing stay below 1.6 bytes a pixel, photos don't)
+    if (!photos && o.length > w * (size_t)h * 1.6) { NSData *j = as(CFSTR("public.jpeg"), @{(id)kCGImageDestinationLossyCompressionQuality: @0.93}); if (j && j.length < o.length * 0.6) o = j; }
     if (i) CGImageRelease(i);
     CGDataProviderRelease(d); CGColorSpaceRelease(cs);
     CVPixelBufferUnlockBaseAddress(latest, kCVPixelBufferLock_ReadOnly);
