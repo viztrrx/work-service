@@ -339,7 +339,7 @@ def _():
     time.sleep(1)
     print('the notice goes away meanwhile', v.stats(5))
     lines = len(log_of())
-    v.do(reset=1)
+    v.do(watch=[0.33, 57 / 768], reset=1)
     for c in (4, 14, 37, 37, 31) * 3:
         v.tell('k', c=c, on=1), v.tell('k', c=c, on=0)
         time.sleep(0.12)
@@ -347,7 +347,8 @@ def _():
     v.do(stats=1)
     s = v.wait(lambda m: 'stats' in m, 5).get('stats', {})
     print('typed', [x for x in log_of(lines) if x.startswith('key ')])
-    ok('Letters come as they are, without video', s.get('pictures', 0) >= 8 and s.get('frames', 99) <= 4, s)
+    ok('Letters come as they are, without video', s.get('pictures', 0) >= 8 and s.get('there', 99) <= 1, s)
+    v.do(watch=None)
     p = v.paper('typed', truth())
     ok('…and are right', p.get('how', [1])[:2] == [0, 0] and p.get('far', 99) < 0.5, p)
     # Something moves: only there it's video.

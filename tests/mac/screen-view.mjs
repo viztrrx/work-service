@@ -27,19 +27,21 @@ function asPng({ w, h, rgb }) {
   size.writeUInt32BE(w); size.writeUInt32BE(h, 4); size.set([8, 2], 8); for (let y = 0; y < h; y++) rows.push(Buffer.from([0]), rgb.subarray(y * w * 3, (y + 1) * w * 3));
   return Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 13, 10, 26, 10]), part('IHDR', size), part('IDAT', zlib.deflateSync(Buffer.concat(rows))), part('IEND', Buffer.alloc(0))]);
 }
+let watch = null;   // a place (0 to 1): of each video picture, was it for there
 // What the viewer has of the picture: the pieces themselves, and of every pixel how it came (0 not yet, 1 video, 2 as it is, 3 JPEG).
 let paper = null;
 function lay(o, how, rects) {
   if (!paper || paper.w !== o.w || paper.h !== o.h) paper = { w: o.w, h: o.h, rgb: Buffer.alloc(o.w * o.h * 3), how: Buffer.alloc(o.w * o.h) };
   for (const [x, y, w, h] of rects) for (let r = y; r < y + h; r++) paper.how.fill(how, r * o.w + x, r * o.w + x + w);
 }
-const fresh = () => ({ frames: 0, bytes: 0, keys: 0, pictures: 0, parts: 0, some: 0, sounds: 0, opus: 0, at: performance.now(), gaps: [], last: 0, size: null, codec: '' });
+const fresh = () => ({ frames: 0, bytes: 0, keys: 0, pictures: 0, parts: 0, some: 0, there: 0, places: [], sounds: 0, opus: 0, at: performance.now(), gaps: [], last: 0, size: null, codec: '' });
 n = fresh();
 const count = (o, kind) => { const t = performance.now(); if (n.last) n.gaps.push(t - n.last); n.last = t; n[kind]++; n.bytes += o.data.length; n.size = [o.w, o.h]; };
 const link = W.link(key, (d) => frame(0, Buffer.from(d)), {
   open: () => say({ open: true }), bad: (why) => say({ bad: why }), said: (m) => { if (m.png) m.png = m.png.length; say({ said: m }); },
   video: (o) => {
     count(o, 'frames'); lay(o, 1, o.rects || [[0, 0, o.w, o.h]]); if (o.rects) n.some += 1;
+    if (watch) { const r = o.rects || [[0, 0, o.w, o.h]]; if (r.some(([x, y, w, h]) => watch[0] * o.w >= x && watch[0] * o.w < x + w && watch[1] * o.h >= y && watch[1] * o.h < y + h)) n.there++; n.places.push(r.length > 6 ? r.length + ' places' : r.map((x) => x.join(' ')).join(' + ')); }
     if (o.key) { n.keys++; n.codec = W.codec(o.data); n.sps = Buffer.from(o.data.subarray(0, 64)).toString('hex'); }
     if (save && !save.jpeg && (o.key || save.on)) { save.on = true; fs.appendFileSync(save.path, o.data); save.left--; if (save.left <= 0) { say({ saved: save.path }); save = null; } }
   },
@@ -65,6 +67,7 @@ readline.createInterface({ input: process.stdin }).on('line', (l) => {
   if (c.tell) link.tell(c.tell);
   if (c.rate) frame(1, Buffer.from(JSON.stringify({ rate: c.rate })));
   if (c.room) room = c.room;
+  if ('watch' in c) watch = c.watch;
   if (c.reset) n = fresh();
   if (c.save) { fs.rmSync(c.save, { force: true }); save = { path: c.save, left: c.frames || 30, jpeg: /jpe?g$/.test(c.save) }; link.tell({ do: 'key' }); }
   if (c.stats) { const ms = performance.now() - n.at, g = n.gaps.sort((a, b) => a - b); say({ stats: { ...n, gaps: undefined, last: undefined, at: undefined, s: Math.round(ms) / 1000, fps: Math.round((n.frames + n.pictures) / ms * 1e4) / 10, mbps: Math.round(n.bytes * 8 / ms / 10) / 100, gap50: g[g.length >> 1], gap95: g[Math.floor(g.length * 0.95)] } }); }
